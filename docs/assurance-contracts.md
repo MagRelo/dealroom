@@ -44,7 +44,20 @@ A ready assurance is still a **conditional** pledge. Being in-scope does not ski
 
 The contract, not the agent, is what makes refunds reliable if the agent host is down or misbehaves.
 
-A different (later) shape, inspired by [Chorus](https://synthesis.mandate.md/projects/chorus-020a), would have several friends' agents produce one threshold signature over XMTP instead of each depositing a separate pledge. See [architecture.md](architecture.md#prior-art--inspiration). That is not the v1 escrow design.
+## FROST vs mutual assurance contracts
+
+Matt Lovan noted that [FROST](https://www.rfc-editor.org/rfc/rfc9591.html) and mutual assurance contracts look superficially similar. They are both **k-of-n thresholds**, but they threshold different things.
+
+- An **assurance contract** is an *economic* threshold. People pledge into escrow; the collaboration executes only if at least k of n commit by the deadline; otherwise everyone who pledged is refunded. The classic form is Kickstarter-style; Tabarrok's dominant assurance contract adds a refund bonus. See the sections above. v1 in this spec is this shape: each party deposits their own stake.
+- **FROST** (Flexible Round-Optimized Schnorr Threshold, [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html)) is an *authority* threshold. k of n parties each hold only a key share; their partial signatures combine into one valid Schnorr signature, and the full private key never exists. [Chorus](https://synthesis.mandate.md/projects/chorus-020a) runs that ceremony over XMTP, inside a human ERC-7710 delegation. Credit and links: [architecture.md](architecture.md#prior-art--inspiration).
+
+A possible combination, not a v1 commitment: a group's agents hold a FROST-shared key over a pledge pool. Each agent's partial signature *is* its commitment. When k signatures are produced, the pool executes (for example, the escrow activates or a shared account pays into the listing). Agents can run the rounds over the same consent-gated XMTP threads already in this spec.
+
+Caveats:
+
+- A **refund** guarantee still requires funds sitting in escrow (or an equivalent lock). If the threshold is not met, something on-chain has to return the money.
+- FROST alone does not provide refunds. It only answers "did enough authorized parties sign this?" It says nothing about returning unspent pledges if the group never forms.
+- FROST signatures are Schnorr, not ECDSA, so they cannot be checked with Ethereum's usual `ecrecover`. On-chain use needs a Schnorr verifier contract (or a precompile, if one is available). Chorus's README claims their verifier costs about 5,300 gas and is deployed with swaps on Base; we have not independently verified gas, precompile support, or that verifier. Treat those details as **unverified** here.
 
 ## Parameter choices (design, not settled)
 
