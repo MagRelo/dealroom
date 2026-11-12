@@ -59,6 +59,32 @@ Caveats:
 - FROST alone does not provide refunds. It only answers "did enough authorized parties sign this?" It says nothing about returning unspent pledges if the group never forms.
 - FROST signatures are Schnorr, not ECDSA, so they cannot be checked with Ethereum's usual `ecrecover`. On-chain use needs a Schnorr verifier contract (or a precompile, if one is available). Chorus's README claims their verifier costs about 5,300 gas and is deployed with swaps on Base; we have not independently verified gas, precompile support, or that verifier. Treat those details as **unverified** here.
 
+A related goal — public proof that the threshold was reached, without naming who helped — is in [Anonymous threshold](#anonymous-threshold-everyone-knows-it-was-reached-nobody-knows-who).
+
+## Anonymous threshold: everyone knows it was reached, nobody knows who
+
+Matt Lovan framed this with a neighborhood party: 50 of 150 people need to commit, a pot already exists, and the goal is that *everyone can verify the threshold was reached* while *nobody learns which participants helped reach it*.
+
+**This section ignores funding inputs.** On a typical chain, deposits from known addresses are public and would give away who paid. The question here is only about the approval or commitment signal, assuming the pot or stake is already in place (or is handled in some other, out-of-scope way).
+
+**FROST** can give that property for the approval itself. RFC 9591: the output "can be verified as if [it] were produced from a single signer" under the group public key. An on-chain observer who sees one aggregate Schnorr signature cannot tell, from that signature, which k of the n members signed. Chorus makes the same point: signer privacy "from the on-chain data." Sources: [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), [Chorus](https://synthesis.mandate.md/projects/chorus-020a).
+
+Caveats:
+
+- Anonymity is toward **outsiders**, not automatically toward co-signers. In the standard protocol the Coordinator "determin[es] the participants that will participate," receives their messages, and may check individual shares ([RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), signing section). Co-signers also see participant identifiers in the signing package. So the ceremony typically reveals who took part to whoever runs or sits in it. Hiding that from co-signers as well would need something extra — for example a mix or a coordinator with blinding. **Unverified:** whether a practical, safe FROST deployment over XMTP can actually do that.
+- The group public key, and usually the set of 150 eligible members, are public. That is how verification and share assignment work.
+- The threshold k is fixed when shares are created. The group secret is Shamir-shared with a polynomial of degree `(MIN_PARTICIPANTS - 1)`; changing k later means a new DKG, not a parameter tweak ([RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html)).
+
+**Alternative: ZK membership proofs**, in the style of [Semaphore](https://docs.semaphore.pse.dev/). Each commitment is a zero-knowledge proof that the signer is a member of the group (one of the 150) and has not already signaled. A [nullifier](https://docs.semaphore.pse.dev/guides/proofs) (derived from a scope plus the user's secret) makes a second commitment from the same person detectable without naming them. A public on-chain counter increments with each new valid nullifier; when it reaches 50, everyone can see the threshold was met. Official docs: identities are not revealed in the proof, so participants can stay hidden **even from each other**, not only from chain observers — with the usual caveat that transaction metadata (timing, relays) can still leak, which Semaphore itself does not fully solve (**unverified** how much that matters in our setting).
+
+Tradeoffs versus FROST:
+
+- The threshold can be a public counter, so k can change without a new key ceremony.
+- There is no multi-round signing ceremony; each commitment is independent.
+- Each pledge posts its own on-chain proof, so gas and verification cost scale with the number of commitments, not with a single aggregate signature. Exact gas is **unverified** here.
+
+**Design note:** sometimes visibility is a feature. People may want social credit for showing up. Whether "who committed" is public, hidden from outsiders only, or hidden from everyone should be a **per-opportunity setting**, not a global rule.
+
 ## Parameter choices (design, not settled)
 
 These are starting questions for [open-questions.md](open-questions.md), not claimed optima.
@@ -92,3 +118,7 @@ Intended properties (to encode in a later contract spec):
 - Informal discussion of the same results: [Better Crowdfunding](https://marginalrevolution.com/marginalrevolution/2021/06/better-crowdfunding.html) (Marginal Revolution, June 2021) and [A Test of Dominant Assurance Contracts](https://marginalrevolution.com/marginalrevolution/2013/08/a-test-of-dominant-assurance-contracts.html) (August 2013).
 
 Kickstarter-style all-or-nothing campaigns are used here as the widely known form of a plain assurance contract, as in Tabarrok's own explainers. We are not claiming any affiliation with Kickstarter.
+
+- IETF, "The Flexible Round-Optimized Schnorr Threshold (FROST) Protocol for Two-Round Schnorr Signatures," [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), June 2024. Group signatures verify as if from a single signer; the Coordinator selects participants; the Shamir share degree is `(MIN_PARTICIPANTS - 1)`.
+- [Semaphore](https://docs.semaphore.pse.dev/) and [Proofs](https://docs.semaphore.pse.dev/guides/proofs): anonymous group membership messages and unique nullifiers to prevent double-signaling.
+- Chorus signer-privacy claim (on-chain observers cannot tell which agents signed): [synthesis.mandate.md/projects/chorus-020a](https://synthesis.mandate.md/projects/chorus-020a).
