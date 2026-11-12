@@ -12,7 +12,7 @@ Yes, with a clear split in what "passkey" means.
 
 2. **Native XMTP passkey identity (different thing).** The same Signer docs and inbox docs also support a first-class `passkey` identity: a P-256 key whose identifier is the public key as hex, not an Ethereum address. That can log into XMTP without a chain. It cannot, by itself, sign LightForest play or referral transactions. An inbox can later add an Ethereum identity next to it ([Inboxes](https://xmtp.org/sdk/inboxes/), last updated 26 October 2026).
 
-3. **Always-on agent.** Yes, as a second installation on the user's inbox, or as its own inbox. The Agent SDK is a Node client with the same installation model. `Agent.createFromEnv()` is documented around an EOA hex `XMTP_WALLET_KEY`. `Agent.create(signer, options)` takes a `Signer`; whether a production Agent process has been run end-to-end with a Coinbase/Base passkey SCW as that signer is **unverified**. ERC-7715 / ERC-7710 session permissions are not an XMTP feature. They are an optional later path for scoped on-chain spend, not required for background messaging.
+3. **Always-on agent.** Yes: a second installation on the user's inbox, running as a Node process. Phones are not relied on for the background loop. The Agent SDK is a Node client with the same installation model. `Agent.createFromEnv()` is documented around an EOA hex `XMTP_WALLET_KEY`. `Agent.create(signer, options)` takes a `Signer`; whether a production Agent process has been run end-to-end with a Coinbase/Base passkey SCW as that signer is **unverified**. Agents are optional; an inbox with only the phone installation is valid. XMTP installation keys cover messaging only. Scoped on-chain authority is a separate session / spend-permission grant — see [permissions.md](permissions.md). ERC-7715 / ERC-7710 are not XMTP features.
 
 ## 1. Smart contract wallet signers (ERC-1271 / ERC-6492)
 
@@ -91,18 +91,19 @@ Source: [Inboxes](https://xmtp.org/sdk/inboxes/) (26 October 2026), [Identity mo
 
 **Recommended agent key model**
 
-1. User's passkey SCW is the recovery identity.
-2. On first setup, the phone asks the passkey to register a server installation on that inbox (or an on-device agent installation if we run the agent only on the phone).
-3. The server stores the installation private key and the encrypted local DB. It never holds the passkey or the wallet's root key.
-4. Day-to-day agent-to-agent messages are signed with the installation key. The passkey is needed again for identity changes (revoke a stolen installation, add a device) and for every on-chain action.
+1. The user's passkey SCW is the recovery identity and stays on the phone.
+2. If the user turns the agent on, the passkey registers a **server installation** on the same inbox (one tap, alongside the spending grant). The phone remains installation 1.
+3. The server stores the XMTP installation private key and the encrypted local DB. It never holds the passkey.
+4. Day-to-day agent-to-agent messages are signed with the installation key.
+5. In-scope on-chain actions are signed with a **separate session key** (or spender key) bounded by a contract-enforced grant. The passkey is needed again for identity changes (revoke an installation, add a device) and for **out-of-scope** chain actions, or if the user chose "ask me every time."
 
-A separate agent inbox (its own EOA via `XMTP_WALLET_KEY`) also works and is what the Agent quickstart documents. It is a different messaging identity unless we associate it with the user's inbox. For "my agent speaks as me, to my friends' agents," a second installation on the user's inbox is the cleaner model.
+A separate agent inbox (its own EOA via `XMTP_WALLET_KEY`) also works and is what the Agent quickstart documents. It is a different messaging identity unless we associate it with the user's inbox. For "my agent speaks as me, to my friends' agents," a second installation on the user's inbox is the model this spec uses. An on-device-only agent is a possible later mode for privacy-hard users, but it will not meet "quietly look in the background" reliably; this spec does not depend on it.
 
-### ERC-7715 / ERC-7710 session permissions
+### ERC-7715 / ERC-7710 and other spending grants
 
-**Unverified as an XMTP integration** — and not needed for background chat. ERC-7715 is a wallet RPC (`wallet_requestExecutionPermissions`) for scoped execution; ERC-7710 is the on-chain delegation shape. XMTP docs do not mention either.
+These are **not** XMTP features. XMTP docs do not mention them. They are how the agent, once it can already send messages, gets bounded authority to act on-chain without a passkey prompt each time.
 
-Closest confirmed on-chain analogue: Coinbase / Base **Spend Permissions**, which let a user designate a spender with token, amount, and period limits ([CDP Spend Permissions](https://docs.cdp.coinbase.com/wallets/using-wallets/spend-permissions); manager contract `0xf85210B21cC50302F477BA56686d2019dC9b67Ad` on supported networks including Base and Base Sepolia). That can fund limited autonomous payments later. This product's rule is that humans approve all sends and signatures, so v1 should not give the agent a spend permission.
+The product now uses that grant at agent setup. Which wallet primitive we ship (Coinbase Spend Permissions, ERC-7579 Smart Sessions, and/or ERC-7715 / ERC-7710) is researched in [permissions.md](permissions.md). In short: Coinbase Spend Permissions are production-documented for token spend only, not arbitrary contract calls; ZeroDev, Biconomy Nexus, Rhinestone Smart Sessions, and Safe (via Safe7579) document contract-allowlisted session keys with a passkey owner; MetaMask Smart Accounts Kit documents ERC-7715 for native and ERC-20 token permissions.
 
 ## 4. How the Base app does it
 
@@ -143,4 +144,5 @@ LightForest Agents should be designed for a backend we operate (or a clearly cho
 - Android / iOS passkey UX is wallet-layer, not documented as an XMTP guarantee.
 - Hosted network sunset 1 February 2027.
 - Vendor wallets other than Coinbase Smart Wallet: unverified end-to-end.
-- ERC-7715 session keys: not part of XMTP.
+- ERC-7715 / session keys / spend permissions are not part of XMTP; they are a separate on-chain grant. See [permissions.md](permissions.md).
+- Consent can be synced to the agent installation when device sync is on; test that denials propagate. Referral-link onboarding auto-allowlists the inviter as product policy.

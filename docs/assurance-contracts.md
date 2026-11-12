@@ -20,17 +20,29 @@ Agents already need a "ready" bar that is stricter than "this listing exists." F
 
 - The listing is approved in LightForest and allows an assurance (or the parties are funding a shared play/referral that needs a minimum party size).
 - Agents have agreed the terms: the set of invitees `N`, threshold `K`, per-person stake `S`, token, deadline `T`, and whether a refund bonus `F` is offered (and who funds `F`).
-- Enough counterpart agents have `accept`ed that, if those humans all sign, `K` can be met. We should not surface a 10-person assurance when only two agents are interested.
-- Each human sees the same terms and the refund rule before signing.
+- Enough counterpart agents have `accept`ed that, if those parties all commit (session key if in scope, passkey if not), `K` can be met. We should not treat a 10-person assurance as ready when only two agents are interested.
+- The ready card carries the same terms and the refund rule for every party.
 
-What happens after tap-approve:
+What happens after a party commits (session key or passkey — see the next section):
 
-1. The passkey signs a deposit of `S` into an assurance escrow on Base (plus any bonus underwriting, if that human or the operator is funding `F`).
-2. The agent publishes `committed` and otherwise stays quiet, maybe with a countdown in the card.
+1. `S` is deposited into an assurance escrow on Base (plus any bonus underwriting, if that human or the operator is funding `F`).
+2. The agent publishes `committed`. In-scope deposits go to the digest; out-of-scope deposits were already a push.
 3. If `K` deposits arrive by `T`, the escrow **activates**: it forwards funds into the listing's settlement path (join the contest, seed the referral campaign, or whatever the listing defines). Participants are locked in on those terms.
 4. If the deadline passes with fewer than `K` deposits, the escrow **refunds** each depositor their `S`, and pays `F` if this instance is a dominant assurance contract.
 
-Agents may keep a thread in "almost ready" while they wait for more counterpart agents to accept, without notifying humans. Once the card is surfaced, late-joining friends can still pledge until `T`, if `N` and the contract allow it.
+Agents may keep a thread in "almost ready" while they wait for more counterpart agents to accept, without notifying humans. Late-joining friends can still pledge until `T`, if `N` and the contract allow it.
+
+## Grants, auto-execute, and refunds
+
+A ready assurance is still a **conditional** pledge. Being in-scope does not skip escrow.
+
+- If the user's grant covers the stake, the approved escrow contract, and the counterparties, the agent may deposit with the session key and record it in the digest. No push is required for that deposit.
+- If the stake is over the per-action or weekly cap, the escrow is not on the allowlist, or a new counterparty is involved, the agent pushes for a passkey signature.
+- Agentless users always pledge with a passkey, from a human-visible card.
+- If the threshold is not met by the deadline, the escrow refunds automatically. That refund does not need a new signature or a push (a digest line is enough).
+- "Ask me every time" means every pledge waits for a passkey, even when the amount is small.
+
+The contract, not the agent, is what makes refunds reliable if the agent host is down or misbehaves.
 
 ## Parameter choices (design, not settled)
 
