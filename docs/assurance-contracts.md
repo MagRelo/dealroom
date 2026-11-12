@@ -44,6 +44,8 @@ A ready assurance is still a **conditional** pledge. Being in-scope does not ski
 
 The contract, not the agent, is what makes refunds reliable if the agent host is down or misbehaves.
 
+A different (later) shape, inspired by [Chorus](https://synthesis.mandate.md/projects/chorus-020a), would have several friends' agents produce one threshold signature over XMTP instead of each depositing a separate pledge. See [architecture.md](architecture.md#prior-art--inspiration). That is not the v1 escrow design.
+
 ## Parameter choices (design, not settled)
 
 These are starting questions for [open-questions.md](open-questions.md), not claimed optima.
