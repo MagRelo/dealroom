@@ -39,15 +39,13 @@ Each opportunity has a `kind` of `excludable` or `non_excludable`. The FROST quo
 
 A **club good** with capped seats: a poker table, a golf tee time. The good is rival up to capacity, and people who are not seated can be kept out. Free-riding is not the main problem, because you either have a seat or you do not.
 
-The **quorum is also the cap**. In the example, 9 is both "enough to book" and "no more chairs." If more than 9 members want the same slot, the design needs an **over-subscription** rule for who is in the 9, for example:
+The **quorum is also the cap**. In the example, 9 is both "enough to book" and "no more chairs." The FROST signature still decides *whether* the table is booked: you need k distinct signals. Who sits, when more than k people want the same slot, is a separate **allocation** problem.
 
-- first to signal,
-- a random draw among those who signaled,
-- or rotating priority (people who have not been seated recently go first).
+**Over-subscription is first-come.** The first k valid signals lock the seats. Later valid signals go on an **ordered waitlist**. If a seated member releases their seat, it goes to the next person in line. A signal therefore both counts toward the quorum and, if a chair is still open, holds that chair. The booking-scoped nullifier still limits a member to one slot in a window, so people cannot hold places in several slots at once. How a waitlist promotion is bound into an already-started or completed FROST ceremony is **unverified**.
 
-Pick one and make it explicit. **Locking a seat on signal**, or putting a small stake behind the signal, stops people from signaling for several slots and dropping the ones they do not get, which would inflate the counts. (The booking-scoped nullifier already limits a member to one slot in a window; a seat lock or stake is the stronger version of that, for a single over-subscribed slot.)
+A sealed Vickrey (or other) bid was considered for this allocation and **rejected**, so that money does not decide who gets a seat.
 
-**Fairness over time** matters, because the same regulars can otherwise keep filling the table. Rotation, or credits from check-in (see [No-shows](#no-shows)), belong here more than on a public-good booking.
+**Fairness over time** still matters, because first-come can favor members who watch the list and signal immediately. Rotation or check-in credit (see [No-shows](#no-shows)) can remain optional fairness tools; they do not replace the first-come rule.
 
 **Funding** can be per seat (only those seated pay, which is natural when only they benefit) or equal dues (which work if seats rotate fairly). The running $10-per-month example assumes the latter.
 
@@ -71,7 +69,7 @@ For this kind, FROST is a **funding trigger**, not a seating chart: the signatur
 | --- | --- | --- |
 | What the good is | Club good, capped seats | Public good, no seat cap |
 | What FROST's k is | Capacity and quorum together (seat allocation) | Minimum distinct members (funding trigger / consent floor) |
-| Over-subscription | Tiebreak who gets a seat; lock the seat on signal | Not applicable; extra signals are fine |
+| Over-subscription | First k valid signals get seats; ordered waitlist; a released seat goes to the next in line | Not applicable; extra signals are fine |
 | Dollar target | Price of the reservation, paid when k seats are filled | The primary threshold; also require k distinct members |
 | Sponsored path | Allowed, but it must not buy a seat or an extra share; label it | A natural way to cover a dollar shortfall; label it, no extra votes |
 | Fairness tool | Rotation or check-in credit so regulars do not lock the table | Equal dues already spread the cost |
@@ -94,13 +92,13 @@ Vanilla FROST already gives each member a single key share, which stops "one per
 
 So each booking window also needs a **nullifier scoped to that booking** (not to a single slot): a unique, unlinkable tag derived from the member's secret and the booking id, in the style already described for [Semaphore-style membership proofs](assurance-contracts.md#anonymous-threshold-everyone-knows-it-was-reached-nobody-knows-who). A second signal in the same window is rejected without naming the person. Official Semaphore docs on [nullifiers](https://docs.semaphore.pse.dev/guides/proofs) are the prior art for this pattern; using it next to FROST is a design combination, not a claim that FROST provides nullifiers on its own. How to bind a booking-scoped nullifier into a live FROST ceremony (and the gas for that) is **unverified**.
 
-For `excludable` opportunities, this is also the first line of defense against hedging across slots; a seat lock or a small stake, above, can go further.
+For `excludable` opportunities, this is also the first line of defense against hedging across slots; a first-come seat lock, above, is the stronger version of that.
 
 ## Multiple time slots
 
 Members may be offered several proposed times. Each slot is a distinct FROST message (for example, "book slot Tuesday 7pm, pay $125 from the pool").
 
-- Members choose at most one slot in the window (enforced by the booking-scoped nullifier). For `excludable` slots, consider locking the seat at that moment.
+- Members choose at most one slot in the window (enforced by the booking-scoped nullifier). For `excludable` slots, a valid signal locks a seat if one is open, or else a place on the waitlist.
 - The **first slot to reach a valid quorum signature** is booked, and the pool pays. For `excludable`, that means k seated signatures; for `non_excludable`, the dollar target plus at least k distinct members.
 - The other slots are **released**: further signatures for them are ignored, and members who had not yet signed are free. Whether a member who already signed the losing slot should get their nullifier back so they can join a later window is a policy choice and is **unverified**.
 
@@ -142,7 +140,7 @@ Transaction metadata (timing of dues, timing of signatures) can also leak. Amoun
 - Not a way for one member to quietly cover the bill and have it read as group consent.
 - Not a settled contract spec. On-chain FROST still needs a Schnorr verifier (or a precompile). Chorus's reported ~5,300 gas verifier on Base is still **unverified** here, as in the parent doc.
 
-Open policy choices (leftovers, the booking cap, check-in credit, over-subscription tiebreaks, sponsor mechanics, and hiding signers from co-signers) belong with the other FROST questions until someone picks them.
+Open policy choices (leftovers, the booking cap, check-in credit, waitlist promotion after a booking, sponsor mechanics, and hiding signers from co-signers) belong with the other FROST questions until someone picks them.
 
 ## Sources
 
