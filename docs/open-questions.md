@@ -1,6 +1,6 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
@@ -12,6 +12,7 @@ Decisions already made in this revision are listed first so we do not reopen the
 - One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
 - Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup does not register an XMTP inbox; that is a later plug-in enablement step.
 - Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
+- The phone app is Expo on React Native (TypeScript, Expo Router). Demo distribution is TestFlight internal testers plus Play internal testing, not a public store listing. See [mobile-release.md](mobile-release.md).
 
 
 ## Still open: product
@@ -77,6 +78,16 @@ The two-layer model itself is settled. What remains:
 - Retention, export, and deletion policy for profiles, overrides, and learned notes. **Unverified.**
 - Whether a muted listing is also hidden in the catalog UI, or only ignored by the agent.
 
+## Still open: mobile release
+
+The Expo + EAS + internal-testing path is settled. What remains:
+
+- Enroll the Apple Developer account as an organization vs an individual. Guideline 3.1.5(i) requires an organization for wallet apps that facilitate virtual currency storage; whether App Review treats this product as that is **unverified** until we submit. Plan to enroll as an organization.
+- Bundle ID, Android package name, and the exact domain that will serve `apple-app-site-association` and `assetlinks.json`.
+- Whether a Mac is needed at all (only if we want the iOS Simulator). A physical iPhone plus cloud builds is enough on paper.
+- Public App Store and Play production review duration. Official docs do not publish a typical wall-clock time; treat folklore as **unverified**.
+- Play 12-tester / 14-day closed testing for an *organization* account (the official article is written for personal accounts created after 13 November 2023).
+
 ## Still open: scoring, privacy, incentives
 
 - Numeric thresholds for play vs referral vs nothing, and for push vs digest. Starting numbers in [opportunity-discovery.md](opportunity-discovery.md) are untested.
@@ -105,3 +116,5 @@ The two-layer model itself is settled. What remains:
 - LightForest listing id, type, and tag vocabulary used as preference scopes.
 - Quiet-hours timezone behavior when profile and device disagree.
 - Retention, export, and deletion of preference profiles and learned notes.
+- Whether App Review treats the passkey smart wallet as "virtual currency storage" under guideline 3.1.5(i).
+- Public store review durations (Apple and Google).

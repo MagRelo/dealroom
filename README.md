@@ -2,7 +2,7 @@
 
 Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, quietly looks for ways to collaborate with friends and acts within a small, revocable spending grant — or asks the human when it cannot.
 
-This repository is documentation only. Compatibility and permission research is current as of 12 November 2026. The transport decision (internal channel by default, XMTP as an optional plug-in) and the preferences design are dated 13 November 2026. Do not treat this as an implementation.
+This repository is documentation only. Compatibility and permission research is current as of 12 November 2026. The transport decision (internal channel by default, XMTP as an optional plug-in), the preferences design, and the mobile release notes are dated 13 November 2026. Do not treat this as an implementation.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
@@ -71,6 +71,7 @@ flowchart TB
 | [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Quiet loop, play vs referral, ready vs auto-execute vs digest |
 | [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, hard filters, feedback |
 | [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow, how grants apply |
+| [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
 
 ## Prior art / inspiration
