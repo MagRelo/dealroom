@@ -59,7 +59,7 @@ Caveats:
 - FROST alone does not provide refunds. It only answers "did enough authorized parties sign this?" It says nothing about returning unspent pledges if the group never forms.
 - FROST signatures are Schnorr, not ECDSA, so they cannot be checked with Ethereum's usual `ecrecover`. On-chain use needs a Schnorr verifier contract (or a precompile, if one is available). Chorus's README claims their verifier costs about 5,300 gas and is deployed with swaps on Base; we have not independently verified gas, precompile support, or that verifier. Treat those details as **unverified** here.
 
-A related goal — public proof that the threshold was reached, without naming who helped — is in [Anonymous threshold](#anonymous-threshold-everyone-knows-it-was-reached-nobody-knows-who).
+A related goal — public proof that the threshold was reached, without naming who helped — is in [Anonymous threshold](#anonymous-threshold-everyone-knows-it-was-reached-nobody-knows-who). An extension that funds the pot with equal subscriptions and uses a FROST quorum to book a time slot is in [frost-subscription-pool.md](frost-subscription-pool.md).
 
 ## Anonymous threshold: everyone knows it was reached, nobody knows who
 
@@ -84,6 +84,8 @@ Tradeoffs versus FROST:
 - Each pledge posts its own on-chain proof, so gas and verification cost scale with the number of commitments, not with a single aggregate signature. Exact gas is **unverified** here.
 
 **Design note:** sometimes visibility is a feature. People may want social credit for showing up. Whether "who committed" is public, hidden from outsiders only, or hidden from everyone should be a **per-opportunity setting**, not a global rule.
+
+A concrete extension of this "pot already exists" setup — equal monthly dues, a FROST 9-of-25 quorum to book a slot from the pool, one signal per member per booking — is in [frost-subscription-pool.md](frost-subscription-pool.md).
 
 ## Parameter choices (design, not settled)
 
