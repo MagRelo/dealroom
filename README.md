@@ -69,9 +69,10 @@ flowchart TB
 | [docs/permissions.md](docs/permissions.md) | Session-key grant, in-scope vs push, wallet support research |
 | [docs/agent-protocol.md](docs/agent-protocol.md) | Agent-to-agent schema, agentless fallback, consent, disclosure |
 | [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Quiet loop, play vs referral, ready vs auto-execute vs digest |
-| [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, hard filters, feedback |
+| [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, budget-gated eligibility, hard filters, feedback |
 | [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow, how grants apply |
 | [docs/frost-subscription-pool.md](docs/frost-subscription-pool.md) | FROST extension: equal subscriptions, quorum booking, excludable vs non-excludable kinds |
+| [docs/social-pressures.md](docs/social-pressures.md) | Social pressures the design harnesses or dampens, and their failure modes |
 | [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
 

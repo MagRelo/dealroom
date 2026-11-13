@@ -15,7 +15,8 @@ Resolution order, most specific first:
 
 Hard limits always apply after that merge, and they cannot be loosened by a preference:
 
-- The [session-key grant](permissions.md). A per-opportunity auto-act cap may only tighten the grant (for example, commit up to $10 when the grant allows $20). It can never raise a cap, add a contract, or bypass "ask me every time."
+- The [session-key grant](permissions.md). A per-opportunity auto-act cap or compete cap may only tighten the grant (for example, commit or compete up to $10 when the grant allows $20). It can never raise a cap, add a contract, or bypass "ask me every time." To compete on a higher-priced opportunity, the user raises the grant (or waits for weekly room to refill), not a preference.
+- [Budget-gated eligibility](#budget-gated-eligibility). If the actionable price is above the remaining grant, the opportunity is not actionable. It is still shown, labeled, not hidden.
 - The weekly suggestion cap, **unless** that opportunity is set to `notify: always`.
 - Quiet hours: pushes are **deferred, not dropped**, including for `notify: always`. Digest items and background negotiation may continue.
 
@@ -24,7 +25,7 @@ Hard limits always apply after that merge, and they cannot be loosened by a pref
 Three groups of fields:
 
 - **Personality** — tone, verbosity, emoji on or off, and a short free-text "about me" in the user's own words.
-- **Preferences** — interest tags, play vs referral bias, max suggestions per week, quiet hours, and blocked opportunity types. The existing "suggest referrals that pay me" setting (`off` / `conservative` / `on`, default `conservative`) also lives here; see [opportunity-discovery.md](opportunity-discovery.md#self-dealing-and-disclosure).
+- **Preferences** — interest tags, play vs referral bias, max suggestions per week, quiet hours, blocked opportunity types, and an optional default `compete_up_to_usd`. The existing "suggest referrals that pay me" setting (`off` / `conservative` / `on`, default `conservative`) also lives here; see [opportunity-discovery.md](opportunity-discovery.md#self-dealing-and-disclosure).
 - **Learned notes** — a short list of facts the agent records from feedback, such as "prefers weekend events" or "said no to token launches." Notes are hints for the prompt, not hard filters, until the user (or a "mute this opportunity" action) turns them into an override.
 
 ### Example
@@ -48,7 +49,8 @@ Three groups of fields:
       "start": "22:00",
       "end": "08:00"
     },
-    "blocked_opportunity_types": ["token-launch"]
+    "blocked_opportunity_types": ["token-launch"],
+    "compete_up_to_usd": null
   },
   "learned_notes": [
     {
@@ -65,7 +67,7 @@ Three groups of fields:
 }
 ```
 
-Starting system defaults (untested numbers, aligned with the existing grant and interrupt policy): `tone` informal, `verbosity` short, `emoji` off, empty `about_me`, `play_referral_bias` `prefer_play`, `referral_payout_to_me` `conservative`, `max_suggestions_per_week` 5, no quiet hours, no blocked types, no learned notes.
+Starting system defaults (untested numbers, aligned with the existing grant and interrupt policy): `tone` informal, `verbosity` short, `emoji` off, empty `about_me`, `play_referral_bias` `prefer_play`, `referral_payout_to_me` `conservative`, `max_suggestions_per_week` 5, no quiet hours, no blocked types, `compete_up_to_usd` unset (use the remaining grant), no learned notes.
 
 `play_referral_bias` is `prefer_play`, `prefer_referral`, or `balanced`. It is a default for the scorer, not a per-listing command; that command is `mode` on an override.
 
@@ -85,6 +87,7 @@ Fields:
 | `mode` | `always_play` / `always_referral` / `agent_decides` | Force the action, or let the agent choose |
 | `notify` | `always` / `digest_only` / `never` | Interrupt policy for this scope. `never` is mute |
 | `auto_act` | `{ enabled, max_amount_usd, actions }` | Auto-join or commit up to $X, only inside the grant |
+| `compete_up_to_usd` | number or unset | How much of the grant this scope may use to compete. May only tighten the grant. Example: "for poker nights, allow up to $X" as a tag-scoped row |
 | `style` | optional tone and/or message template | Overrides profile personality for this scope |
 | `priority` | `boost` / `default` / `demote` | Ranking nudge |
 | `note_to_agent` | free text | A standing instruction, e.g. "only if Alex or Sam is in" |
@@ -103,6 +106,7 @@ Fields:
     "max_amount_usd": 15,
     "actions": ["join", "commit"]
   },
+  "compete_up_to_usd": 15,
   "style": {
     "tone": "casual",
     "template": null
@@ -116,6 +120,24 @@ Fields:
 A tag-scoped override is the same object with `"scope": { "type": "tag", "id": "weekend-events" }`. **Unverified:** the exact listing-id and tag-id format, and whether every LightForest listing already carries stable category/tag fields.
 
 If several category/tag overrides match the same listing, apply the most recently updated one last (so it wins). A `notify: never` on any matching scope still mutes. A direct opportunity-scoped row always beats tag/category rows. This is a starting conflict rule, **unverified** in use.
+
+## Budget-gated eligibility
+
+The server treats remaining session-key budget as a **hard eligibility rule**, not only as an auto-act ceiling. If an opportunity's actionable price is above the agent's remaining grant — the per-action cap, or what is left of this week's spend — the agent cannot take the seat or pledge under the session key. In a [first-come on-chain race](frost-subscription-pool.md#excludable), a push for passkey approval arrives after the seats are gone. Keeping those listings out of the actionable set stops the agent from suggesting things it cannot actually get.
+
+**Do not hide them silently.** Show them, labeled **"above your budget — raise to compete."** The user should see that their budget is costing them the good opportunities, rather than those listings quietly never appearing.
+
+**Per-opportunity or per-category overrides.** A `compete_up_to_usd` field on the profile or on an override (for example, a tag-scoped row: "for poker nights, allow up to $X") sets how much of the grant this person is willing to use on that scope. It may only tighten the grant. It cannot raise the contract cap or bypass "ask me every time." Raising the overall budget is a grant change, in [permissions.md](permissions.md).
+
+The effective compete cap, after the usual scope merge, is:
+
+`min(effective compete_up_to_usd if set, remaining per-action grant, remaining weekly grant)`
+
+Unset compete caps mean "use the remaining grant." If there is no grant, or the user chose "ask me every time," the compete cap is zero and every priced opportunity is above budget.
+
+**Budget is a sorting mechanism.** This is a deliberate choice, not an accident. Users with bigger grants see more opportunities as actionable and win more first-come races. As Matt put it, the good stuff accelerates away from the cautious. The social meaning of that sorting — FOMO, status, and the agent as a buffer — is in [social-pressures.md](social-pressures.md).
+
+**Unverified:** whether every LightForest listing has a single actionable price (a pool-funded booking may cost the user nothing incremental beyond dues already paid); whether an above-budget card counts against `max_suggestions_per_week`; whether, for slower deadline-based commitments that are not a race, the agent may still offer a passkey approval before the deadline. Starting stance: first-come races above budget are not actionable, and a late push is not a workaround.
 
 ## Resolution
 
@@ -151,14 +173,27 @@ function effective_preferences(user_id, listing):
       if result.auto_act.max_amount_usd <= 0:
         result.auto_act.enabled = false
 
+  compete_cap = min of any set result.compete_up_to_usd,
+                grant.per_action_cap, grant.remaining_weekly_cap
+                // no grant or "ask me every time": compete_cap = 0
+  price = listing.actionable_price_usd
+  if price > compete_cap:
+    result.above_budget = true
+    result.actionable = false
+    result.auto_act.enabled = false
+  else:
+    result.above_budget = false
+    result.actionable = true
+
   if muted(result):                          // notify == never
     result.surface = false
     result.auto_act.enabled = false
+    result.actionable = false
   else if weekly_suggestion_cap_reached(user_id)
        and result.notify != "always":
     result.surface = false
   else:
-    result.surface = true
+    result.surface = true                    // above-budget cards still surface
 
   if in_quiet_hours(profile.quiet_hours):
     result.defer_push = true                 // do not drop
@@ -170,6 +205,8 @@ function effective_preferences(user_id, listing):
 
 `surface: false` means the first-party agent does not probe, propose, or auto-act on that listing. A friend can still send a human-visible message about it; the user's agent will not initiate and will not auto-execute. Whether a muted listing is hidden in the catalog UI as well is **unverified** (product choice).
 
+`above_budget: true` means the listing is still surfaced, with the label **"above your budget — raise to compete,"** but it is not actionable: no auto-act, and no first-come race entry the agent cannot win. `actionable: false` covers that case and any other reason the session key cannot proceed.
+
 ## Enforcement
 
 Two layers, in this order:
@@ -178,9 +215,10 @@ Two layers, in this order:
    - Listing type is in `blocked_opportunity_types`.
    - Effective `notify` is `never` (mute).
    - Weekly suggestion cap is already reached and this listing is not `notify: always`.
+   - Actionable price is above the effective compete cap (remaining per-action grant, remaining weekly grant, and any tighter `compete_up_to_usd`). These listings are not dropped from view; they are marked `above_budget` and shown with the raise-to-compete label. They are not actionable.
    - Auto-act would exceed the remaining grant, hit a disallowed contract, involve a new counterparty, or the user chose "ask me every time."
    - Quiet hours: do not send a push now; queue it for the end of the window. Do not delete it.
-2. **Soft style and ranking in the prompt template.** Personality, `about_me`, interests, play/referral bias, `referral_payout_to_me`, learned notes, `priority`, `style`, and `note_to_agent` go into the system prompt (and into the scorer's inputs). They shape wording and ranking. They must not be able to override a hard filter or the grant.
+2. **Soft style and ranking in the prompt template.** Personality, `about_me`, interests, play/referral bias, `referral_payout_to_me`, learned notes, `priority`, `style`, and `note_to_agent` go into the system prompt (and into the scorer's inputs). They shape wording and ranking. They must not be able to override a hard filter, the grant, or budget-gated eligibility.
 
 The other agent's probe never receives raw preferences, embeddings, or memory documents. See [agent-protocol.md](agent-protocol.md#privacy-what-an-agent-may-reveal-about-its-human).
 
@@ -198,7 +236,7 @@ Learned notes are not shared with other agents. A coarse `decline` reason in the
 ## Settings UI
 
 - A **profile screen** edits personality, default preferences, quiet hours, the weekly cap, blocked types, and the learned-notes list (the user can delete a note).
-- **Per-opportunity controls** sit on the opportunity card and on the related thread: mode, notify, auto-act (with the grant cap shown), priority, a tone/template, and a note to the agent.
+- **Per-opportunity controls** sit on the opportunity card and on the related thread: mode, notify, auto-act (with the grant cap shown), `compete_up_to_usd`, priority, a tone/template, and a note to the agent. An above-budget card shows the remaining grant and the **"above your budget — raise to compete"** label, with a path to raise the grant or the tighter override (the override still cannot exceed the grant).
 - [Onboarding](onboarding.md) step 4 is a short, skippable subset: vibe (tone), interests, play vs referral, and how often to suggest. Defaults apply if skipped. Per-opportunity rows are not part of signup; they appear once the user has a real listing in front of them.
 
 ## Demo scope
@@ -208,7 +246,7 @@ Ship this, and no more, for the demo:
 - One `jsonb` column on the user row for the profile.
 - One `opportunity_preferences` table: `user_id`, `scope_type`, `scope_id`, `preferences` (`jsonb`), `updated_at`, unique on `(user_id, scope_type, scope_id)`.
 - A prompt template that loads `effective_preferences` for the listing at hand.
-- The hard filters listed above, with unit tests.
+- The hard filters listed above, including budget-gated eligibility and the raise-to-compete label, with unit tests.
 - A thumbs up/down control plus "why," with explicit "less of this" and "mute this opportunity" actions.
 
 That is enough for a first-party server agent to feel like it knows the user, without a preference service or a model fine-tune.
@@ -219,7 +257,7 @@ Not in the demo:
 
 - Embeddings of interests and "about me" for retrieval against listings.
 - Versioned profiles and an audit of what the agent believed when it suggested something.
-- A short explanation on each card of which preference fired ("muted because you blocked token launches"; "boosted because you starred Play the Cut").
+- A short explanation on each card of which preference fired ("muted because you blocked token launches"; "boosted because you starred Play the Cut"; "above your budget because $X remains this week").
 - A larger learned-note store, or automatic promotion of a repeated note into a hard override.
 - An on-device preference store. Out of scope while the agent stays on the server.
 

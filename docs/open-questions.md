@@ -1,6 +1,6 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social pressures those mechanisms rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
@@ -11,7 +11,7 @@ Decisions already made in this revision are listed first so we do not reopen the
 - v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later. BYO, cross-app messaging and portability, and provable no-server-read encryption are the reasons to enable the XMTP plug-in. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
 - One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
 - Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup does not register an XMTP inbox; that is a later plug-in enablement step.
-- Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
+- Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise, budget-gated eligibility shows above-budget listings as "raise to compete" rather than hiding them). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
 - The phone app is Expo on React Native (TypeScript, Expo Router). Demo distribution is TestFlight internal testers plus Play internal testing, not a public store listing. See [mobile-release.md](mobile-release.md).
 
 
@@ -77,6 +77,8 @@ The two-layer model itself is settled. What remains:
 - Starting cap of 20 learned notes, boost/demote factor of 2, and default `max_suggestions_per_week` of 5 are untested.
 - Retention, export, and deletion policy for profiles, overrides, and learned notes. **Unverified.**
 - Whether a muted listing is also hidden in the catalog UI, or only ignored by the agent.
+- Whether an above-budget card counts against `max_suggestions_per_week`. **Unverified.**
+- Whether, for slower deadline-based commitments that are not a first-come race, the agent may still offer a passkey approval before the deadline when the price is above the remaining grant. **Unverified.**
 
 ## Still open: mobile release
 

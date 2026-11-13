@@ -18,6 +18,8 @@ The design answers that failure in three ways:
 
 "Precondition game" is a useful informal name for this setup; it is **not** a standard term in the sources above.
 
+The social pressures this design relies on — fear of committing alone, prepaid-dues commitment, the announcement that creates common knowledge, anonymity, race and budget FOMO, sponsorship, and the agent as a social buffer — are laid out in [social-pressures.md](social-pressures.md).
+
 ## The model
 
 A group of members (example: **25**) each pay the **same** subscription (example: **$10 per month**) into a shared pool (about **$250 per month**). Booking is not triggered by paying more. It is triggered only by a **quorum**: when **9 of the 25** (a full table) anonymously agree on a time, the booking (example: **$125**) is paid from the pool. That running example is an *excludable* opportunity (capped seats). The same pool can also fund a *non-excludable* one, such as a band or food truck; the rules switch on a `kind` field, below.
@@ -43,7 +45,7 @@ The **quorum is also the cap**. In the example, 9 is both "enough to book" and "
 
 **Over-subscription is first-come.** The first k valid signals lock the seats. Later valid signals go on an **ordered waitlist**. If a seated member releases their seat, it goes to the next person in line. A signal therefore both counts toward the quorum and, if a chair is still open, holds that chair. The booking-scoped nullifier still limits a member to one slot in a window, so people cannot hold places in several slots at once. How a waitlist promotion is bound into an already-started or completed FROST ceremony is **unverified**.
 
-The race is **on-chain**: seat and waitlist order is the order of on-chain inclusion, and front-running or MEV reordering is accepted as fine for these low-stakes goods.
+The race is **on-chain**: seat and waitlist order is the order of on-chain inclusion, and front-running or MEV reordering is accepted as fine for these low-stakes goods. Agents whose remaining session-key grant is below the actionable price are not entered in that race; the listing is shown as above budget, not hidden. See [budget-gated eligibility](preferences.md#budget-gated-eligibility) and [social-pressures.md](social-pressures.md#fomo-and-race-pressure).
 
 A sealed Vickrey (or other) bid was considered for this allocation and **rejected**, so that money does not decide who gets a seat.
 
