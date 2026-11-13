@@ -43,6 +43,8 @@ The **quorum is also the cap**. In the example, 9 is both "enough to book" and "
 
 **Over-subscription is first-come.** The first k valid signals lock the seats. Later valid signals go on an **ordered waitlist**. If a seated member releases their seat, it goes to the next person in line. A signal therefore both counts toward the quorum and, if a chair is still open, holds that chair. The booking-scoped nullifier still limits a member to one slot in a window, so people cannot hold places in several slots at once. How a waitlist promotion is bound into an already-started or completed FROST ceremony is **unverified**.
 
+The race is **on-chain**: seat and waitlist order is the order of on-chain inclusion, and front-running or MEV reordering is accepted as fine for these low-stakes goods.
+
 A sealed Vickrey (or other) bid was considered for this allocation and **rejected**, so that money does not decide who gets a seat.
 
 **Fairness over time** still matters, because first-come can favor members who watch the list and signal immediately. Rotation or check-in credit (see [No-shows](#no-shows)) can remain optional fairness tools; they do not replace the first-come rule.
