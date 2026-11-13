@@ -61,8 +61,8 @@ A `ready` message must include everything the card needs: listing title and link
 
 `ready` is not automatically a chain transaction.
 
-- If the user has a spending grant and the action is **in scope** (approved contract, consented counterparty, within per-action and weekly caps), the first-party agent may sign with the session key, emit `committed`, and put a line in the digest. See [permissions.md](permissions.md).
-- If the user chose **ask me every time**, has no grant, would exceed the grant, or the action is otherwise out of scope, the agent **pushes** an `approval_request` (or, for an agentless recipient, the `ready` card *is* the chat message, as an `opportunity_suggestion`) and waits for a passkey signature.
+- If the user has a spending grant, the action is **in scope** (approved contract, consented counterparty, within per-action and weekly caps), **and** effective [preferences](preferences.md) allow auto-act at that amount, the first-party agent may sign with the session key, emit `committed`, and put a line in the digest. A preference may only tighten the grant. See [permissions.md](permissions.md).
+- If the user chose **ask me every time**, has no grant, would exceed the grant or the listing's auto-act cap, auto-act is off for that listing, or the action is otherwise out of scope, the agent **pushes** an `approval_request` (or writes a digest item if `notify` is `digest_only`; or, for an agentless recipient, the `ready` card *is* the chat message, as an `opportunity_suggestion`) and waits for a passkey signature. Quiet hours defer pushes.
 - If the agent needs a preference it does not have, it pushes for feedback and does not execute.
 
 ## Privacy: what an agent may reveal about its human
@@ -83,12 +83,12 @@ Default is stingy. The other agent is a counterpart, not a confidant.
 - Full chat history with anyone else.
 - Precise balances, income, or payout history.
 - Other friends' identities, or the rest of the friend graph.
-- Raw preferences, embeddings, or "memory" documents.
+- Raw preferences, per-opportunity overrides, learned notes, embeddings, or "memory" documents.
 - That a human declined a previous proposal, beyond the coarse `decline` reason.
 
 If a proposal would pay the proposing owner's referral tree, that fact must be in the `propose` and in the human card (see [opportunity-discovery.md](opportunity-discovery.md)). Hiding a self-serving referral is a protocol violation; clients should drop or flag the message.
 
-Agents should treat declined reasons as hints, not as durable profiles of the other person to be stored and rebroadcast.
+Agents should treat declined reasons as hints, not as durable profiles of the other person to be stored and rebroadcast. Thumbs up/down and a "why" on a suggestion update only *this* user's learned notes or overrides (including "less of this" and "mute this opportunity"). That feedback stays private. See [preferences.md](preferences.md#learning-from-feedback).
 
 ## Failure and expiry
 

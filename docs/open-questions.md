@@ -1,16 +1,18 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md).
 
 ## Settled for this spec
 
 - Default transport is an **internal channel** (our backend, WebSockets, push, per-device E2E). XMTP is an optional external transport plug-in behind a Transport interface, not the v1 inbox. See [transport.md](transport.md).
 - Do not build the default inbox on hosted XMTP (sunset 1 February 2027). Self-host XMTP 8.x **only if** we enable the plug-in.
-- Phone holds the passkey and a device key. Agent, if any, is a server-side process with its own device key and a scoped session key. Phones are not the background runtime. XMTP "installation 1 / installation 2" applies only when the plug-in is on.
+- Phone holds the passkey and a device key. Agent, if any, is a fully server-side process with its own device key and a scoped session key. Phones are not the background runtime. An on-device agent was considered and declined for now. XMTP "installation 1 / installation 2" applies only when the plug-in is on.
 - Agents are optional. Agentless users get ordinary proposal messages.
 - v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later. BYO, cross-app messaging and portability, and provable no-server-read encryption are the reasons to enable the XMTP plug-in. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
 - One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
 - Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup does not register an XMTP inbox; that is a later plug-in enablement step.
+- Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
+
 
 ## Still open: product
 
@@ -39,7 +41,7 @@ Decisions already made in this revision are listed first so we do not reopen the
 - Metadata retention on our backend (who messaged whom, when, size).
 - Whether a user can run the internal channel and the XMTP plug-in at once, and how history is exported if we later enable XMTP. **Unverified.**
 - How an agent detects that a counterpart has no protocol-speaking agent, so it should send a human-visible proposal. **Unverified.**
-- On-device-only mode for users who refuse a server agent (explicitly out of v1 scope, maybe later).
+- On-device-only mode for users who refuse a server agent remains out of scope (declined for now; maybe later).
 
 ## Still open: XMTP plug-in (only if we enable it)
 
@@ -63,10 +65,22 @@ These are not v1 blockers for the default transport.
 - Paymaster / gas sponsorship for first-time undeployed SCWs depositing into escrow. **Unverified.**
 - How we register the first-party agent (and later BYO agents) under ERC-8004, and whether 8004 is required before authorization.
 
+## Still open: preferences
+
+The two-layer model itself is settled. What remains:
+
+- Stable LightForest listing ids, types, and tag/category vocabulary for scopes and `blocked_opportunity_types`. **Unverified** until the registry API exists.
+- Conflict among several matching tag/category overrides: starting rule is latest-updated wins, mute still wins, opportunity scope always beats tag/category. **Unverified** in use.
+- Quiet-hours timezone if the profile zone is missing or disagrees with the device zone. **Unverified.**
+- How (or whether) we parse a free-text "why" into a scope and field. Demo uses explicit buttons, not inference from prose.
+- Starting cap of 20 learned notes, boost/demote factor of 2, and default `max_suggestions_per_week` of 5 are untested.
+- Retention, export, and deletion policy for profiles, overrides, and learned notes. **Unverified.**
+- Whether a muted listing is also hidden in the catalog UI, or only ignored by the agent.
+
 ## Still open: scoring, privacy, incentives
 
 - Numeric thresholds for play vs referral vs nothing, and for push vs digest. Starting numbers in [opportunity-discovery.md](opportunity-discovery.md) are untested.
-- How much preference data leaves the phone. The server agent already sees conversations it is a party to; do we also upload a preference profile?
+- Preference data lives on the server with the agent in this revision. What remains is how much *additional* context (full chat history, richer memory) the agent is allowed to keep, and retention of that.
 - Enforcement of referral-payout disclosure for BYO agents, beyond clients dropping invalid messages.
 - Measurement: how often ready cards are signed, auto-executed, dismissed, or regretted, and whether referral suggestions convert differently from play.
 
@@ -88,3 +102,6 @@ These are not v1 blockers for the default transport.
 - Passkey + session key end-to-end on ZeroDev, Nexus, or Safe in React Native.
 - A reliable detector for "this person has a protocol-speaking agent."
 - Existing MagRelo escrow that already matches the assurance contract shape.
+- LightForest listing id, type, and tag vocabulary used as preference scopes.
+- Quiet-hours timezone behavior when profile and device disagree.
+- Retention, export, and deletion of preference profiles and learned notes.

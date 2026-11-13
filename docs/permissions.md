@@ -12,7 +12,7 @@ Two different keys, easy to confuse (a third appears only if the XMTP plug-in is
 - The **session key** (or spender key) can move funds or call approved contracts only within the grant. The agent holds this key on the server. It never holds the passkey.
 - If the **XMTP plug-in** is later enabled, the agent also holds an **XMTP installation key** so it can read and send as a second installation of the user's XMTP inbox. That is still not a spending permission. See [compatibility.md](compatibility.md).
 
-A user can authorize the agent device and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature.
+A user can authorize the agent device and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature. Per-opportunity auto-act settings are ignored in this mode.
 
 ## Intended bounds
 
@@ -24,7 +24,7 @@ Starting defaults, shown clearly at the second passkey tap and editable later:
 - **Expiry:** a finite end date, then the user re-grants if they want.
 - **Counterparties:** in-scope only when the other party is already a consented friend (or a party already named in an accepted assurance). A new counterparty is out of scope.
 
-If an action is bigger, hits a new contract, or introduces a new counterparty — or if the remaining cap is too small — the agent **pushes** and the passkey signs that one transaction. In-scope executions are listed in the digest, not pushed, unless the user asked for more noise.
+If an action is bigger, hits a new contract, or introduces a new counterparty — or if the remaining cap is too small — the agent **pushes** and the passkey signs that one transaction. In-scope executions are listed in the digest, not pushed, unless the user asked for more noise. A [per-opportunity auto-act preference](preferences.md) may set a lower cap (for example, auto-commit up to $10 when the grant allows $20) or turn auto-act off for that listing. It cannot raise a cap, add a contract, or bypass "ask me every time." The contract-enforced grant is always the ceiling.
 
 Assurance pledges made under the grant still sit in escrow. If the threshold is not met by the deadline, the escrow **refunds** automatically. A refund does not require a push. See [assurance-contracts.md](assurance-contracts.md).
 
@@ -34,13 +34,14 @@ How we encode "per-action" and "weekly" together depends on the wallet stack (so
 
 | Situation | Who signs | How the human hears about it |
 | --- | --- | --- |
-| Ready proposal, within caps, approved contract, known counterparty | Session key | Digest ("your agent pledged $15 to Play the Cut with Alex") |
+| Ready proposal, within grant *and* the listing's auto-act cap, approved contract, known counterparty | Session key | Digest ("your agent pledged $15 to Play the Cut with Alex") |
+| Ready proposal, in grant, but auto-act is off or the amount is above the preference cap | Passkey | Push, or digest if `notify` is `digest_only` |
 | Amount over the per-action or weekly cap | Passkey | Push |
 | Contract not on the LightForest allowlist | Passkey | Push |
 | New counterparty | Passkey | Push |
 | No grant, or "ask me every time" | Passkey | Push or an ordinary message, depending on urgency |
 | Agentless user | Passkey (the user) | Ordinary message in chat |
-| Agent needs a preference or a yes/no that is not a signature | Nobody yet | Push for feedback |
+| Agent needs a preference or a yes/no that is not a signature | Nobody yet | Push for feedback (quiet hours defer it) |
 | Assurance refund after a failed threshold | Escrow contract | Digest |
 
 ## Wallet and standard support

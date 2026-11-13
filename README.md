@@ -2,13 +2,13 @@
 
 Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, quietly looks for ways to collaborate with friends and acts within a small, revocable spending grant — or asks the human when it cannot.
 
-This repository is documentation only. Compatibility and permission research is current as of 12 November 2026. The transport decision (internal channel by default, XMTP as an optional plug-in) is dated 13 November 2026. Do not treat this as an implementation.
+This repository is documentation only. Compatibility and permission research is current as of 12 November 2026. The transport decision (internal channel by default, XMTP as an optional plug-in) and the preferences design are dated 13 November 2026. Do not treat this as an implementation.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
 ## Product in one paragraph
 
-The app looks like a messenger. Conversations travel on an **internal channel**: our backend, WebSockets for live chat, push notifications, and end-to-end encryption with per-device keys. Your passkey wallet lives on the phone: it is the identity root for on-chain actions, agent authorization, and anything outside a grant. Messaging does not require a wallet-bound inbox. Not every user needs an agent. Agentless users just have a chat inbox and answer proposals as ordinary messages. Users who turn the agent on get a first-party LightForest agent running on a server, as another device on the same channel. That agent holds only its device key and a scoped session key — never the passkey. It negotiates with friends' agents about approved LightForest opportunities (play together, or a referral). When both sides agree, in-scope actions can execute under the grant and show up in a digest; out-of-scope amounts, new contracts, or new counterparties, and any request for human feedback, arrive as a push for a passkey signature or a reply. Group collabs can settle as [assurance contracts](docs/assurance-contracts.md): escrow on Base activates only if enough people commit, otherwise refunds.
+The app looks like a messenger. Conversations travel on an **internal channel**: our backend, WebSockets for live chat, push notifications, and end-to-end encryption with per-device keys. Your passkey wallet lives on the phone: it is the identity root for on-chain actions, agent authorization, and anything outside a grant. Messaging does not require a wallet-bound inbox. Not every user needs an agent. Agentless users just have a chat inbox and answer proposals as ordinary messages. Users who turn the agent on get a first-party LightForest agent running on a server, as another device on the same channel. That agent holds only its device key and a scoped session key — never the passkey. It reads a [user profile and per-opportunity preferences](docs/preferences.md) before it surfaces or auto-acts. It negotiates with friends' agents about approved LightForest opportunities (play together, or a referral). When both sides agree, in-scope actions can execute under the grant and show up in a digest; out-of-scope amounts, new contracts, or new counterparties, and any request for human feedback, arrive as a push for a passkey signature or a reply. Group collabs can settle as [assurance contracts](docs/assurance-contracts.md): escrow on Base activates only if enough people commit, otherwise refunds.
 
 XMTP is not the default transport. It is an optional plug-in behind the same [Transport interface](docs/transport.md), enabled later for bring-your-own-agent, cross-app messaging and portability, or provable no-server-read encryption. Hosted XMTP `dev` / `production` shut down on 1 February 2027, so that plug-in would run on a self-hosted XMTP 8.x network — only if we turn it on. Findings for the plug-in are in [docs/compatibility.md](docs/compatibility.md).
 
@@ -37,6 +37,7 @@ flowchart TB
   BE[Our backend — WebSockets, push, store]
   FA[Friend's agent or friend chat]
   LF[LightForest opportunity registry]
+  PREF[User and opportunity preferences]
   ESC[Assurance escrow on Base]
   CH[ReferralTree, contests]
   XMTP[Optional: XMTP plug-in]
@@ -48,6 +49,7 @@ flowchart TB
   T -.->|later, if enabled| XMTP
   AG <-->|consent-gated protocol| FA
   AG -->|reads approved listings| LF
+  AG -->|profile + overrides| PREF
   AG -->|in-scope: sign with session key| ESC
   AG -->|out-of-scope or needs feedback: push| UI
   PK -->|out-of-scope signature| ESC
@@ -67,6 +69,7 @@ flowchart TB
 | [docs/permissions.md](docs/permissions.md) | Session-key grant, in-scope vs push, wallet support research |
 | [docs/agent-protocol.md](docs/agent-protocol.md) | Agent-to-agent schema, agentless fallback, consent, disclosure |
 | [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Quiet loop, play vs referral, ready vs auto-execute vs digest |
+| [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, hard filters, feedback |
 | [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow, how grants apply |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
 
