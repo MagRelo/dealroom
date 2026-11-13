@@ -18,7 +18,7 @@ The design answers that failure in three ways:
 
 "Precondition game" is a useful informal name for this setup; it is **not** a standard term in the sources above.
 
-The social pressures this design relies on — fear of committing alone, prepaid-dues commitment, the announcement that creates common knowledge, anonymity, race and budget FOMO, sponsorship, and the agent as a social buffer — are laid out in [social-pressures.md](social-pressures.md).
+The social pressures this design relies on — fear of committing alone, prepaid-dues commitment, the announcement that creates common knowledge, anonymity, no-shows, race and budget FOMO, sponsorship, and the agent as a social buffer — are laid out in [social-pressures.md](social-pressures.md).
 
 ## The model
 
@@ -121,9 +121,9 @@ Refunds of unused dues, if any, are a contract rule. As the parent FROST section
 
 ## No-shows
 
-Because the signers are anonymous — at least to on-chain observers, and, if we add the extra hiding already flagged as **unverified** for FROST, to co-signers as well — the group cannot penalize a person who signed and then skipped. There is no public attendance list to slash against.
+Because the signers are anonymous — at least to on-chain observers, and, if we add the extra hiding already flagged as **unverified** for FROST, to co-signers as well — the group cannot penalize a person who signed and then skipped. There is no public attendance list to slash against. That tension, why it bites differently on excludable vs non-excludable bookings, and a wider set of options (check-in credit, a refundable seat stake, a release deadline with waitlist promotion, a private reliability score, and the agent releasing a seat) are in [social-pressures.md](social-pressures.md#no-shows).
 
-A workable direction is to **reward showing up**, not to punish absence:
+A workable starting direction is to **reward showing up**, not to punish absence:
 
 - An **anonymous check-in** at the event (another nullifier, scoped to that booked slot) proves a member attended without naming them.
 - Check-in can earn **credit** toward a future month (a dues discount, or, especially for `excludable` tables, modest priority in the next slot list) rather than a penalty for those who stay quiet.
@@ -144,7 +144,7 @@ Transaction metadata (timing of dues, timing of signatures) can also leak. Amoun
 - Not a way for one member to quietly cover the bill and have it read as group consent.
 - Not a settled contract spec. On-chain FROST still needs a Schnorr verifier (or a precompile). Chorus's reported ~5,300 gas verifier on Base is still **unverified** here, as in the parent doc.
 
-Open policy choices (leftovers, the booking cap, check-in credit, waitlist promotion after a booking, sponsor mechanics, and hiding signers from co-signers) belong with the other FROST questions until someone picks them.
+Open policy choices (leftovers, the booking cap, no-show options in [social-pressures.md](social-pressures.md#no-shows), waitlist promotion after a booking, sponsor mechanics, and hiding signers from co-signers) belong with the other FROST questions until someone picks them.
 
 ## Sources
 
