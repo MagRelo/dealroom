@@ -6,12 +6,13 @@ The grant is contract-enforced. The agent process promising to behave is not eno
 
 ## What the grant is for
 
-Two different keys, easy to confuse:
+Two different keys, easy to confuse (a third appears only if the XMTP plug-in is on):
 
-- The **XMTP installation key** lets the agent read and send messages as a second installation of the user's inbox. That is not a spending permission. It is authorized when the agent is turned on.
+- The **agent device key** lets the agent read and send messages on the [internal channel](transport.md). That is not a spending permission. It is created when the agent is turned on.
 - The **session key** (or spender key) can move funds or call approved contracts only within the grant. The agent holds this key on the server. It never holds the passkey.
+- If the **XMTP plug-in** is later enabled, the agent also holds an **XMTP installation key** so it can read and send as a second installation of the user's XMTP inbox. That is still not a spending permission. See [compatibility.md](compatibility.md).
 
-A user can authorize the installation and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature.
+A user can authorize the agent device and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature.
 
 ## Intended bounds
 
@@ -38,7 +39,7 @@ How we encode "per-action" and "weekly" together depends on the wallet stack (so
 | Contract not on the LightForest allowlist | Passkey | Push |
 | New counterparty | Passkey | Push |
 | No grant, or "ask me every time" | Passkey | Push or an ordinary message, depending on urgency |
-| Agentless user | Passkey (the user) | Ordinary message in the inbox |
+| Agentless user | Passkey (the user) | Ordinary message in chat |
 | Agent needs a preference or a yes/no that is not a signature | Nobody yet | Push for feedback |
 | Assurance refund after a failed threshold | Escrow contract | Digest |
 
@@ -106,7 +107,8 @@ From the phone, the user can:
 
 - Switch to "ask me every time" (revoke or zero the grant; agent may keep messaging).
 - Revoke the spending grant on-chain.
-- Revoke the agent's XMTP installation (it can no longer read or send as this inbox).
+- Disable the agent's device key so it can no longer read or send on the internal channel.
+- If the XMTP plug-in is on, revoke the agent's XMTP installation (it can no longer read or send as that inbox).
 - Turn the agent off entirely.
 
-If the agent host is compromised, the attacker can spend only what remains of the grant, only at approved contracts, until revocation lands. They can also read that inbox's messages until the installation is revoked. They cannot sign as the passkey.
+If the agent host is compromised, the attacker can spend only what remains of the grant, only at approved contracts, until revocation lands. They can also read conversations the agent is a party to until the agent device (and, if applicable, the XMTP installation) is revoked. They cannot sign as the passkey.

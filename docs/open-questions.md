@@ -1,15 +1,16 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. Compatibility detail lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md).
 
 ## Settled for this spec
 
-- Self-hosted XMTP 8.x; do not build on the hosted network (sunset 1 February 2027).
-- Phone = installation 1, holds the passkey. Agent, if any, is a server-side second installation. Phones are not the background runtime.
+- Default transport is an **internal channel** (our backend, WebSockets, push, per-device E2E). XMTP is an optional external transport plug-in behind a Transport interface, not the v1 inbox. See [transport.md](transport.md).
+- Do not build the default inbox on hosted XMTP (sunset 1 February 2027). Self-host XMTP 8.x **only if** we enable the plug-in.
+- Phone holds the passkey and a device key. Agent, if any, is a server-side process with its own device key and a scoped session key. Phones are not the background runtime. XMTP "installation 1 / installation 2" applies only when the plug-in is on.
 - Agents are optional. Agentless users get ordinary proposal messages.
-- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
+- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later. BYO, cross-app messaging and portability, and provable no-server-read encryption are the reasons to enable the XMTP plug-in. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
 - One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
-- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it.
+- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup does not register an XMTP inbox; that is a later plug-in enablement step.
 
 ## Still open: product
 
@@ -23,23 +24,35 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: identity and wallet
 
-- Which passkey wallet in v1? Coinbase / Base Account has the most direct XMTP SCW test coverage and production Spend Permissions, but those permissions cannot call arbitrary contracts. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can allowlist contracts via Smart Sessions, with less proven XMTP-passkey-wallet wiring. See [permissions.md](permissions.md).
+- Which passkey wallet in v1? This choice is now driven by the on-chain grant, not by XMTP signup (messaging does not require a wallet-bound inbox). Coinbase / Base Account has production Spend Permissions, but those permissions cannot call arbitrary contracts, and it also has the most direct XMTP SCW test coverage *if* we later enable the plug-in. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can allowlist contracts via Smart Sessions, with less proven XMTP-passkey-wallet wiring for that later plug-in. See [permissions.md](permissions.md).
 - If we ship Base Account, do we build a LightForest spender adapter so Spend Permissions can fund approved listings? Proposed, not designed in detail.
 - In-app passkey vs deep-link into Coinbase Wallet on React Native, especially on Android. **Unverified** end-to-end.
-- Whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that?
+- If we enable the XMTP plug-in, whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that? This does not arise on the internal channel.
 - Handles (`matt#2341`) in v1 or later?
 - Exact grant encoding: one period allowance, or a true per-action cap plus a weekly cap, on the wallet we pick. **Unverified** that every stack can express both.
 
-## Still open: XMTP and the agent host
+## Still open: internal channel
 
+- Exact E2E scheme for per-device keys (double ratchet, MLS, simpler sealed boxes, or something else). **Unverified.**
+- Multi-device history and backup without giving the server plaintext. **Unverified.**
+- Whether APNs / FCM notification previews can stay encrypted, or must include a short plaintext title or body. **Unverified.**
+- Metadata retention on our backend (who messaged whom, when, size).
+- Whether a user can run the internal channel and the XMTP plug-in at once, and how history is exported if we later enable XMTP. **Unverified.**
+- How an agent detects that a counterpart has no protocol-speaking agent, so it should send a human-visible proposal. **Unverified.**
+- On-device-only mode for users who refuse a server agent (explicitly out of v1 scope, maybe later).
+
+## Still open: XMTP plug-in (only if we enable it)
+
+These are not v1 blockers for the default transport.
+
+- When we actually enable the plug-in (BYO demand, portability, or a need for provable no-server-read).
 - Where do we host the XMTP 8.x backend, and who else is allowed on it? All parties to a conversation must use the same deployment.
 - How do we add Base Sepolia to that backend's SCW chain list for testing?
 - Confirm `Agent.create(signer)` with a live passkey SCW, not only `XMTP_WALLET_KEY`. **Unverified.**
 - Confirm React Native 8.0.0-rc4 + SCW signer + passkey prompt on iOS and Android. **Unverified.**
-- How an agent detects that a counterpart inbox has no protocol-speaking agent, so it should send a human-visible proposal. **Unverified.**
-- Device sync of consent between phone and server installation — enable, and test that denials propagate.
-- Custom content type vs JSON-in-text for the agent protocol.
-- On-device-only mode for users who refuse a server installation (explicitly out of v1 scope, maybe later).
+- Mapping our internal user ids to XMTP inbox ids at enablement. **Unverified.**
+- Device sync of consent between phone and server installation — enable, and test that denials propagate; keep XMTP consent in sync with the product allowlist.
+- Custom content type vs JSON-in-text for envelopes on XMTP.
 
 ## Still open: LightForest registry and chain
 
@@ -53,17 +66,19 @@ Decisions already made in this revision are listed first so we do not reopen the
 ## Still open: scoring, privacy, incentives
 
 - Numeric thresholds for play vs referral vs nothing, and for push vs digest. Starting numbers in [opportunity-discovery.md](opportunity-discovery.md) are untested.
-- How much preference data leaves the phone. The server agent already sees that inbox's messages; do we also upload a preference profile?
+- How much preference data leaves the phone. The server agent already sees conversations it is a party to; do we also upload a preference profile?
 - Enforcement of referral-payout disclosure for BYO agents, beyond clients dropping invalid messages.
 - Measurement: how often ready cards are signed, auto-executed, dismissed, or regretted, and whether referral suggestions convert differently from play.
 
 ## Unverified technical items (checklist)
 
-- End-to-end XMTP 8 SCW + passkey wallet on RN (iOS and Android).
-- Privy, Turnkey, ZeroDev, Safe passkey wallets as XMTP signers.
-- Agent SDK production run with a non-EOA signer.
-- Base App's exact XMTP identity wiring, and inbox overlap with our app.
-- Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source).
+- Exact internal-channel E2E scheme, multi-device backup, and encrypted push payloads.
+- Dual-transport operation and history export if the XMTP plug-in is later enabled.
+- End-to-end XMTP 8 SCW + passkey wallet on RN (iOS and Android) — plug-in only.
+- Privy, Turnkey, ZeroDev, Safe passkey wallets as XMTP signers — plug-in only.
+- Agent SDK production run with a non-EOA signer — plug-in only.
+- Base App's exact XMTP identity wiring, and inbox overlap with our app — plug-in only.
+- Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source) — plug-in only.
 - Deep-link / deferred-link behavior for referral onboarding.
 - Headless Coinbase Onramp asset list (USDC on Base), Apple Pay in our app, and store-review constraints. Hosted Guest Checkout is documented as discontinued as of 30 June 2026.
 - Expressing "$20 per action and $50 per week, approved contracts only" as a single grant on Coinbase Spend Permissions, ZeroDev policies, Smart Sessions, or MetaMask ERC-7715.
@@ -71,5 +86,5 @@ Decisions already made in this revision are listed first so we do not reopen the
 - Official ERC-7715 or ERC-7579 session support on Base Account (not found in the Coinbase docs we opened).
 - MetaMask ERC-7715 permission types beyond native / ERC-20 token allowances.
 - Passkey + session key end-to-end on ZeroDev, Nexus, or Safe in React Native.
-- A reliable detector for "this inbox has a protocol-speaking agent."
+- A reliable detector for "this person has a protocol-speaking agent."
 - Existing MagRelo escrow that already matches the assurance contract shape.

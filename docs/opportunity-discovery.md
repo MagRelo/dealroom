@@ -2,7 +2,7 @@
 
 The point of the product: agents look quietly. Humans are interrupted only when something needs them — a judgment, an out-of-scope signature, or a proposal they have to answer themselves.
 
-Users without an agent do not run this loop. They receive human-visible proposals from friends or from friends' agents and answer them in chat.
+Users without an agent do not run this loop. They receive human-visible proposals from friends or from friends' agents and answer them in chat. Negotiation messages and those human-visible cards travel as envelopes on the active [transport](transport.md) (the internal channel in v1).
 
 ## The loop
 
