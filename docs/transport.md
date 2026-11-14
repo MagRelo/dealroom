@@ -1,108 +1,115 @@
 # Transport
 
-v1 messages travel on an **internal channel**. XMTP is an optional **external transport plug-in** behind the same interface. Agent logic, the chat UI, and the [agent-to-agent schema](agent-protocol.md) should not depend on which transport is active.
+LightForest Agents is **XMTP native**. Human chats, agent-to-agent negotiation, suggestions, approval requests, and digests all travel on [XMTP](https://xmtp.org/). We lean on that existing messaging standard — groups, installations, content types, push, and [MLS](https://www.rfc-editor.org/rfc/rfc9420.html) encryption (RFC 9420) — rather than inventing a chat channel of our own. An internal WebSocket channel was considered and rejected for that reason.
 
-This is a design proposal, not an implementation. The envelope and interface below are starting shapes. Exact cryptography, wire codecs, and delivery semantics are **unverified** until we build them.
+This is a design proposal, not an implementation. Research date: **14 November 2026**. Facts below were checked against official XMTP docs and blog posts on that date and are linked. Anything not confirmed is marked **unverified**.
 
-## Why the default is internal
+The social point is simple: friends already message each other, and the agent only joins that inbox if the user explicitly says so. A yes from the passkey is what lets the agent read the thread; taking that authorization back is what stops it.
 
-Until we need something XMTP uniquely provides, all communication is internal: our app, our first-party agent, and our server.
+## Network status
 
-1. **Less infrastructure.** A default XMTP inbox would mean operating a self-hosted XMTP 8.x network from day one, plus wallet-bound inbox registration, installation keys, and database persistence for every user. An internal channel is our backend, WebSockets for live chat, and ordinary push notifications.
-2. **No wallet-bound identity requirement.** Chat and agent messages use an app user id and per-device keys. The passkey smart wallet remains the on-chain identity root (grants, out-of-scope signatures). It is not required to open a thread or receive a proposal.
-3. **Hosted XMTP shuts down on 1 February 2027.** The [self-hosted XMTP announcement](https://blog.xmtp.org/self-hosted-xmtp/) (Nick Molnar, 21 October 2026) says hosted `dev` and `production` go away on that date, and SDK 8.x targets self-hosted backends only. We should not build the default inbox on a network that will be gone. Self-hosting is needed **only if we enable the XMTP plug-in**. Compatibility findings for that plug-in are in [compatibility.md](compatibility.md).
+The hosted XMTP network (`dev` and `production`) **shuts down on 1 February 2027**. That date is from the official announcement [Self Hosted XMTP](https://blog.xmtp.org/self-hosted-xmtp/) (Nick Molnar, 21 October 2026). Shane Vitarana's companion post, [the next evolution of XMTP](https://blog.xmtp.org/future-of-xmtp/) (21 October 2026), says the same thing more generally ("early 2027").
 
-## When to turn the plug-in on
+The path forward is **not** another shared network that XMTP Labs operates. XMTP is now an open-source messaging stack you run yourself, or that you point at a backend someone else hosts. Official migration guidance: [Migrate to a self-hosted backend](https://xmtp.org/get-started/migrate-to-self-hosted/). Clients pass a `backendUrl` instead of `env: 'production'`. All participants in a conversation must use the **same deployment**. There is no live message migration from the hosted network. There is no XMTP token.
 
-Enable XMTP later, still behind the `Transport` interface, when at least one of these becomes real:
+LightForest Agents should therefore operate (or clearly choose) its own XMTP 8.x backend from day one, and should not build the inbox on the legacy hosted network. Official run and deploy docs: [Run the backend](https://xmtp.org/get-started/run-the-backend/), [Deployment overview](https://xmtp.org/deploy/overview/). The published image to pin, as of this research date, is `ghcr.io/xmtp/backend:8.0.0-rc4`.
 
-- **Bring-your-own agent.** An outside agent or another app needs to message the user through an open protocol rather than our API.
-- **Cross-app messaging and portability.** Users should keep their inbox and contacts if they leave our app, or talk to people who are not on our backend.
-- **Provable no-server-read encryption.** XMTP's MLS is a protocol-level guarantee that the relay operator cannot read plaintext (for conversations the operator does not hold an installation key in). Our internal E2E is a product promise; it is not that kind of independently checkable guarantee. See [Trust](#trust).
+As of 14 November 2026, official install docs still say to pin SDK and backend **8.0.0-rc4** ([Install the XMTP SDK](https://xmtp.org/get-started/install/)). A stable 8.0.0 with forwards-compatibility was discussed around early November 2026; whether a stable pin has superseded rc4 in the official docs is **unverified** here, so this spec stays on the documented rc4 pin until that is rechecked.
 
-Until then, keep the message format clean so the plug-in can be added without changing agent logic.
+## Identity, installations, and the agent
 
-## Envelope
+XMTP identity can be an Ethereum account or a **passkey**. Official: [Identity model](https://xmtp.org/protocol/identity/), [Inboxes](https://xmtp.org/sdk/inboxes/), [Use signatures](https://xmtp.org/sdk/use-signatures/). Creating an inbox, or adding an installation, needs a signature from that identity. The recovery identity's signer can revoke installations.
 
-Every message, human-facing or agent-to-agent, is a versioned envelope. Transports send and receive envelopes. They should not parse the payload except as needed for routing, size limits, or (on XMTP) content-type wrapping.
+The model in this spec:
 
-```text
-protocol: lightforest-agents
-version: 1
-id:            // this message id
-thread:        // conversation or negotiation id
-from:          // sender identity (see below)
-to:            // one or more recipient identities
-type:          // see types
-created_at:
-expires_at:    // optional
-ack_of:        // optional; set on type ack
-payload:       // type-specific body
-```
+1. The user's **passkey wallet** registers an XMTP inbox on the LightForest backend. The phone is the first installation.
+2. If the user turns the agent on, a further passkey signature authorizes a **server installation** of the *same* inbox. The server holds that installation's keys and encrypted local database. It never holds the passkey.
+3. From then on the agent can read messages sent to that inbox and to the groups the inbox belongs to — the same way a second device would. That access is **explicit**, **per user**, and **revocable**. That is the privacy story. It is not the server reading everyone's mail by default.
+4. Revoking the installation (the recovery / passkey signer, in-app) removes its authorization. It stops receiving new messages. Official docs note that revocation does not delete a local copy of earlier messages already on that installation.
+5. The backend default is **10 active installations per inbox** (`mls.max_installations_per_inbox`, configurable from 1 to 100). Official: [Rate limits and capacity](https://xmtp.org/reference/limits/). Losing the phone's or the agent's local database creates a **new** installation and uses a slot, so both databases must be persisted. Official Agent docs say the same: persist the local database across restarts; losing it creates a new installation ([Build an agent](https://xmtp.org/agents/quickstart/)).
 
-**Identity** on the internal channel is an app `user_id` plus a `device_id`. The passkey wallet address may be attached as on-chain identity; it is not the routing key. When the XMTP plug-in is on, the same person also has an `xmtp_inbox_id` (and installations). Mapping our user ids to XMTP inbox ids at plug-in enablement is **unverified**.
+End-to-end wiring of *our* passkey smart wallet, as an XMTP `passkey` (or SCW) signer, plus adding a server installation from the Expo app, is **unverified** until we build it. Compatibility notes stay in [compatibility.md](compatibility.md).
 
-### Types
+## History
 
-| Type | Who it's for | Meaning |
+Official sync docs are specific: [device sync](https://xmtp.org/sdk/sync/) shares **consent records and HMAC root keys** between a user's installations. **It does not transfer message history.** To move history, use an **archive**. Official: [Archive format](https://xmtp.org/specs/arch-archive-format/), [XIP-71: Archive-based backups](https://improve.xmtp.org/t/xip-71-archive-based-backups/1117). Under MLS, an imported conversation starts inactive and read-only until an existing member adds the new installation; that addition can happen automatically as other members come online.
+
+So the agent, once authorized, sees **new** messages on the inbox and its groups. It does not automatically see chats from before it was added, unless the app imports an archive and the installation is welcomed into those conversations. Whether we import history to the first-party agent at all is a product choice and is **unverified**. For quietly negotiating a new night with friends, forward-looking access is usually enough.
+
+## Envelopes and content types
+
+We still think in terms of a small set of envelope kinds, but they are carried as **XMTP content types**, not as a private wire format. Official standard types, and how to register custom ones (with a human-readable `fallback` string), are in [Understand content types](https://xmtp.org/content-types/overview/). A content type ID has the form `authorityId/typeId:versionMajor.versionMinor`.
+
+Prefer a standard type wherever it already fits:
+
+| Envelope | XMTP content type | Notes |
 | --- | --- | --- |
-| `chat` | Human | Ordinary message in a thread |
-| `opportunity_suggestion` | Human | A complete, ready proposal card (play, referral, or assurance). Same content a `ready` negotiation should already be able to render. |
-| `feedback_request` | Human | The agent needs a preference or a yes/no that is not a chain signature |
-| `approval_request` | Human | Out-of-scope (or "ask me every time") action; the phone should collect a passkey signature |
-| `digest` | Human | In-scope executions and other low-urgency items, delivered as a batch or a digest line, not a push |
-| `ack` | Either | Delivery, read, or reject acknowledgement for an earlier `id` |
-| `probe` / `interest` / `propose` / `counter` / `accept` / `decline` / `ready` / `withdraw` / `committed` / `settled` / `expired` / `refunded` | Agent (humans do not need to see these, except that `ready` can be shown as an `opportunity_suggestion`) | The [agent-to-agent protocol](agent-protocol.md) kinds, carried as envelope types so one schema rides every transport |
+| `chat` | `xmtp.org/text:1.0` (or `xmtp.org/markdown:1.0`) | Ordinary message in a thread. Threaded replies use `xmtp.org/reply:1.0`. Reactions use `xmtp.org/reaction:2.0`. |
+| `ack` (`delivered` / `read`) | `xmtp.org/readReceipt:1.0` | Official read-receipt type. A `rejected` ack, or an ack of a card rather than a chat line, is a LightForest custom type — exact shape **unverified**. |
+| `opportunity_suggestion` | custom, e.g. `lightforest.app/opportunitySuggestion:1.0` | Ready proposal card (play, referral, or assurance). Fallback: a short plain-language summary of the night. |
+| `feedback_request` | custom, e.g. `lightforest.app/feedbackRequest:1.0` | The agent needs a preference or a yes/no that is not a chain signature. Fallback: the question, in plain text. |
+| `approval_request` | custom, e.g. `lightforest.app/approvalRequest:1.0` | Out-of-scope (or "ask me every time") action; the phone should collect a passkey signature. Fallback: what needs signing. Official `xmtp.org/walletSendCalls:1.0` may fit some signature requests; whether we use it or a custom type is **unverified**. |
+| `digest` | custom, e.g. `lightforest.app/digest:1.0` | In-scope executions and other low-urgency items, as a batch or a digest line, not a push. Fallback: a one-line summary. |
+| Agent negotiation (`probe`, `interest`, `propose`, `counter`, `accept`, `decline`, `ready`, `withdraw`, `committed`, `settled`, `expired`, `refunded`) | custom, e.g. one `lightforest.app/agent:1.0` with a `kind` field, or one type per kind | The [agent-to-agent protocol](agent-protocol.md). Humans do not need to see these, except that `ready` can also be shown as an `opportunity_suggestion`. Fallback: a short "your agents are talking" line, if we show anything at all. |
 
-A transport must be able to carry every type. It must not drop agent negotiation messages just because they are not rendered in the chat UI, and it must not require a custom XMTP content type in v1 (that choice only arises if the plug-in is on; it remains **unverified**).
+The `lightforest.app` authority and the exact type IDs are a starting proposal, **unverified** until we register them. Custom codecs are passed to `Client.create` / `Agent.create` as official docs describe. A transport (or the XMTP SDK wrapper) must be able to carry every kind; it must not drop agent negotiation just because the chat UI does not render it.
 
-`ack` statuses (starting set): `delivered`, `read`, `rejected`. Whether we also ack in-scope auto-executes or only human-visible cards is an open question.
+`ack` statuses (starting set): `delivered`, `read`, `rejected`. Whether we also ack in-scope auto-executes, or only human-visible cards, is an open question.
 
-## Transport interface
+## Groups
 
-Proposal, not implemented. Agent code and the phone UI talk only to this interface.
+Friend chats and group nights map onto ordinary XMTP conversations. Official: [Conversations and group chats](https://xmtp.org/sdk/conversations/), [Groups](https://xmtp.org/sdk/groups/).
 
-```text
-identity() -> local Identity
+- A one-to-one thread with a friend is an XMTP **DM**.
+- A circle of friends, a [quorum / subscription pool](frost-subscription-pool.md), or any night that needs a shared thread is an XMTP **group**, created with `conversations.createGroup`. Set the name, description, and optional app data at creation (for example the pool id and opportunity `kind`).
+- The backend default is **250 members per group**, counting **inboxes, not installations**. Official: [Rate limits and capacity](https://xmtp.org/reference/limits/). The running example of 25 friends fits easily. A member's phone and their authorized agent are the same inbox, so both already belong to the group.
+- Group permissions and roles are part of the standard. How much we use them (who may invite, who may post a booking announcement) is a product choice and is **unverified**.
 
-send(envelope) -> message id
+Agent negotiation can live quietly in the same group the friends already share, or in a side DM between agents. Whether human DMs and agent talk share one thread is already an [open product question](open-questions.md).
 
-receive(handler) -> subscription
-  // handler is called with each inbound envelope
-  // unsubscribe() ends the subscription
+## Push
 
-ack(message_id, status) -> ok
-  // status: delivered | read | rejected
-```
+Official v8 push is **built into the backend and the SDKs**. The backend sends notifications through **APNs, FCM, or an HTTPS webhook**. The Android, iOS, Node, and React Native SDKs register a recipient with `enableNotifications`. Official: [Push notifications](https://xmtp.org/sdk/push-notifications/), and the announcement that operators who ran a separate push server should switch to the built-in path and retire it ([Self Hosted XMTP](https://blog.xmtp.org/self-hosted-xmtp/)).
 
-Concrete transports:
+A push is a **sync hint**. The payload contains a topic and a sequence id, not the encrypted message, and not plaintext for a notification preview. The app opens the existing installation, syncs, decrypts, and then decides what to show — including the interrupt policy in [opportunity-discovery.md](opportunity-discovery.md#interrupt-policy-push-vs-digest-vs-silence). Feedback requests, approval requests, and agentless proposals are the kinds of events that should interrupt; silent or digest items should not automatically become alerts.
 
-| Implementation | Role | Notes |
+The local development backend does not configure APNs. A signed device build, and a production backend with the APNs and FCM channels configured, are required for real delivery. That operational work — Apple and Google credentials, and a dignified preview that does not leak the message body — is an [open question](open-questions.md#still-open-xmtp-backend-transition-and-push).
+
+## Multi-device and bring-your-own-agent
+
+Additional phones are additional installations of the same inbox, under the same cap of 10. Consent stays in sync across them when [device sync](https://xmtp.org/sdk/sync/) is on (the default). Message history across devices uses an archive, as above.
+
+The protocol stays **open** for a later bring-your-own agent. A third-party agent should speak the same content types and present an [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) identity. On today's self-hosted XMTP, that agent has to join **the same LightForest backend**. Official migration guidance is explicit: all participants in a conversation must use the same deployment. Whether two self-hosted backends will later interconnect, so a BYO agent on another operator's network can reach a LightForest inbox, is **unverified** and is not something we should assume for v1.
+
+## SDKs
+
+As of 14 November 2026, official docs recommend these pins ([Install the XMTP SDK](https://xmtp.org/get-started/install/)):
+
+| Piece | Package | Notes |
 | --- | --- | --- |
-| **Internal channel (default)** | Our backend relays envelopes. The phone and the optional server agent each hold a device key. Live delivery is WebSockets; a push is sent when the phone is not connected and the message should interrupt (see [opportunity-discovery.md](opportunity-discovery.md#interrupt-policy-push-vs-digest-vs-silence)). Ciphertext is stored for sync. | v1 |
-| **XMTP plug-in (optional)** | Same envelopes, sent as XMTP messages on a self-hosted 8.x network. The phone is installation 1 of the user's inbox; a turned-on agent is installation 2. Findings and caveats: [compatibility.md](compatibility.md). Enabling this is a later onboarding step, not part of default signup: [onboarding.md](onboarding.md#enabling-the-xmtp-plug-in-later). | Only when BYO, portability, or provable no-server-read is needed |
-
-The first-party agent, consent checks, rate limits, scoring, and session-key grants sit *above* this interface. Switching transports, or running both for a while during a migration, should not change those rules. **Unverified:** whether a user can run both at once, and how history is exported if we later enable XMTP.
-
-## Internal channel
-
-Intended shape, not a built system:
-
-- **Backend.** Authenticated API plus a message store. The store should hold ciphertext and the metadata needed to route, sync, and apply retention. Exact retention and metadata policy are **unverified**.
-- **WebSockets.** The phone (and the agent process) keep a connection for live chat and negotiation traffic.
-- **Push.** Used for feedback requests, approval / signature requests, agentless proposals, and other interrupt-worthy events. Silent or digest items should not automatically become pushes. **Unverified:** whether notification payloads can stay encrypted; APNs and FCM previews often need a short plaintext title or body.
-- **End-to-end encryption with per-device keys.** Each phone and each agent instance has a device key pair. Recipients encrypt to the devices that should read the thread. The backend relays ciphertext. The exact scheme (for example a double ratchet, MLS, or simpler per-conversation sealed boxes), multi-device history, and backup without giving the server plaintext are all **unverified**.
-
-Consent is a product-level friend allowlist on our backend (the inviter is auto-allowlisted from a referral link). It is not XMTP consent. If the XMTP plug-in is later enabled, XMTP consent should be kept in sync with that allowlist; whether device sync does that reliably is already an [open question](open-questions.md).
+| Phone | `@xmtp/react-native-sdk@8.0.0-rc4` | Official [React Native and Expo](https://xmtp.org/get-started/react-native/) guide: use an **Expo development build** or a prebuilt native project. **Expo Go cannot load this package.** Hermes and the New Architecture are required. Expo development builds on iOS have a floor of **iOS 16.4**. Rebuild the native client when the native dependency changes; an over-the-air JavaScript update cannot add it. |
+| Agent | `@xmtp/agent-sdk@8.0.0-rc4` | Official [Build an agent](https://xmtp.org/agents/quickstart/) guide. Node.js 22.12.0 or later. The Agent SDK re-exports the Node SDK. |
+| Node | `@xmtp/node-sdk@8.0.0-rc4` | Same pin. |
+| Backend | `ghcr.io/xmtp/backend:8.0.0-rc4` | [Run the backend](https://xmtp.org/get-started/run-the-backend/). |
 
 ## Trust
 
-- The internal backend operator always sees metadata (who messaged whom, when, size). **Unverified:** how much of that we retain.
-- Per-device E2E is intended to keep **human-to-human** plaintext off the backend. That is a design goal, not a proof. The scheme is unspecified, so treat "the server cannot read DMs" as **unverified** until we pick and review the crypto.
-- If the first-party agent is on, the **agent host holds that user's agent device key** and can decrypt any conversation the agent is a party to (negotiations, and any human thread the agent is added to). Turning the agent off and discarding that key should end that access. This is the same class of risk as holding an XMTP installation key.
-- A compromised agent can still message consented friends and, if a grant is active, spend up to the remaining cap. Messaging compromise is revoked by disabling the agent device (and, if the plug-in is on, revoking the XMTP installation). Spend is revoked on-chain. See [permissions.md](permissions.md).
-- For a guarantee that a relay operator cannot read plaintext even in principle, in conversations they do not hold a device or installation key in, enable the XMTP plug-in and use its MLS encryption.
+- The XMTP backend operator cannot read message plaintext. Encryption is [MLS](https://www.rfc-editor.org/rfc/rfc9420.html). That is a protocol-level guarantee for conversations the operator does not hold an installation key in.
+- The **agent host** can read what the authorized installation receives, because the user granted that installation with their passkey. Turning the agent off and revoking the installation ends new access. This is the same class of risk as adding any second device, and it is meant to be visible and reversible.
+- The operator still sees some metadata (who messaged whom, when, size). **Unverified:** how much of that we retain.
+- A compromised agent can still message consented friends and, if a grant is active, spend up to the remaining cap. Messaging compromise is revoked by revoking the XMTP installation. Spend is revoked on-chain. See [permissions.md](permissions.md).
 
 ## What does not move into the transport
 
-The passkey, the scoped session key, and LightForest / Base settlement are not transport concerns. The agent still never holds the passkey. In-scope actions still sign with the session key. Out-of-scope actions and feedback still surface as `approval_request` or `feedback_request` envelopes, delivered as a push on whatever transport is active.
+The passkey, the scoped session key, and LightForest / Base settlement are not transport concerns. The agent still never holds the passkey. In-scope actions still sign with the session key. Out-of-scope actions and feedback still surface as `approval_request` or `feedback_request` content types, delivered according to the interrupt policy.
+
+## Sources
+
+- [Self Hosted XMTP](https://blog.xmtp.org/self-hosted-xmtp/), Nick Molnar, 21 October 2026. Hosted `dev` / `production` shut down 1 February 2027. SDK 8 targets self-hosted backends. Built-in push; no token.
+- [Introducing the next evolution of XMTP](https://blog.xmtp.org/future-of-xmtp/), Shane Vitarana, 21 October 2026.
+- [Migrate to a self-hosted backend](https://xmtp.org/get-started/migrate-to-self-hosted/), [Run the backend](https://xmtp.org/get-started/run-the-backend/), [Deployment overview](https://xmtp.org/deploy/overview/), [Install the XMTP SDK](https://xmtp.org/get-started/install/). Research date 14 November 2026; recommended pin 8.0.0-rc4.
+- [React Native and Expo](https://xmtp.org/get-started/react-native/), [Build an agent](https://xmtp.org/agents/quickstart/).
+- [Identity model](https://xmtp.org/protocol/identity/), [Inboxes](https://xmtp.org/sdk/inboxes/), [Use signatures](https://xmtp.org/sdk/use-signatures/), [Rate limits and capacity](https://xmtp.org/reference/limits/).
+- [Understand content types](https://xmtp.org/content-types/overview/), [Conversations and group chats](https://xmtp.org/sdk/conversations/), [Groups](https://xmtp.org/sdk/groups/).
+- [Push notifications](https://xmtp.org/sdk/push-notifications/), [Sync](https://xmtp.org/sdk/sync/), [Archive format](https://xmtp.org/specs/arch-archive-format/), [XIP-71](https://improve.xmtp.org/t/xip-71-archive-based-backups/1117).
+- [RFC 9420: Messaging Layer Security](https://www.rfc-editor.org/rfc/rfc9420.html). [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) for later BYO agent identity.

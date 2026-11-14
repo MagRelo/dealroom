@@ -1,6 +1,6 @@
 # Mobile development and publishing
 
-Written for someone who has shipped web apps but not a native phone app. This is a process guide, not an implementation. Research date: 13 November 2026. Fees, store rules, and Expo commands below were checked against official docs on that date and are linked. Anything not confirmed is marked **unverified**.
+Written for someone who has shipped web apps but not a native phone app. This is a process guide, not an implementation. Research date: 13 November 2026, with the XMTP native-module requirement rechecked on 14 November 2026. Fees, store rules, and Expo commands below were checked against official docs on those dates and are linked. Anything not confirmed is marked **unverified**.
 
 The recommended stack is **Expo** on React Native. Day-to-day work feels close to a TypeScript web app. Expo's cloud builds (EAS / Expo Build) handle signing and store upload, so you do not need a Mac for most of the pipeline.
 
@@ -10,7 +10,7 @@ The recommended stack is **Expo** on React Native. Day-to-day work feels close t
 - **Expo Router** for file-based routing, similar in spirit to Next.js. The official default `create-expo-app` template includes Expo CLI, Expo Router, and TypeScript ([create-expo-app](https://docs.expo.dev/more/create-expo/)).
 - Start a project with `npx create-expo-app@latest`. As of this writing, Expo's own page notes a **SDK 58 transition**: `create-expo-app@latest` without `--template` creates an SDK 57 project; use `--template default@sdk-58` if you want SDK 58. Recheck that page when you scaffold, because the default will move.
 
-Backend work in this product is unchanged: the first-party agent and the [internal channel](transport.md) stay on our server. This document is only about the phone app.
+Backend work in this product is unchanged: the first-party agent stays on our server, talking on the [XMTP](transport.md) installation the user authorized. This document is only about the phone app.
 
 ## Development loop
 
@@ -22,7 +22,9 @@ npx expo start
 
 Scan the QR code with the Expo Go app on a phone. JavaScript and TypeScript changes hot-reload, like a web refresh.
 
-That is **not** enough once you need native modules this product actually uses, especially **passkeys** and **push notifications**. Expo Go ships a fixed set of native libraries. A [development build](https://docs.expo.dev/develop/development-builds/introduction/) is your own copy of that sandbox, compiled with `expo-dev-client` plus the native modules you add. Official Expo docs also note that remote push via `expo-notifications` is unavailable in Expo Go on Android from SDK 53; a development build is required ([expo-notifications](https://docs.expo.dev/versions/latest/sdk/notifications/)).
+That is **not** enough once you need native modules this product actually uses, especially **passkeys**, **push notifications**, and **XMTP**. Expo Go ships a fixed set of native libraries. Official XMTP docs are explicit: `@xmtp/react-native-sdk` needs an [Expo development build](https://docs.expo.dev/develop/development-builds/introduction/) or a prebuilt native project; **Expo Go cannot load the package**. Hermes and the New Architecture are required, and Expo development builds on iOS have a floor of iOS 16.4. Rebuild the native client when the XMTP native dependency changes; an over-the-air JavaScript update cannot add it. Official: [React Native and Expo](https://xmtp.org/get-started/react-native/).
+
+A development build is your own copy of the Expo Go sandbox, compiled with `expo-dev-client` plus the native modules you add. Official Expo docs also note that remote push via `expo-notifications` is unavailable in Expo Go on Android from SDK 53; a development build is required ([expo-notifications](https://docs.expo.dev/versions/latest/sdk/notifications/)).
 
 After the development build is installed, you still run `npx expo start` and get the same hot reload for JavaScript. You only rebuild the native binary when you add a native library, change `app.json` / `app.config`, or upgrade the Expo SDK.
 
@@ -136,6 +138,8 @@ You need credentials on both platforms, then you can send through Expo or go dir
 - **Android:** an FCM HTTP v1 service account key ([Obtain Google service account keys using FCM V1](https://docs.expo.dev/push-notifications/fcm-credentials/)).
 
 [Expo push notifications setup](https://docs.expo.dev/push-notifications/push-notifications-setup/) walks through `expo-notifications` plus those credentials. The [Expo Push Service](https://docs.expo.dev/push-notifications/sending-notifications/) accepts an Expo push token and talks to APNs and FCM for you. You can instead send directly with native device tokens ([custom FCM and APNs](https://docs.expo.dev/push-notifications/sending-notifications-custom/)); Expo does not lock you in.
+
+For this product, message notifications should go through **XMTP's built-in push** (the backend talks to APNs or FCM; the SDK's `enableNotifications` registers the device). Official: [Push notifications](https://xmtp.org/sdk/push-notifications/). The payload is a sync hint, not the message body. Whether we also use Expo's service for non-message alerts, and how we render a preview in a React Native iOS notification extension, are [open questions](open-questions.md#still-open-xmtp-backend-transition-and-push).
 
 This product already uses push for feedback and out-of-scope approvals ([opportunity-discovery.md](opportunity-discovery.md), [transport.md](transport.md)). Notification *previews* and encryption remain an [open question](open-questions.md).
 

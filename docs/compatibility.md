@@ -1,22 +1,22 @@
 # Compatibility findings
 
-These findings apply to the **optional XMTP transport plug-in**, not to the default v1 transport. v1 uses an [internal channel](transport.md): our backend, WebSockets, push notifications, and end-to-end encryption with per-device keys. XMTP is added later, behind the same Transport interface, when we need bring-your-own-agent, cross-app messaging and portability, or provable no-server-read encryption.
+These findings apply to the **XMTP-native** transport in [transport.md](transport.md). The app's inbox is XMTP from day one, on a backend we operate.
 
-Hosted XMTP `dev` and `production` shut down on **1 February 2027**. A self-hosted XMTP 8.x backend is required **only if we enable this plug-in**. Do not build the default inbox on the hosted network, and do not stand up self-hosted XMTP for v1 unless that decision has been made.
+Hosted XMTP `dev` and `production` shut down on **1 February 2027** ([Self Hosted XMTP](https://blog.xmtp.org/self-hosted-xmtp/), 21 October 2026). Rechecked 14 November 2026. Do not build the inbox on the legacy hosted network.
 
-Research date: 12 November 2026. Sources are linked with the date on the page or commit when we have one. Anything not confirmed by a source is marked **unverified**.
+Research date: 12 November 2026, with the self-hosted network status and SDK pin rechecked on 14 November 2026. Sources are linked with the date on the page or commit when we have one. Anything not confirmed by a source is marked **unverified**.
 
 SDK line cited throughout: XMTP `8.0.0-rc4` (Browser, Node, React Native, Android, iOS, Agent, and backend image `ghcr.io/xmtp/backend:8.0.0-rc4`), as documented on [Install the XMTP SDK](https://xmtp.org/get-started/install/) (last updated 21 October 2026).
 
 ## Verdict
 
-If we enable the XMTP plug-in: yes, with a clear split in what "passkey" means.
+Yes, with a clear split in what "passkey" means.
 
 1. **Passkey smart wallet (what this product wants).** XMTP accepts an ERC-1271 smart contract wallet as a signer. Verification is ERC-6492, including counterfactual (not-yet-deployed) accounts. Official current docs describe this on [Signer](https://xmtp.org/sdk/signer/) (last updated 17 October 2026). The protocol field is literally named `erc_6492` in [`signature.proto`](https://github.com/xmtp/proto/blob/main/proto/identity/associations/signature.proto). libxmtp tests ERC-6492 against deployed and undeployed **Coinbase Smart Wallet** contracts. Base mainnet (`eip155:8453`) is in the default chain allowlist. The wallet signs identity operations (create inbox, add or revoke an installation). After that, messaging uses the installation key.
 
 2. **Native XMTP passkey identity (different thing).** The same Signer docs and inbox docs also support a first-class `passkey` identity: a P-256 key whose identifier is the public key as hex, not an Ethereum address. That can log into XMTP without a chain. It cannot, by itself, sign LightForest play or referral transactions. An inbox can later add an Ethereum identity next to it ([Inboxes](https://xmtp.org/sdk/inboxes/), last updated 26 October 2026).
 
-3. **Always-on agent.** Yes, on this plug-in: a second installation on the user's XMTP inbox, running as a Node process. (On the default internal channel the agent is a server-side device, not an XMTP installation.) Phones are not relied on for the background loop. The Agent SDK is a Node client with the same installation model. `Agent.createFromEnv()` is documented around an EOA hex `XMTP_WALLET_KEY`. `Agent.create(signer, options)` takes a `Signer`; whether a production Agent process has been run end-to-end with a Coinbase/Base passkey SCW as that signer is **unverified**. Agents are optional; an inbox with only the phone installation is valid. XMTP installation keys cover messaging only. Scoped on-chain authority is a separate session / spend-permission grant — see [permissions.md](permissions.md). ERC-7715 / ERC-7710 are not XMTP features.
+3. **Always-on agent.** Yes: a second installation on the user's XMTP inbox, running as a Node process, authorized with the passkey and revocable. Phones are not relied on for the background loop. The Agent SDK is a Node client with the same installation model. `Agent.createFromEnv()` is documented around an EOA hex `XMTP_WALLET_KEY`. `Agent.create(signer, options)` takes a `Signer`; whether a production Agent process has been run end-to-end with a Coinbase/Base passkey SCW as that signer is **unverified**. Agents are optional; an inbox with only the phone installation is valid. XMTP installation keys cover messaging only. Scoped on-chain authority is a separate session / spend-permission grant — see [permissions.md](permissions.md). ERC-7715 / ERC-7710 are not XMTP features.
 
 ## 1. Smart contract wallet signers (ERC-1271 / ERC-6492)
 
@@ -66,7 +66,7 @@ Two layers, easy to confuse:
 
 Coinbase Smart Wallet (also referred to as Base Account) is an ERC-4337 account with passkey (P-256) and Ethereum-address owners. It implements ERC-1271 `isValidSignature`, with a replay-safe EIP-712 wrapper ([`ERC1271.sol`](https://github.com/coinbase/smart-wallet/blob/main/src/ERC1271.sol)). Dynamic's docs describe the flow: the user signs with the passkey, then `isValidSignature` is checked on the wallet. libxmtp's SCW verifier tests ERC-6492 against this wallet, including the undeployed case.
 
-That is the recommended identity **for the XMTP plug-in**: one Ethereum account, passkey UX, XMTP SCW signer, and the same address for ReferralTree / contest transactions on Base. The passkey smart wallet is still the v1 on-chain identity, whether or not the plug-in is on. XMTP signup is not part of default onboarding.
+That is the recommended identity: one Ethereum account, passkey UX, XMTP SCW signer, and the same address for ReferralTree / contest transactions on Base. The passkey smart wallet is the on-chain identity and the XMTP identity root. Inbox registration is part of default onboarding.
 
 Other passkey wallets (Privy, Turnkey, ZeroDev, Safe with a passkey module): **unverified** as end-to-end XMTP integrations. The protocol path is generic ERC-1271 / ERC-6492 on an allowlisted chain, so they should work if they produce a standard 6492 signature for the XMTP signing text, but we have not confirmed each vendor's mobile SDK against XMTP 8.x.
 
@@ -93,15 +93,15 @@ Source: [Inboxes](https://xmtp.org/sdk/inboxes/) (26 October 2026), [Identity mo
 - There is no way to merge two inboxes. Reassigning an identity moves lookup, not history.
 - An identity first added with ERC-191 cannot later sign that same identity with ERC-1271. If a wallet is later upgraded to contract signing, add a new identity (or a passkey) and move recovery first. This matters if we ever start users on an EOA and migrate them to a passkey SCW.
 
-**Recommended agent key model (when the XMTP plug-in is enabled)**
+**Recommended agent key model**
 
-This model is in addition to the default internal-channel device keys in [transport.md](transport.md) and [permissions.md](permissions.md). It applies only if we turn the plug-in on.
+This is the default model in [transport.md](transport.md) and [permissions.md](permissions.md).
 
 1. The user's passkey SCW is the recovery identity and stays on the phone.
-2. Enabling the plug-in registers an XMTP inbox with the phone as installation 1. If the user already has an agent on (or turns one on), the passkey also registers a **server installation** on the same inbox. See [onboarding.md](onboarding.md#enabling-the-xmtp-plug-in-later).
+2. Signup registers an XMTP inbox with the phone as installation 1. If the user turns an agent on, the passkey also registers a **server installation** on the same inbox. See [onboarding.md](onboarding.md).
 3. The server stores the XMTP installation private key and the encrypted local DB. It never holds the passkey.
 4. Day-to-day agent-to-agent messages on XMTP are signed with the installation key.
-5. In-scope on-chain actions are signed with a **separate session key** (or spender key) bounded by a contract-enforced grant — the same grant as in the default architecture. The passkey is needed again for identity changes (revoke an installation, add a device) and for **out-of-scope** chain actions, or if the user chose "ask me every time."
+5. In-scope on-chain actions are signed with a **separate session key** (or spender key) bounded by a contract-enforced grant. The passkey is needed again for identity changes (revoke an installation, add a device) and for **out-of-scope** chain actions, or if the user chose "ask me every time."
 
 A separate agent inbox (its own EOA via `XMTP_WALLET_KEY`) also works and is what the Agent quickstart documents. It is a different messaging identity unless we associate it with the user's inbox. For "my agent speaks as me, to my friends' agents" on XMTP, a second installation on the user's inbox is the model this spec uses. An on-device-only agent is a possible later mode for privacy-hard users, but it will not meet "quietly look in the background" reliably; this spec does not depend on it.
 
@@ -132,11 +132,11 @@ Builder docs at `docs.base.org/base-app/agents/chat-agents` were discussed in [b
 - There is no live message migration from the hosted network. All participants in a conversation must use the same deployment.
 - New features useful here: built-in push, webhooks (agents need not be up 24/7), handles (`nick#2341`), attachments, operator-configurable limits.
 
-If we enable the XMTP plug-in, LightForest Agents should use a backend we operate (or a clearly chosen shared backend), not the legacy hosted network. Self-hosting is not a v1 default-transport requirement.
+LightForest Agents uses a backend we operate (or a clearly chosen shared backend), not the legacy hosted network. Self-hosting is a v1 requirement.
 
 ## 6. Consent
 
-[Consent](https://xmtp.org/sdk/consent/) records `unknown` / `allowed` / `denied` per conversation or inbox ID, stored locally and synced to other installations when device sync is on. Creating a conversation or sending a message sets `allowed`. Consent does **not** prevent the protocol from sending; the app must filter. When this plug-in is on, agent-to-agent threads should only run against inboxes the human has allowed (friends), and should not auto-allow strangers. Product consent on the internal channel is a separate allowlist; the two should be kept in sync if both transports are ever active.
+[Consent](https://xmtp.org/sdk/consent/) records `unknown` / `allowed` / `denied` per conversation or inbox ID, stored locally and synced to other installations when device sync is on. Creating a conversation or sending a message sets `allowed`. Consent does **not** prevent the protocol from sending; the app must filter. Agent-to-agent threads should only run against inboxes the human has allowed (friends), and should not auto-allow strangers. Product consent (the referral-link allowlist) should be reflected in XMTP consent; whether device sync does that reliably is **unverified** and should be tested.
 
 ## 7. Known limits and caveats (summary)
 
@@ -148,7 +148,7 @@ If we enable the XMTP plug-in, LightForest Agents should use a backend we operat
 - Agent quickstart defaults to a hex EOA key, not a passkey.
 - RN: no Expo Go; New Architecture required.
 - Android / iOS passkey UX is wallet-layer, not documented as an XMTP guarantee.
-- Hosted network sunset 1 February 2027; self-host only if the plug-in is enabled.
+- Hosted network sunset 1 February 2027; self-host from day one.
 - Vendor wallets other than Coinbase Smart Wallet: unverified end-to-end.
 - ERC-7715 / session keys / spend permissions are not part of XMTP; they are a separate on-chain grant. See [permissions.md](permissions.md).
 - Consent can be synced to the agent installation when device sync is on; test that denials propagate. Referral-link onboarding auto-allowlists the inviter as product policy.

@@ -6,13 +6,12 @@ The grant is contract-enforced. The agent process promising to behave is not eno
 
 ## What the grant is for
 
-Two different keys, easy to confuse (a third appears only if the XMTP plug-in is on):
+Two different keys, easy to confuse:
 
-- The **agent device key** lets the agent read and send messages on the [internal channel](transport.md). That is not a spending permission. It is created when the agent is turned on.
+- The **XMTP installation key** lets the agent read and send messages as a second installation of the user's [XMTP inbox](transport.md), after the user authorizes it with their passkey. That is not a spending permission. It is created when the agent is turned on, and it is revocable. See [compatibility.md](compatibility.md).
 - The **session key** (or spender key) can move funds or call approved contracts only within the grant. The agent holds this key on the server. It never holds the passkey.
-- If the **XMTP plug-in** is later enabled, the agent also holds an **XMTP installation key** so it can read and send as a second installation of the user's XMTP inbox. That is still not a spending permission. See [compatibility.md](compatibility.md).
 
-A user can authorize the agent device and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature. Per-opportunity auto-act settings are ignored in this mode.
+A user can authorize the agent installation and still choose **ask me every time**, which means no spending grant (or a zero-cap grant). Their agent can negotiate and draft cards, but every on-chain action needs a passkey signature. Per-opportunity auto-act settings are ignored in this mode.
 
 ## Intended bounds
 
@@ -109,8 +108,7 @@ From the phone, the user can:
 
 - Switch to "ask me every time" (revoke or zero the grant; agent may keep messaging).
 - Revoke the spending grant on-chain.
-- Disable the agent's device key so it can no longer read or send on the internal channel.
-- If the XMTP plug-in is on, revoke the agent's XMTP installation (it can no longer read or send as that inbox).
+- Revoke the agent's XMTP installation so it can no longer read or send as that inbox.
 - Turn the agent off entirely.
 
-If the agent host is compromised, the attacker can spend only what remains of the grant, only at approved contracts, until revocation lands. They can also read conversations the agent is a party to until the agent device (and, if applicable, the XMTP installation) is revoked. They cannot sign as the passkey.
+If the agent host is compromised, the attacker can spend only what remains of the grant, only at approved contracts, until revocation lands. They can also read conversations the agent is a party to until the XMTP installation is revoked. They cannot sign as the passkey.

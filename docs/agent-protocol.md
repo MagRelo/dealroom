@@ -1,26 +1,26 @@
 # Agent-to-agent protocol
 
-Agents talk over consent-gated threads on the active [transport](transport.md) (or a small group, when the collab has more than two people). In v1 that transport is the internal channel. Humans do not need to see every negotiation message. The UI shows a summary when a thread is ready — or, if the action was in-scope and auto-executed, a digest line.
+Agents talk over consent-gated [XMTP](transport.md) threads (a DM, or a group when the collab has more than two people). Humans do not need to see every negotiation message. The UI shows a summary when a thread is ready — or, if the action was in-scope and auto-executed, a digest line.
 
 Negotiation kinds (`probe`, `ready`, and the rest) travel in the same transport-agnostic envelope as human-facing types (`opportunity_suggestion`, `feedback_request`, `approval_request`, `digest`, `ack`). Agent logic should not care which transport is underneath.
 
-This schema is a starting proposal, not an implemented content type. **Unverified:** if we later enable the XMTP plug-in, whether we should register a custom XMTP content type or send versioned JSON as text.
+This schema is a starting proposal for a custom XMTP content type (for example `lightforest.app/agent:1.0`), not an implemented codec. Official custom-type guidance is in [Understand content types](https://xmtp.org/content-types/overview/). Exact type IDs are **unverified** until we register them. See [transport.md](transport.md#envelopes-and-content-types).
 
-The schema is **open**. The first-party LightForest agent is the v1 default, but a later bring-your-own agent should speak the same messages. BYO is a reason to enable the XMTP plug-in (or another external transport). Rules that prevent spam and hidden self-dealing belong here and in the contracts, not only in our agent binary. Third-party agents should also present an [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) identity. See [architecture.md](architecture.md).
+The schema is **open**. The first-party LightForest agent is the v1 default, but a later bring-your-own agent should speak the same messages, on the same LightForest XMTP backend. Rules that prevent spam and hidden self-dealing belong here and in the contracts, not only in our agent binary. Third-party agents should also present an [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) identity. See [architecture.md](architecture.md).
 
 ## Agentless users
 
-Not every user has an agent. An agentless user still has a passkey wallet and a phone on the internal channel. Proposals to them are **ordinary, human-visible messages** (the same card a user would see at `ready`, delivered as an `opportunity_suggestion` envelope), not a hidden probe/interest loop. They answer by hand: accept, decline, or ignore. Their passkey signs any on-chain action. A friend's agent must detect "this person has no agent we can talk to" (or no agent that speaks this protocol) and fall back to that human-visible message. **Unverified:** a reliable, privacy-preserving way to detect a protocol-speaking agent; until then, a first human-visible proposal is the safe default for new contacts.
+Not every user has an agent. An agentless user still has a passkey wallet and a phone on XMTP. Proposals to them are **ordinary, human-visible messages** (the same card a user would see at `ready`, delivered as an `opportunity_suggestion` envelope), not a hidden probe/interest loop. They answer by hand: accept, decline, or ignore. Their passkey signs any on-chain action. A friend's agent must detect "this person has no agent we can talk to" (or no agent that speaks this protocol) and fall back to that human-visible message. **Unverified:** a reliable, privacy-preserving way to detect a protocol-speaking agent; until then, a first human-visible proposal is the safe default for new contacts.
 
 ## Consent and who may be contacted
 
-- The human maintains an allowlist of friends on the internal channel. Onboarding from a referral link auto-allowlists the inviter. This is product consent, not XMTP consent. If the XMTP plug-in is later enabled, XMTP consent should follow the same allowlist.
+- The human maintains an allowlist of friends. Onboarding from a referral link auto-allowlists the inviter. That product consent should be reflected in XMTP consent; whether [device sync](https://xmtp.org/sdk/sync/) keeps the two in step is **unverified** and should be tested.
 - An agent may open or continue a protocol thread only with an allowed friend.
 - A probe to a new person is allowed only after the human has accepted them as a friend (or after an explicit "let our agents try to collaborate" toggle).
 - Incoming probes from unknown senders stay in Requests and are not auto-answered.
 - Either human can deny the other; both agents must stop.
 
-Rate limits (app and protocol policy; our backend can also cap traffic, and a self-hosted XMTP backend can too if that plug-in is on):
+Rate limits (app and protocol policy; our XMTP backend can also cap traffic):
 
 - At most one probe per friend per opportunity per 24 hours.
 - At most a small daily cap of probes per agent (suggest 10, tunable).
@@ -55,7 +55,7 @@ opportunity:  // LightForest listing id
 - `action: referral` — offer or request a referral link under a listed program.
 - `action: assurance` — a multi-party threshold pledge that will be escrowed; the inner action is still play, referral, or a campaign that mixes both. See [assurance-contracts.md](assurance-contracts.md).
 
-A `ready` message must include everything the card needs: listing title and link, action, counterparties (app user ids, or XMTP inbox ids if that plug-in is on, and display handles only), stake and token, deadline, threshold `K` if any, refund and refund-bonus terms, the unsigned transaction preview, and whether the sender would earn a referral payout. No "we'll fill in the details after you approve." A `ready` without required disclosure is invalid and must not be executed or shown as complete.
+A `ready` message must include everything the card needs: listing title and link, action, counterparties (XMTP inbox ids, and display handles only), stake and token, deadline, threshold `K` if any, refund and refund-bonus terms, the unsigned transaction preview, and whether the sender would earn a referral payout. No "we'll fill in the details after you approve." A `ready` without required disclosure is invalid and must not be executed or shown as complete.
 
 ## After `ready`: execute or ask
 

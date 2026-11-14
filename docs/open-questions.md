@@ -1,16 +1,16 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The XMTP-native transport lives in [transport.md](transport.md). Compatibility detail lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
-- Default transport is an **internal channel** (our backend, WebSockets, push, per-device E2E). XMTP is an optional external transport plug-in behind a Transport interface, not the v1 inbox. See [transport.md](transport.md).
-- Do not build the default inbox on hosted XMTP (sunset 1 February 2027). Self-host XMTP 8.x **only if** we enable the plug-in.
-- Phone holds the passkey and a device key. Agent, if any, is a fully server-side process with its own device key and a scoped session key. Phones are not the background runtime. An on-device agent was considered and declined for now. XMTP "installation 1 / installation 2" applies only when the plug-in is on.
+- Default and only transport is **XMTP**, on a backend we operate. See [transport.md](transport.md). An internal WebSocket channel was considered and rejected so we could lean on an existing standard.
+- Do not build the inbox on hosted XMTP (sunset **1 February 2027**). Self-host XMTP 8.x from day one. All participants in a conversation must use the same deployment.
+- Phone holds the passkey and XMTP installation 1. Agent, if any, is a fully server-side process: a second, passkey-authorized installation of the same inbox, plus a scoped session key. Phones are not the background runtime. An on-device agent was considered and declined for now.
 - Agents are optional. Agentless users get ordinary proposal messages.
-- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later. BYO, cross-app messaging and portability, and provable no-server-read encryption are the reasons to enable the XMTP plug-in. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
+- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later, on the same LightForest XMTP backend. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
 - One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
-- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup does not register an XMTP inbox; that is a later plug-in enablement step.
+- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup registers an XMTP inbox with the phone as installation 1; turning the agent on adds a second installation.
 - Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise, budget-gated eligibility shows above-budget listings as "raise to compete" rather than hiding them). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
 - The phone app is Expo on React Native (TypeScript, Expo Router). Demo distribution is TestFlight internal testers plus Play internal testing, not a public store listing. See [mobile-release.md](mobile-release.md).
 
@@ -27,35 +27,28 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: identity and wallet
 
-- Which passkey wallet in v1? This choice is now driven by the on-chain grant, not by XMTP signup (messaging does not require a wallet-bound inbox). Coinbase / Base Account has production Spend Permissions, but those permissions cannot call arbitrary contracts, and it also has the most direct XMTP SCW test coverage *if* we later enable the plug-in. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can allowlist contracts via Smart Sessions, with less proven XMTP-passkey-wallet wiring for that later plug-in. See [permissions.md](permissions.md).
+- Which passkey wallet in v1? This choice is now driven by both the on-chain grant and XMTP inbox signup. Coinbase / Base Account has production Spend Permissions, but those permissions cannot call arbitrary contracts, and it also has the most direct XMTP SCW test coverage. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can allowlist contracts via Smart Sessions, with less proven XMTP-passkey-wallet wiring. See [permissions.md](permissions.md).
 - If we ship Base Account, do we build a LightForest spender adapter so Spend Permissions can fund approved listings? Proposed, not designed in detail.
 - In-app passkey vs deep-link into Coinbase Wallet on React Native, especially on Android. **Unverified** end-to-end.
-- If we enable the XMTP plug-in, whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that? This does not arise on the internal channel.
+- Whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that?
 - Handles (`matt#2341`) in v1 or later?
 - Exact grant encoding: one period allowance, or a true per-action cap plus a weekly cap, on the wallet we pick. **Unverified** that every stack can express both.
 
-## Still open: internal channel
+## Still open: XMTP backend, transition, and push
 
-- Exact E2E scheme for per-device keys (double ratchet, MLS, simpler sealed boxes, or something else). **Unverified.**
-- Multi-device history and backup without giving the server plaintext. **Unverified.**
-- Whether APNs / FCM notification previews can stay encrypted, or must include a short plaintext title or body. **Unverified.**
-- Metadata retention on our backend (who messaged whom, when, size).
-- Whether a user can run the internal channel and the XMTP plug-in at once, and how history is exported if we later enable XMTP. **Unverified.**
-- How an agent detects that a counterpart has no protocol-speaking agent, so it should send a human-visible proposal. **Unverified.**
-- On-device-only mode for users who refuse a server agent remains out of scope (declined for now; maybe later).
-
-## Still open: XMTP plug-in (only if we enable it)
-
-These are not v1 blockers for the default transport.
-
-- When we actually enable the plug-in (BYO demand, portability, or a need for provable no-server-read).
-- Where do we host the XMTP 8.x backend, and who else is allowed on it? All parties to a conversation must use the same deployment.
+- Where do we host the XMTP 8.x backend (Fly, Railway, AWS, Kubernetes, or something else), who operates it, and who else is allowed on it? Official docs: all parties to a conversation must use the same deployment. See [Run the backend](https://xmtp.org/get-started/run-the-backend/).
+- **Hosted-network transition.** Hosted `dev` / `production` shut down on **1 February 2027**. We are not building on that network, but we still need a plan: when the official pin moves from 8.0.0-rc4 to a stable 8.0.0, how we upgrade our backend and clients together, and what we do if a friend or a BYO agent is still on a different deployment. There is no live message migration from the hosted network ([Migrate to a self-hosted backend](https://xmtp.org/get-started/migrate-to-self-hosted/)).
+- **Push server / push channel.** Official v8 push is built into the backend (APNs, FCM, or an HTTPS webhook). What remains is operational: Apple and Google credentials on our backend, whether we also keep Expo's push service for anything, how the Expo app shows a preview without putting message plaintext in the payload (official pushes are sync hints only), and the React Native iOS notification-extension path, which official docs flag as a separate native process. See [Push notifications](https://xmtp.org/sdk/push-notifications/). The local development backend does not configure APNs.
 - How do we add Base Sepolia to that backend's SCW chain list for testing?
 - Confirm `Agent.create(signer)` with a live passkey SCW, not only `XMTP_WALLET_KEY`. **Unverified.**
-- Confirm React Native 8.0.0-rc4 + SCW signer + passkey prompt on iOS and Android. **Unverified.**
-- Mapping our internal user ids to XMTP inbox ids at enablement. **Unverified.**
+- Confirm React Native 8.0.0-rc4 + SCW or passkey signer on iOS and Android, in an Expo development build. **Unverified.**
+- Whether we import an archive so a newly authorized agent can see earlier history, or only forward-looking messages. Official device sync does not transfer history ([Sync](https://xmtp.org/sdk/sync/)).
 - Device sync of consent between phone and server installation — enable, and test that denials propagate; keep XMTP consent in sync with the product allowlist.
-- Custom content type vs JSON-in-text for envelopes on XMTP.
+- Exact LightForest custom content type IDs and authority (`lightforest.app/…`), and whether some approval requests can use official `walletSendCalls`.
+- Whether two self-hosted backends will later interconnect, so a BYO agent on another operator's network can reach a LightForest inbox. Not something we should assume for v1.
+- How an agent detects that a counterpart has no protocol-speaking agent, so it should send a human-visible proposal. **Unverified.**
+- On-device-only mode for users who refuse a server agent remains out of scope (declined for now; maybe later).
+- Metadata retention on our XMTP backend (who messaged whom, when, size).
 
 ## Still open: LightForest registry and chain
 
@@ -99,13 +92,14 @@ The Expo + EAS + internal-testing path is settled. What remains:
 
 ## Unverified technical items (checklist)
 
-- Exact internal-channel E2E scheme, multi-device backup, and encrypted push payloads.
-- Dual-transport operation and history export if the XMTP plug-in is later enabled.
-- End-to-end XMTP 8 SCW + passkey wallet on RN (iOS and Android) — plug-in only.
-- Privy, Turnkey, ZeroDev, Safe passkey wallets as XMTP signers — plug-in only.
-- Agent SDK production run with a non-EOA signer — plug-in only.
-- Base App's exact XMTP identity wiring, and inbox overlap with our app — plug-in only.
-- Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source) — plug-in only.
+- End-to-end XMTP 8 SCW or passkey wallet on React Native (iOS and Android) in an Expo development build.
+- Archive import of prior history to a newly authorized agent installation, if we choose to offer it.
+- Operational APNs / FCM setup on our self-hosted backend, and a notification preview path for Expo / iOS extensions.
+- Upgrade path from the documented 8.0.0-rc4 pin to a stable 8.0.0, once official docs recommend it.
+- Privy, Turnkey, ZeroDev, Safe passkey wallets as XMTP signers.
+- Agent SDK production run with a non-EOA signer.
+- Base App's exact XMTP identity wiring, and inbox overlap with our app.
+- Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source).
 - Deep-link / deferred-link behavior for referral onboarding.
 - Headless Coinbase Onramp asset list (USDC on Base), Apple Pay in our app, and store-review constraints. Hosted Guest Checkout is documented as discontinued as of 30 June 2026.
 - Expressing "$20 per action and $50 per week, approved contracts only" as a single grant on Coinbase Spend Permissions, ZeroDev policies, Smart Sessions, or MetaMask ERC-7715.
