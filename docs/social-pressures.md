@@ -1,121 +1,108 @@
 # Social pressures
 
-The mechanisms in this spec — conditional commitment, prepaid dues, a public quorum announcement, anonymous signals, first-come seats, budget-gated eligibility, check-in credit, labeled sponsorship, and a server-side agent that can say yes or no on the user's behalf — are not only technical. They work, when they work, by applying or relieving social pressure. Matt Lovan's point is that those pressures are critical to the theory and need to be delineated, not left implicit.
+The structures in this spec — a yes that only counts if enough others are in, dues already in a shared pot, the moment a booking is announced, a no that nobody has to see, first-come seats, a budget the agent can actually use, a quiet check-in, a labeled gift, and an agent that can speak for you — work by how they feel in a group of people who already know each other. The point is to tip the group toward actually doing the thing: to make going first less awkward, to make a yes feel safe, to create a shared moment of *we're doing this*, and to offer a few gentle nudges when someone might otherwise wait.
 
-This is a design map, not a measured social-science result. Each section states what the pressure is, whether the design **harnesses** it or **dampens** it, the mechanism that does so, the failure mode, and an open question. Literature is cited only where a source was verified with a DOI or a publisher link; anything else is **unverified**.
+This is a design map, not a measured social-science result. Each section says what the pressure feels like, what it nudges, how it can go sideways among friends, and an open question. Literature is cited only lightly, where it helps the social point, and only where a source was verified with a DOI or a publisher link; anything else is **unverified**.
 
 The running examples (25 members, $10 monthly dues, a 9-seat table, a $125 booking, grants of about $20 per action and $50 per week) are the same ones already used in [frost-subscription-pool.md](frost-subscription-pool.md) and [permissions.md](permissions.md). They are not measured optima.
 
-## The assurance game
+## The awkwardness of going first
 
-- **What it is.** Everyone would rather do the thing together, but nobody wants to commit first and be stood up, so the safe move is to wait. Waiting is also an equilibrium. That is an assurance game, also called a stag hunt: a coordination failure, not a conflict of interest. Sources: Sen (1967); Skyrms, following Rousseau, with the "assurance game" name credited to Sen. See also the framing in [frost-subscription-pool.md](frost-subscription-pool.md#framing-everyone-wants-to-get-together-but-it-never-happens).
-- **Stance.** Dampens the fear of committing alone. Harnesses the shared preference for actually getting together.
-- **Mechanism.** Conditional commitment: "I'm in if eight others are." An [assurance contract](assurance-contracts.md) and a FROST quorum make a yes cheap unless the threshold is met, so there is no first-mover risk.
-- **Failure mode.** If people do not trust that the threshold will be enforced, or never see that others are willing, waiting remains the stable outcome and the get-together still never happens.
-- **Open question.** What threshold *k*, and what visibility into "how close we are," makes signaling comfortable without reintroducing first-mover fear or a rush that is only performative?
+- **What it feels like.** Everyone would rather do the thing together, but nobody wants to be the one who commits and gets stood up, so waiting feels safer. Waiting is also a stable place to land, which is why the get-together never happens even though everyone wants it. That is an assurance game, or stag hunt, in Sen and Skyrms (sources below). See also the framing in [frost-subscription-pool.md](frost-subscription-pool.md#framing-everyone-wants-to-get-together-but-it-never-happens).
+- **What it nudges.** Conditional commitment — "I'm in if eight others are" — takes the sting out of going first. A yes is safe unless enough friends are in too. An [assurance contract](assurance-contracts.md) and a FROST quorum are just how that promise is kept.
+- **How it can go sideways.** If people never get a sense that others are willing, or do not trust that the "if enough of us are in" promise will be kept, everyone still waits.
+- **Open question.** How much should the group see of "we're getting close"? A little visibility can make a yes feel shared. Too much, and people may perform enthusiasm they do not feel, or feel watched for not jumping in.
 
-## Sunk cost and commitment from prepaid dues
+## Dues already in the pot
 
-- **What it is.** Equal dues paid up front into a shared pool. The money is committed either way, so the incremental cost of saying yes is low and sitting out wastes dues already paid. That is a commitment device in the same family as Tabarrok's dominant assurance contract, not a literal refund-bonus DAC (Tabarrok 1998; already distinguished in the subscription-pool doc). Calling it "sunk-cost pressure" is a description of the feeling, not a claim that a particular psychology experiment was replicated here (**unverified** as a measured effect).
-- **Stance.** Harnesses commitment pressure to tip people toward yes, once they have joined the pool.
-- **Mechanism.** Equal monthly subscriptions; booking is paid from the pot, not by a last-minute pledge that a hesitant member can still avoid.
-- **Failure mode.** Members feel trapped into events they do not want, resent the dues, or leave the group. If leftovers are refunded too easily, the pressure disappears and waiting becomes cheap again.
-- **Open question.** How leftover and refund policy should be set, so the pressure is enough to make joining the pot worthwhile and not so much that dues feel like a tax? This is already an open pool rule.
+- **What it feels like.** Equal dues paid up front into a shared pool. Once the money is in, saying yes is easier, because the pot is already there either way, and sitting out can feel like wasting a month you already paid for. That nudge is in the spirit of Tabarrok's dominant assurance contract, though prepaid dues are not his refund-bonus version (Tabarrok 1998; already distinguished in the subscription-pool doc). The felt pressure is **unverified** as a measured effect here.
+- **What it nudges.** Toward yes, once someone has joined the pool. Booking comes from the pot, not from a last-minute pledge a hesitant friend can still dodge.
+- **How it can go sideways.** Friends feel stuck going to nights they do not want, resent the dues, or quietly leave. If leftovers are always refunded, the nudge disappears and waiting becomes easy again.
+- **Open question.** How should leftovers and refunds work, so the pot feels like a reason to get together and not like a tax? This is already an open pool rule.
 
-## Common knowledge and the announcement
+## The announcement: "we're doing this"
 
-- **What it is.** People need not only to be in, but to know that the others are in, and to know that the others know that, and so on. Chwe's *Rational Ritual* argues that public ceremonies and announcements work because they create this common knowledge, which is what coordination requires (Chwe 2001/2013).
-- **Stance.** Harnesses the announcement moment.
-- **Mechanism.** When a FROST quorum is reached, the aggregate signature and the paid reservation are announced: a public, verifiable fact that the table is on.
-- **Failure mode.** If the announcement is too quiet, or only some members see it, common knowledge fails and people still behave as if the gathering might not be real. If it is too loud, it can leak who participated, or pressure people who stayed out.
-- **Open question.** How public should the announcement be (the group, the wider app, a venue page), and what exactly is revealed besides "the quorum was met"?
+- **What it feels like.** People need to know the night is really on — not just that they themselves said yes, but that the others did too, and that everyone can see that. The announcement is the shared moment. Chwe's *Rational Ritual* is about that kind of common knowledge (sources below).
+- **What it nudges.** When a quorum is reached, the booking is announced and the reservation is paid. The group gets a clear, shared *we're doing this*, which is often what finally makes it real.
+- **How it can go sideways.** If only some people hear it, others still behave as if the night might not happen. If it is too loud, or too specific, it can single people out, or make those who sat out feel left off the list.
+- **Open question.** Who is the announcement for (just the group, or a wider circle), and what does it need to say besides "it's on"?
 
-## Anonymity and cheap nos
+## A no that costs nothing
 
-- **What it is.** Anonymous signals mean a "no" (or a silence) has no social cost: nobody can see who declined. The same hiding removes a public attendance list, so a member who signed and then skipped cannot be shamed or penalized by name.
-- **Stance.** Mixed. Dampens the social cost of declining, which is what makes conditional commitment honest. Also dampens accountability for no-shows, which is a cost of that same hiding.
-- **Mechanism.** Booking-scoped nullifiers and anonymous threshold signatures, as in [frost-subscription-pool.md](frost-subscription-pool.md#anonymity-inherited-from-the-parent-design). What to do about the accountability gap is in [No-shows](#no-shows).
-- **Failure mode.** Timing, location, or the venue's own list can still de-anonymize a person. If anonymity is weakened to punish no-shows, a "no" stops being cheap and the assurance game creeps back in.
-- **Open question.** How much accountability can the group add without making a decline visible? The options and their tradeoffs are in the next section.
+- **What it feels like.** Social cover: a "no," or a silence, does not have to be a slight. Nobody gets singled out as the one who declined, or as the one who went first. The same cover means there is no public list of who failed to show up later. See [frost-subscription-pool.md](frost-subscription-pool.md#anonymity-inherited-from-the-parent-design).
+- **What it nudges.** Honest answers. A yes is a real yes, because a no is allowed to be quiet. What to do, gently, when someone said yes and then does not come is in [No-shows](#no-shows).
+- **How it can go sideways.** If the cover slips — a friend can tell who held back, or a check-in at the door feels like a roll call — saying no gets awkward again, and people go back to waiting. If the cover is used to avoid friends rather than to make a yes safe, the group cools.
+- **Open question.** How much of a gentle follow-up can the group have without making a decline visible?
 
 ## No-shows
 
-A yes that nobody honors is as bad, in a different way, as a yes that never comes. This section is about what happens after the quorum is met and someone does not appear. The pool doc already flags the problem and one optional direction (reward showing up) in [frost-subscription-pool.md](frost-subscription-pool.md#no-shows). The options below are design choices, not a settled rule. Effects on actual attendance are **unverified**.
+A yes that nobody honors is a different disappointment from a yes that never comes. After the group has already said *we're doing this*, an empty chair is felt among friends: someone on the waitlist missed a night they wanted, or the party is thinner than it had felt when everyone said they were in. The pool doc starts from rewarding showing up, not punishing absence, in [frost-subscription-pool.md](frost-subscription-pool.md#no-shows). The options below are design choices, not a settled rule. Effects on actual attendance are **unverified**.
 
-- **What it is.** A member signals, takes a seat or counts toward a booking, and then does not come. Why that matters depends on the [opportunity kind](frost-subscription-pool.md#opportunity-kinds).
-  - On an **excludable** good (a poker table, a golf tee time), a no-show wastes a scarce chair. Someone on the ordered waitlist was shut out of a seat that then sat empty. The group paid for a table that was not full.
-  - On a **non-excludable** good (a band, a food truck), nobody is kept out, but turnout is lower than the signals promised. The money is already spent from the pool (or by a sponsor). The event still happens; it is just thinner than the quorum made it look, and the common-knowledge announcement promised a gathering that only partly arrived.
-- **Stance.** The design dampens public accountability, because anonymity is what makes a "no" cheap. It needs some other way to harness the pressure to actually show up, or to release a seat in time, without a shame list.
-- **The core tension.** The same hiding that removes the social cost of declining also removes the usual tools against a no-show. There is no public attendance list to slash against, no named person for the group to complain to, and — if we add the extra FROST hiding still marked **unverified** — co-signers may not know who skipped either. Reward, deposits, deadlines, private scores, and the agent can all try to close that gap. Each one spends a little of the anonymity or of the "yes is cheap" property to buy reliability.
+- **What it feels like.** A friend signaled, took a seat or counted toward the booking, and then did not come. Why that stings depends on the [kind of night](frost-subscription-pool.md#opportunity-kinds).
+  - On a night with **limited chairs** (a poker table, a golf tee time), an empty seat is a wasted place. Someone waiting in line could have had it.
+  - On a night **open to everyone who comes** (a band, a food truck), nobody was kept out, but turnout is lower than the signals promised. The money is already spent. The event still happens; it just does not match the feeling of the announcement.
+- **What it nudges.** Not a public call-out. The useful pressure is the soft kind: a reminder, a chance to pass the chair along, a little thanks for coming, and an agent that can let go of a seat when plans change, so nobody has to be the person who flakes or the person who nagged.
 
-### Options
+### Gentle options
 
-None of these is required for a first version; the pool doc already says a first version can book without attendance credit. Each has a tradeoff.
+None of these is required for a first version; a first version can book without any of them. Each is a nudge, with a social cost if it is pushed too hard.
 
-- **Anonymous check-in proofs.** At the venue, a member produces a slot-scoped proof that they came — for example a QR code scan or a [nullifier](frost-subscription-pool.md#no-shows) bound to that booked slot — and earns credit or modest priority next time, rather than a public penalty for those who stay quiet. *Tradeoff:* this preserves namelessness on the happy path and rewards showing up, which is the direction the pool doc already leans toward. The proof itself can leak identity through timing, location, or the venue's list (**unverified** that it can be done cleanly). Credit can be too weak to change behavior, or strong enough to become a de-facto identity, as noted under [reciprocity](#reciprocity-reputation-and-check-in-credit).
-- **A small refundable stake per seat.** Each seated member (especially on an excludable booking) posts a deposit with the signal; it is returned if they check in or release in time, and **forfeited to the shared pool** on a no-show. The stake should be the same for every seat, so it is not a bid and does not decide who sits. *Tradeoff:* a deposit is a real cost for failing to appear, and the forfeiture helps fund the next event. It also makes a yes more expensive, which can reintroduce first-mover hesitation and [discourage casual joiners](#failure-modes). The size of the stake is a policy choice and is **unverified**; this doc does not pick a number. A stake also has to be reconciled with equal dues and with [budget-gated eligibility](preferences.md#budget-gated-eligibility): a deposit above the remaining grant would lock cautious members out of the race.
-- **Release-by deadline, with automatic waitlist promotion.** A seated member can drop before a stated cutoff; the seat goes to the next person on the [ordered waitlist](frost-subscription-pool.md#excludable). *Tradeoff:* this turns a no-show into a late release, which is exactly what an excludable table needs, and it costs no social exposure if the release is anonymous. Too late a cutoff, and the waitlisted member cannot make it. Too early, and people hold seats until the last minute or drop before they know their plans. How a promotion is bound into an already-started or completed FROST ceremony is already **unverified** in the pool doc.
-- **Per-identity reliability scoring, with no public shaming.** The system keeps a *private* reputation score bound to the membership (the FROST share, not a public profile). A weak record can lower first-come priority or tighten grant eligibility for the next race; a strong record can restore it. Other members never see a name or a score. *Tradeoff:* this reintroduces accountability where anonymity removed it, without a shame list. It also reintroduces *identity* at the protocol layer, and it is a new sorting mechanism on top of budget and race speed: reliable regulars move forward, newcomers with no history look like a risk. A private score that affects eligibility can quietly reproduce the "good stuff accelerates away" pattern for a different reason. Binding a persistent score to an anonymous share without leaking it, and without making the score gameable, is **unverified**.
-- **The agent as buffer.** The [server-side agent](#the-agent-as-social-buffer) can release a seat on the user's behalf when a calendar conflict appears, so the waitlist moves before the cutoff and the user never has to be the person who drops. *Tradeoff:* this is a good use of delegated asymmetry — the agent protects both the table and the user's face. The failure is principal-agent drift: the agent releases too eagerly (the user would have made it) or too late (the seat dies anyway), or it releases in a way the user did not authorize. When the agent may release without asking is an open preference question.
+- **A quiet reminder, then a handoff.** Before the night, the agent can nudge you — "still good for Thursday?" — and if plans have changed, [release the seat](#the-agent-as-a-buffer) so the next friend on the [waitlist](frost-subscription-pool.md#excludable) can take it. A stated cutoff helps the person waiting actually make it. *Watch for:* a reminder that feels like nagging; a cutoff so late the next person cannot come, or so early that people drop before they know their plans. How a handoff fits an already-booked table is **unverified** in the pool doc.
+- **Light reciprocity for showing up.** A quiet check-in at the event (the pool doc's optional [nullifier or similar proof](frost-subscription-pool.md#no-shows)) can earn a little credit or modest priority next time — more a thank-you than a scoreboard. *Watch for:* a door check that feels like a roll call, or credit that starts to look like a ranking among friends, as noted under [reciprocity](#reciprocity-and-a-quiet-thank-you).
+- **The agent lets go for you.** When your calendar conflicts, the agent can give up the seat on your behalf, so a friend on the waitlist gets in and you never have to be the one who cancels. *Watch for:* the agent dropping a night you still wanted, or holding a seat you had already abandoned. When it may do this without asking is an open preference question.
 
-### Failure modes
+Heavier options — a small refundable deposit on a seat, or a private reliability note that tweaks priority later — can be considered, but they start to feel like enforcement. They make a yes more expensive, or quietly sort regulars ahead of people who are newer or more casual, which works against a yes that is supposed to feel safe. If they are used at all, they should stay in the background and never become a public record. How large a deposit could be, or whether a private note should affect first-come or budget at all, is **unverified** and not settled here.
 
-- **Sybil re-entry.** If a no-show can leave the group and come back under a new membership, stakes, credits, and private scores do not stick. Equal dues and one share per member help only while membership itself is hard to reset. How strongly the group binds a person to a single share over time is **unverified**.
-- **Collusion on check-in proofs.** A friend scans a QR for someone who stayed home, a proof is reused, or a venue operator "checks in" a table that is not all present. A proof that is easy to pass around stops meaning "this member came." Venue presence without identity leak, and resistance to a proxy check-in, are **unverified**.
-- **Discouraging casual joiners.** Stakes, tight release deadlines, and reliability gates make signaling costlier. That fights the assurance-game design, where a yes is supposed to be cheap unless the threshold is met. A table of only highly reliable regulars can also crowd out newcomers, which stacks with the [status and sorting](#status-and-sorting) pressure already accepted on budget and race speed.
+### How it can go sideways
+
+The risk is not that friends will game a proof or rejoin under a new name. The risk is that the group starts to feel policed: reminders become nagging, a check-in becomes a roll call, credit becomes a scoreboard, and casual friends stop saying yes because it no longer feels light. A table of only the most reliable regulars can also quietly leave people out, which stacks with the [split that budget and speed can already create](#when-some-friends-always-get-there-first).
 
 ### Open questions
 
-- Which of these options, or which combination, is the default, and does it differ for `excludable` and `non_excludable` bookings? A wasted seat argues harder for stakes, deadlines, and waitlist promotion than a thinner party does.
-- How large may a refundable stake be before it scares off casual members or exceeds a cautious grant? No number is set here.
-- Can a private reliability score stay private, and should it be allowed to change first-come order or grant eligibility at all, given that first-come and budget are already settled sorting rules?
-- When may the agent release a seat without a push, and how is that shown to the user afterward?
-- The already-open questions stand: check-in without leaking identity, and waitlist promotion into a FROST ceremony, both **unverified**.
+- Which of the gentle options, if any, should be the default, and does a limited table need a handoff more than an open party does?
+- When may the agent remind you, or release a seat, without a push, and how is that shown afterward?
+- The already-open questions stand: a check-in that does not feel like a roll call, and a waitlist handoff into a booked table, both **unverified**.
 
-## FOMO and race pressure
+## A little urgency, and a budget you can actually use
 
-- **What it is.** For excludable goods, seats are a [first-come on-chain race](frost-subscription-pool.md#excludable): the first *k* valid inclusions lock chairs, the rest go on a waitlist, and front-running or MEV reordering is accepted as fine for these low-stakes goods. Combined with [budget-gated eligibility](preferences.md#budget-gated-eligibility), people who hesitate, or whose grant is too small, watch the good seats go to whoever could act immediately. Fear of missing out is the felt pressure. That effect is **unverified** as a measured result here.
-- **Stance.** Harnesses urgency so tables actually fill, which is a counterweight to the waiting equilibrium. Does not try to dampen the race itself.
-- **Mechanism.** On-chain inclusion order, an ordered waitlist, and a hard budget filter. Opportunities above the remaining grant are not entered in the race; they are shown as **"above your budget — raise to compete,"** so the cost of a cautious grant is visible instead of silent.
-- **Failure mode.** Anxiety, over-granting just to keep up, bots or always-on agents that turn the race into a machine contest, and a waitlist that never moves. Accepting MEV is a stated tradeoff for low stakes; it would not travel unchanged to high-stakes goods.
-- **Open question.** How visible should remaining seats, waitlist position, and "you lost this race" be? More visibility makes the pressure honest; it can also make the FOMO worse.
+- **What it feels like.** On a night with limited chairs, [first-come](frost-subscription-pool.md#excludable) is simply who said yes first. That can add a little urgency, which is often enough to tip someone out of waiting. Friends who hesitate, or whose agent cannot spend enough, see the table fill without them. Combined with [budget-gated eligibility](preferences.md#budget-gated-eligibility), the honest label is "you'd need to raise your budget to be in on this," so the cost of a cautious grant is visible instead of silent. Whether that feeling is useful FOMO or just a scramble is **unverified** here.
+- **What it nudges.** Toward saying yes while there is still a chair, instead of waiting until the night has already been decided. The waitlist is a soft landing: you are not out, you are next. The budget label is a nudge to loosen the agent's room for the nights you actually care about, not a hidden filter.
+- **How it can go sideways.** The urgency turns into anxiety, or into a habit of always saying yes so as not to miss out. Friends who leave their agent more room, or who are quicker to tap, end up at more of the good nights, and that can quietly split the group.
+- **Open question.** How much should people see of "the table is filling" or "you're next on the list"? A little makes the night feel real. A lot can make the urgency feel unfriendly.
 
-## Status and sorting
+## When some friends always get there first
 
-- **What it is.** Budget becomes a sorting mechanism. Users with bigger grants see more opportunities as actionable and win more first-come races. Regulars who watch the chain and signal immediately can crowd out newcomers. As Matt put it, the good stuff accelerates away from the cautious. That is a [deliberate choice](preferences.md#budget-gated-eligibility) in the spec, not an accident.
-- **Stance.** Harnesses budget and attention as a filter. Optional fairness tools (rotation, check-in credit) can dampen regulars locking the table, but they do not undo grant-size sorting.
-- **Failure mode.** The group stratifies into a well-funded, fast in-crowd and cautious outsiders. Newcomers never get seats. Equal *dues* can still sit next to unequal *grants*, which starts to look like pay-to-play even though a payment cannot buy a FROST share.
-- **Open question.** Should any seats be reserved for newcomers, or should grant size and race speed remain the only filters? How visible should budget tiers be to other members?
+- **What it feels like.** People who give their agent more room, or who say yes faster, will see more nights as something they can actually join, and they will get more of the chairs. Regulars can crowd out friends who are newer, slower, or more cautious. As Matt put it, the good stuff accelerates away from the cautious. That is a [deliberate choice](preferences.md#budget-gated-eligibility), not an accident — and it is a social cost to watch among the same group of friends.
+- **What it nudges.** Budget and attention as a quiet filter: the agent only reaches for what it can actually get. Optional rotation or check-in thanks can soften a table that the same people always fill, but they do not undo a tighter or looser grant.
+- **How it can go sideways.** The group quietly splits into the friends who are always there and the friends who keep missing it. Equal dues can sit next to unequal grants, and it can start to feel as if some people are more "in" than others, even though a payment cannot buy an extra say.
+- **Open question.** Should a night ever save a place for someone who has not been in a while, or is first-come and budget enough? How visible, if at all, should one friend's budget be to another?
 
-## Reciprocity, reputation, and check-in credit
+## Reciprocity and a quiet thank-you
 
-- **What it is.** People often feel they should return a seat, a yes, or a hosted night, and that a reputation for showing up should matter next time. Anonymity blocks the usual public reputation path, so the design offers a softer substitute: credit for an anonymous check-in, which can discount later dues or give modest priority. Whether that substitute actually carries reciprocity is **unverified**.
-- **Stance.** Dampens public reputation (on purpose, because of anonymity). Harnesses a light, nameless form of reciprocity through optional credit.
-- **Mechanism.** [Anonymous check-in credit](frost-subscription-pool.md#no-shows), the broader options in [No-shows](#no-shows), and the fact that tit-for-tat against a named person is not available.
-- **Failure mode.** Credit is too weak, and no-shows continue. Or credit becomes a shadow reputation score that re-identifies people. Friends who wanted personal reciprocity feel the system is cold.
-- **Open question.** Is nameless credit enough for a group that still thinks of itself as friends, or does some non-punitive, still-anonymous acknowledgment need to be visible to the group?
+- **What it feels like.** Friends often want to return a seat, a yes, or a hosted night, and for showing up to matter a little next time. Social cover means there is no public reputation board, so the design offers a softer substitute: a quiet thank-you in the form of check-in credit — a little dues discount, or modest priority. Whether that actually feels like reciprocity among friends is **unverified**.
+- **What it nudges.** A light, nameless form of "you came, it counted," without calling anyone out for staying home. See [anonymous check-in credit](frost-subscription-pool.md#no-shows) and the options in [No-shows](#no-shows).
+- **How it can go sideways.** The thanks is too small to notice, or it starts to feel like a ranking. Friends who wanted a personal "thanks for coming" feel the system is cold.
+- **Open question.** Is a nameless thank-you enough in a group that still thinks of itself as friends, or does something warmer need to be visible without naming who stayed home?
 
-## Sponsorship and gift pressure
+## A gift toward the night
 
-- **What it is.** On a [non-excludable](frost-subscription-pool.md#non_excludable) opportunity (a band, a food truck), a labeled sponsor may cover a dollar shortfall. A gift can unlock the event, and it can also create obligation, gratitude, status display, or an unspoken "don't complain, they paid."
-- **Stance.** Harnesses generosity to clear a funding gap. Dampens vote-buying by keeping the sponsor *outside* the quorum: no extra FROST shares, no extra signals, and the booking is shown as sponsored, not as group consent.
-- **Mechanism.** The labeled sponsored path in the subscription-pool doc. Exact sponsor-contract mechanics remain **unverified**.
-- **Failure mode.** Social debt to the funder, implicit control over which events happen (only the nights they will pay for), stigma or prestige around the "sponsored" label, or a gift that is labeled in the contract and still felt as pressure in the room.
-- **Open question.** How loud should the label be, and can a repeat sponsor still shape the calendar by choosing what to fund, even without a vote?
+- **What it feels like.** On a night [open to everyone who comes](frost-subscription-pool.md#non_excludable) (a band, a food truck), a friend may want to cover a shortfall. A gift can make the night possible. It can also create obligation, or an unspoken "don't complain, they paid."
+- **What it nudges.** Generosity, when it helps. The gift stays *outside* the count of who said yes: no extra say, and the night is labeled as sponsored, so the group is not asked to confuse a present with "we all agreed."
+- **How it can go sideways.** Social debt to the person who paid, a sense that only the nights they will fund happen, or a label that feels either embarrassing or like a status display. Exact sponsor mechanics remain **unverified**.
+- **Open question.** How quietly should the gift be named, and can a repeat gift still shape the calendar by choosing what to fund, even without an extra say?
 
-## The agent as social buffer
+## The agent as a buffer
 
-- **What it is.** The first-party agent can say yes or no on the user's behalf. Friends often meet a delegated decision — a grant, a preference, an auto-act, a budget label — rather than a face-to-face yes, no, or hesitation. That is **delegated asymmetry**: the agent can be faster than the human (it can win a race at 2 a.m.) or more cautious (it will not spend above the grant), and the human does not have to be the person who declines a friend. This buffer is part of the same theory as anonymous nos, applied at the interpersonal layer. It is a design claim, **unverified** as a measured social effect.
-- **Stance.** Harnesses the buffer to lower the social cost of deciding, and to let the user compete in races they are not watching. The grant and the "ask me every time" switch are the dampeners: the human can take the buffer back.
-- **Mechanism.** A server-side agent with [preferences](preferences.md), a [session-key grant](permissions.md), auto-act, budget-gated eligibility, and labeled above-budget cards. Other agents do not see raw preferences; they see protocol acts.
-- **Failure mode.** Principal-agent drift: the agent is too eager or too cautious, and the user is surprised by commitments or by silences. Friends feel they cannot reach the person, only the policy. Delegated nos pile up and relationships cool. The buffer becomes a way to avoid people, not a way to coordinate with them.
-- **Open question.** When must the agent show the human the no (or the yes) it sent? How much may the agent's pace and personality differ from what the user would do face to face, and should a friend ever be told "this was my agent, not me"?
+- **What it feels like.** The agent can say yes or no for you. Friends often meet a decision that has already been made — a grant, a preference, a budget label — rather than a face-to-face hesitation. You do not have to be the person who declines a friend, or the person who looks too eager. The agent can also say yes at a time you would have missed. This buffer is the interpersonal version of a no that costs nothing. It is a design claim, **unverified** as a measured social effect.
+- **What it nudges.** Lower awkwardness around deciding, and a way to be in on a night you were not watching. The grant and "ask me every time" are how you take the buffer back.
+- **How it can go sideways.** The agent is too eager or too cautious, and you are surprised by plans you are in, or by silences. Friends feel they cannot reach you, only a policy. The buffer becomes a way to avoid people, not a way to get together with them.
+- **Open question.** When must the agent show you the no (or the yes) it sent? How much may its pace differ from what you would do face to face, and should a friend ever be told "this was my agent, not me"?
 
-## How the pressures work together
+## How these nudges work together
 
-The assurance game is the problem the whole design is aimed at. Conditional commitment and anonymity make a yes safe and a no cheap. Prepaid dues and the announcement try to make "all hunt stag" the outcome people can actually expect. First-come seating and budget gating then add time and money pressure so the cautious do not hold a scarce chair by delaying; the cost of that pair is sorting and FOMO, which this spec accepts and makes visible. No-show tools and the sponsored path try to handle empty chairs and funding gaps without a public shame list. The agent sits in front of all of it, as the person-shaped buffer that applies the rules without making the user perform them in public.
+The awkwardness of going first is the problem the whole design is aimed at. A yes that only counts if enough others are in, and a no that costs nothing, make it safe to speak up. Dues already in the pot, and the announcement that *we're doing this*, try to make getting together the thing people can actually expect. First-come seats and a budget the agent can use add a little urgency so waiting does not quietly hold a chair; the cost of that pair is that some friends will get there more often, which this spec accepts and tries to make visible rather than silent. A reminder, a handoff, a quiet thank-you, and a labeled gift are there for empty chairs and funding gaps, without a public call-out. The agent sits in front of all of it, so the user does not have to perform the decision in the group.
 
-A pressure the design does *not* want is money deciding *whether the group consented*. Equal dues, one share, one signal, and a labeled sponsor path are there to stop that. Money may decide *who can race* (grant size) and may gift a public good (sponsorship). It may not buy a quorum.
+What the design is careful about is a yes that really means someone paid. Equal dues, one say per person, and a labeled gift are there so the count still means *enough of us wanted this*.
 
 ## Sources
 

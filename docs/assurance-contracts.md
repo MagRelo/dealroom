@@ -4,7 +4,7 @@ Group collaborations in this product — a set of friends entering a contest tog
 
 This is the classic **assurance contract**, the same family of mechanism as a Kickstarter campaign. An optional **refund bonus** turns it into a **dominant assurance contract** (Tabarrok).
 
-No LightForest, ReferralTree, Cut, or contestCatalyst contract was found (quick code search on 12 November 2026) that already implements this escrow. The chain work is a proposed addition. Mechanism design below is from published sources; the mapping onto our app is a design proposal and should be treated as such.
+No LightForest, ReferralTree, Cut, or contestCatalyst contract was found (quick code search on 12 November 2026) that already implements this escrow. The chain work is a proposed addition. The published sources are cited at the end; the mapping onto our app is a design proposal and should be treated as such.
 
 ## The idea, in plain terms
 
@@ -63,19 +63,19 @@ A related goal — public proof that the threshold was reached, without naming w
 
 ## Anonymous threshold: everyone knows it was reached, nobody knows who
 
-Matt Lovan framed this with a neighborhood party: 50 of 150 people need to commit, a pot already exists, and the goal is that *everyone can verify the threshold was reached* while *nobody learns which participants helped reach it*.
+Matt Lovan framed this with a neighborhood party: 50 of 150 people need to commit, a pot already exists, and the goal is that *everyone can see the threshold was reached* while *nobody is singled out as having said yes, or as having held back*. The social point is cover: going first is less awkward, and a no does not have to be a slight. See also [social-pressures.md](social-pressures.md#a-no-that-costs-nothing).
 
-**This section ignores funding inputs.** On a typical chain, deposits from known addresses are public and would give away who paid. The question here is only about the approval or commitment signal, assuming the pot or stake is already in place (or is handled in some other, out-of-scope way).
+**This section ignores funding inputs.** The question here is only about the approval or commitment signal, assuming the pot or stake is already in place (or is handled in some other, out-of-scope way). (On a typical chain, deposits from known addresses would also give away who paid; that is a narrower, technical reason to keep this section about the signal alone.)
 
-**FROST** can give that property for the approval itself. RFC 9591: the output "can be verified as if [it] were produced from a single signer" under the group public key. An on-chain observer who sees one aggregate Schnorr signature cannot tell, from that signature, which k of the n members signed. Chorus makes the same point: signer privacy "from the on-chain data." Sources: [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), [Chorus](https://synthesis.mandate.md/projects/chorus-020a).
+**FROST** can give that cover for the approval itself. RFC 9591: the output "can be verified as if [it] were produced from a single signer" under the group public key. One aggregate Schnorr signature is enough for the group to see that the threshold was met, without the signature itself naming who signed. Chorus makes the same point: signer privacy "from the on-chain data." Sources: [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), [Chorus](https://synthesis.mandate.md/projects/chorus-020a).
 
 Caveats:
 
-- Anonymity is toward **outsiders**, not automatically toward co-signers. In the standard protocol the Coordinator "determin[es] the participants that will participate," receives their messages, and may check individual shares ([RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), signing section). Co-signers also see participant identifiers in the signing package. So the ceremony typically reveals who took part to whoever runs or sits in it. Hiding that from co-signers as well would need something extra — for example a mix or a coordinator with blinding. **Unverified:** whether a practical, safe FROST deployment over the active transport (Chorus used XMTP) can actually do that.
+- The cover is incomplete if **friends in the ceremony** can still see who took part. In the standard protocol the Coordinator "determin[es] the participants that will participate," receives their messages, and may check individual shares ([RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html), signing section). Co-signers also see participant identifiers in the signing package. So the ceremony typically reveals who took part to whoever runs or sits in it, which would let people see who held back. Hiding that from co-signers as well would need something extra — for example a mix or a coordinator with blinding. **Unverified:** whether a practical, safe FROST deployment over the active transport (Chorus used XMTP) can actually do that.
 - The group public key, and usually the set of 150 eligible members, are public. That is how verification and share assignment work.
 - The threshold k is fixed when shares are created. The group secret is Shamir-shared with a polynomial of degree `(MIN_PARTICIPANTS - 1)`; changing k later means a new DKG, not a parameter tweak ([RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html)).
 
-**Alternative: ZK membership proofs**, in the style of [Semaphore](https://docs.semaphore.pse.dev/). Each commitment is a zero-knowledge proof that the signer is a member of the group (one of the 150) and has not already signaled. A [nullifier](https://docs.semaphore.pse.dev/guides/proofs) (derived from a scope plus the user's secret) makes a second commitment from the same person detectable without naming them. A public on-chain counter increments with each new valid nullifier; when it reaches 50, everyone can see the threshold was met. Official docs: identities are not revealed in the proof, so participants can stay hidden **even from each other**, not only from chain observers — with the usual caveat that transaction metadata (timing, relays) can still leak, which Semaphore itself does not fully solve (**unverified** how much that matters in our setting).
+**Alternative: ZK membership proofs**, in the style of [Semaphore](https://docs.semaphore.pse.dev/). Each commitment is a zero-knowledge proof that the signer is a member of the group (one of the 150) and has not already signaled. A [nullifier](https://docs.semaphore.pse.dev/guides/proofs) (derived from a scope plus the user's secret) makes a second commitment from the same person detectable without naming them. A public on-chain counter increments with each new valid nullifier; when it reaches 50, everyone can see the threshold was met. Official docs: identities are not revealed in the proof, so participants can stay hidden **even from each other** — with the usual caveat that transaction metadata (timing, relays) can still leak, which Semaphore itself does not fully solve (**unverified** how much that matters in our setting).
 
 Tradeoffs versus FROST:
 
@@ -83,7 +83,7 @@ Tradeoffs versus FROST:
 - There is no multi-round signing ceremony; each commitment is independent.
 - Each pledge posts its own on-chain proof, so gas and verification cost scale with the number of commitments, not with a single aggregate signature. Exact gas is **unverified** here.
 
-**Design note:** sometimes visibility is a feature. People may want social credit for showing up. Whether "who committed" is public, hidden from outsiders only, or hidden from everyone should be a **per-opportunity setting**, not a global rule.
+**Design note:** sometimes visibility is a feature. People may want a little social credit for showing up. Whether "who said yes" is public, visible only inside the ceremony, or hidden from everyone should be a **per-opportunity setting**, not a global rule — and a social choice, not only a cryptographic one.
 
 A concrete extension of this "pot already exists" setup — equal monthly dues, a FROST quorum to book from the pool, one signal per member per booking, and rules that switch on whether the opportunity is excludable — is in [frost-subscription-pool.md](frost-subscription-pool.md).
 

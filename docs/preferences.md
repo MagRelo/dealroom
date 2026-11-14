@@ -123,11 +123,11 @@ If several category/tag overrides match the same listing, apply the most recentl
 
 ## Budget-gated eligibility
 
-The server treats remaining session-key budget as a **hard eligibility rule**, not only as an auto-act ceiling. If an opportunity's actionable price is above the agent's remaining grant — the per-action cap, or what is left of this week's spend — the agent cannot take the seat or pledge under the session key. In a [first-come on-chain race](frost-subscription-pool.md#excludable), a push for passkey approval arrives after the seats are gone. Keeping those listings out of the actionable set stops the agent from suggesting things it cannot actually get.
+The server treats remaining session-key budget as a **hard eligibility rule**, not only as an auto-act ceiling. If a night's price is above what the agent can still spend — the per-action cap, or what is left of this week's grant — the agent cannot actually take the seat or make the pledge. On a [first-come table](frost-subscription-pool.md#excludable), a late "can I?" after the chairs are gone is only awkward. Keeping those nights out of the actionable set stops the agent from offering something it cannot get.
 
-**Do not hide them silently.** Show them, labeled **"above your budget — raise to compete."** The user should see that their budget is costing them the good opportunities, rather than those listings quietly never appearing.
+**Do not hide them silently.** Show them, labeled **"above your budget — raise to compete."** That label is a gentle, visible nudge: your budget is costing you nights with friends, rather than those listings quietly never appearing. You can then loosen the grant, or a tighter override, for the nights you actually care about.
 
-**Per-opportunity or per-category overrides.** A `compete_up_to_usd` field on the profile or on an override (for example, a tag-scoped row: "for poker nights, allow up to $X") sets how much of the grant this person is willing to use on that scope. It may only tighten the grant. It cannot raise the contract cap or bypass "ask me every time." Raising the overall budget is a grant change, in [permissions.md](permissions.md).
+**Per-opportunity or per-category overrides.** A `compete_up_to_usd` field on the profile or on an override (for example, a tag-scoped row: "for poker nights, allow up to $X") sets how much of the grant this person is willing to use on that kind of night. It may only tighten the grant. It cannot raise the contract cap or bypass "ask me every time." Raising the overall budget is a grant change, in [permissions.md](permissions.md).
 
 The effective compete cap, after the usual scope merge, is:
 
@@ -135,9 +135,9 @@ The effective compete cap, after the usual scope merge, is:
 
 Unset compete caps mean "use the remaining grant." If there is no grant, or the user chose "ask me every time," the compete cap is zero and every priced opportunity is above budget.
 
-**Budget is a sorting mechanism.** This is a deliberate choice, not an accident. Users with bigger grants see more opportunities as actionable and win more first-come races. As Matt put it, the good stuff accelerates away from the cautious. The social meaning of that sorting — FOMO, status, and the agent as a buffer — is in [social-pressures.md](social-pressures.md).
+**Among the same friends, budget will shape who gets there.** This is a deliberate choice, not an accident. People who give their agent more room will see more nights as something they can actually join, and they will get more of the chairs that fill first. As Matt put it, the good stuff accelerates away from the cautious. That can quietly split a group, which is a social cost to watch — see [social-pressures.md](social-pressures.md#a-little-urgency-and-a-budget-you-can-actually-use).
 
-**Unverified:** whether every LightForest listing has a single actionable price (a pool-funded booking may cost the user nothing incremental beyond dues already paid); whether an above-budget card counts against `max_suggestions_per_week`; whether, for slower deadline-based commitments that are not a race, the agent may still offer a passkey approval before the deadline. Starting stance: first-come races above budget are not actionable, and a late push is not a workaround.
+**Unverified:** whether every LightForest listing has a single actionable price (a pool-funded booking may cost the user nothing incremental beyond dues already paid); whether an above-budget card counts against `max_suggestions_per_week`; whether, for slower nights with a deadline rather than first-come chairs, the agent may still offer a passkey approval before the deadline. Starting stance: first-come nights above budget are not actionable, and a late push is not a workaround.
 
 ## Resolution
 

@@ -72,7 +72,7 @@ flowchart TB
 | [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, budget-gated eligibility, hard filters, feedback |
 | [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow, how grants apply |
 | [docs/frost-subscription-pool.md](docs/frost-subscription-pool.md) | FROST extension: equal subscriptions, quorum booking, excludable vs non-excludable kinds |
-| [docs/social-pressures.md](docs/social-pressures.md) | Social pressures the design harnesses or dampens, and their failure modes |
+| [docs/social-pressures.md](docs/social-pressures.md) | Social nudges in a friend group: tipping toward action, a safer yes, and what can go sideways |
 | [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
 

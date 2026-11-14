@@ -1,6 +1,6 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social pressures those mechanisms rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The transport split lives in [transport.md](transport.md). Compatibility detail for the optional XMTP plug-in lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
@@ -78,7 +78,7 @@ The two-layer model itself is settled. What remains:
 - Retention, export, and deletion policy for profiles, overrides, and learned notes. **Unverified.**
 - Whether a muted listing is also hidden in the catalog UI, or only ignored by the agent.
 - Whether an above-budget card counts against `max_suggestions_per_week`. **Unverified.**
-- Whether, for slower deadline-based commitments that are not a first-come race, the agent may still offer a passkey approval before the deadline when the price is above the remaining grant. **Unverified.**
+- Whether, for slower deadline-based commitments that are not a first-come table, the agent may still offer a passkey approval before the deadline when the price is above the remaining grant. **Unverified.**
 
 ## Still open: mobile release
 
