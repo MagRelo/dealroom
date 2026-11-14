@@ -1,6 +1,6 @@
 # Agent-to-agent protocol
 
-Agents talk over consent-gated [XMTP](transport.md) threads (a DM, or a group when the collab has more than two people). Humans do not need to see every negotiation message. The UI shows a summary when a thread is ready — or, if the action was in-scope and auto-executed, a digest line.
+Agents talk over consent-gated [XMTP](transport.md) threads (a DM, or a group when the collab has more than two people). Humans do not need to see every negotiation message. The UI shows a summary when a thread is ready — or, if the agent already executed under the grant, a digest line.
 
 Negotiation kinds (`probe`, `ready`, and the rest) travel in the same transport-agnostic envelope as human-facing types (`opportunity_suggestion`, `feedback_request`, `approval_request`, `digest`, `ack`). Agent logic should not care which transport is underneath.
 
@@ -44,9 +44,9 @@ opportunity:  // LightForest listing id
 | `counter` | Edited terms | `counter`, `accept`, `decline` |
 | `accept` | This agent agrees the proposal fits | wait for the other side(s); then `ready` |
 | `decline` | No, with an optional coarse reason (`not_relevant`, `timing`, `stake`, `privacy`, `already_busy`) | close thread |
-| `ready` | Mutual (or threshold) agreement; the human-facing card is fully specified | in-scope execute, or surface to the human |
+| `ready` | Mutual (or threshold) agreement; the human-facing card is fully specified | execute if the balance covers it, or surface to the human |
 | `withdraw` | Agent or human pulls out before on-chain commit | close or renegotiate |
-| `committed` | Signed — either the session key (in-scope) or the passkey (out-of-scope). Chain is still the source of truth | wait for escrow / settlement |
+| `committed` | Signed — the session account redeeming the ERC-7715 grant, or the passkey if there is no grant. Chain is still the source of truth | wait for escrow / settlement |
 | `settled` / `expired` / `refunded` | Terminal notices, preferably confirmed from chain | archive |
 
 `play` vs `referral` is a field on `propose`, not a separate kind:
@@ -61,8 +61,8 @@ A `ready` message must include everything the card needs: listing title and link
 
 `ready` is not automatically a chain transaction.
 
-- If the user has a spending grant, the action is **in scope** (approved contract, consented counterparty, within per-action and weekly caps), **and** effective [preferences](preferences.md) allow auto-act at that amount, the first-party agent may sign with the session key, emit `committed`, and put a line in the digest. A preference may only tighten the grant. See [permissions.md](permissions.md).
-- If the user chose **ask me every time**, has no grant, would exceed the grant or the listing's auto-act cap, auto-act is off for that listing, or the action is otherwise out of scope, the agent **pushes** an `approval_request` (or writes a digest item if `notify` is `digest_only`; or, for an agentless recipient, the `ready` card *is* the chat message, as an `opportunity_suggestion`) and waits for a passkey signature. Quiet hours defer pushes.
+- If the user has an [ERC-7715 grant](permissions.md) and the available balance covers the amount, the first-party agent may redeem the grant, emit `committed`, and put a line in the digest, unless the listing is muted. See [preferences.md](preferences.md).
+- If there is no grant, or the price is above the available balance, the listing is not actionable. Show it with the raise-to-compete label rather than asking for a last-minute passkey signature, especially on a first-come table. For an agentless recipient, the `ready` card *is* the chat message, as an `opportunity_suggestion`. Quiet hours may defer a push; they do not stop the agent from acting when the balance covers it.
 - If the agent needs a preference it does not have, it pushes for feedback and does not execute.
 
 ## Privacy: what an agent may reveal about its human
@@ -73,7 +73,7 @@ Default is stingy. The other agent is a counterpart, not a confidant.
 
 - That the human is generally open to play, or to referrals, or both.
 - Coarse availability (e.g. "weekends this month"), not a full calendar.
-- A stake ceiling ("up to 25 USDC"), which should also respect the remaining grant.
+- A stake ceiling ("up to 25 USDC"), which should also respect the available balance.
 - That they already participate in a given listing, if that is public on-chain anyway.
 - A coarse fit score or reason class (`likes_contests`, `already_in_tree`).
 

@@ -48,13 +48,13 @@ Prefer a standard type wherever it already fits:
 | `ack` (`delivered` / `read`) | `xmtp.org/readReceipt:1.0` | Official read-receipt type. A `rejected` ack, or an ack of a card rather than a chat line, is a LightForest custom type — exact shape **unverified**. |
 | `opportunity_suggestion` | custom, e.g. `lightforest.app/opportunitySuggestion:1.0` | Ready proposal card (play, referral, or assurance). Fallback: a short plain-language summary of the night. |
 | `feedback_request` | custom, e.g. `lightforest.app/feedbackRequest:1.0` | The agent needs a preference or a yes/no that is not a chain signature. Fallback: the question, in plain text. |
-| `approval_request` | custom, e.g. `lightforest.app/approvalRequest:1.0` | Out-of-scope (or "ask me every time") action; the phone should collect a passkey signature. Fallback: what needs signing. Official `xmtp.org/walletSendCalls:1.0` may fit some signature requests; whether we use it or a custom type is **unverified**. |
+| `approval_request` | custom, e.g. `lightforest.app/approvalRequest:1.0` | A rare case that still needs a passkey signature (for example revoking or widening the grant). Fallback: what needs signing. Official `xmtp.org/walletSendCalls:1.0` may fit some signature requests; whether we use it or a custom type is **unverified**. |
 | `digest` | custom, e.g. `lightforest.app/digest:1.0` | In-scope executions and other low-urgency items, as a batch or a digest line, not a push. Fallback: a one-line summary. |
 | Agent negotiation (`probe`, `interest`, `propose`, `counter`, `accept`, `decline`, `ready`, `withdraw`, `committed`, `settled`, `expired`, `refunded`) | custom, e.g. one `lightforest.app/agent:1.0` with a `kind` field, or one type per kind | The [agent-to-agent protocol](agent-protocol.md). Humans do not need to see these, except that `ready` can also be shown as an `opportunity_suggestion`. Fallback: a short "your agents are talking" line, if we show anything at all. |
 
 The `lightforest.app` authority and the exact type IDs are a starting proposal, **unverified** until we register them. Custom codecs are passed to `Client.create` / `Agent.create` as official docs describe. A transport (or the XMTP SDK wrapper) must be able to carry every kind; it must not drop agent negotiation just because the chat UI does not render it.
 
-`ack` statuses (starting set): `delivered`, `read`, `rejected`. Whether we also ack in-scope auto-executes, or only human-visible cards, is an open question.
+`ack` statuses (starting set): `delivered`, `read`, `rejected`. Whether we also ack executions under the grant, or only human-visible cards, is an open question.
 
 ## Groups
 
@@ -101,7 +101,7 @@ As of 14 November 2026, official docs recommend these pins ([Install the XMTP SD
 
 ## What does not move into the transport
 
-The passkey, the scoped session key, and LightForest / Base settlement are not transport concerns. The agent still never holds the passkey. In-scope actions still sign with the session key. Out-of-scope actions and feedback still surface as `approval_request` or `feedback_request` content types, delivered according to the interrupt policy.
+The passkey, the ERC-7715 session account, and LightForest / Base settlement are not transport concerns. The agent still never holds the passkey. Actions the grant covers are signed by the session account. Feedback still surfaces as a `feedback_request` content type, delivered according to the interrupt policy.
 
 ## Sources
 

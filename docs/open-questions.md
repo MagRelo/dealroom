@@ -6,12 +6,12 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 - Default and only transport is **XMTP**, on a backend we operate. See [transport.md](transport.md). An internal WebSocket channel was considered and rejected so we could lean on an existing standard.
 - Do not build the inbox on hosted XMTP (sunset **1 February 2027**). Self-host XMTP 8.x from day one. All participants in a conversation must use the same deployment.
-- Phone holds the passkey and XMTP installation 1. Agent, if any, is a fully server-side process: a second, passkey-authorized installation of the same inbox, plus a scoped session key. Phones are not the background runtime. An on-device agent was considered and declined for now.
+- Phone holds the passkey and XMTP installation 1. Agent, if any, is a fully server-side process: a second, passkey-authorized installation of the same inbox, plus a session account that redeems an ERC-7715 spending grant. Phones are not the background runtime. An on-device agent was considered and declined for now.
 - Agents are optional. Agentless users get ordinary proposal messages.
-- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later, on the same LightForest XMTP backend. Safety rules (consent, rate limits, referral disclosure, signature-bounded spend) are enforced at protocol or contract layer. Third-party agents should use ERC-8004 identity / reputation.
-- One grant at agent setup; defaults about $20 / action and $50 / week; "ask me every time" is offered. In-scope actions may be signed by the session key and land in the digest. Out-of-scope or "needs a human" is a push. Revocable in the app. Assurance refunds are automatic.
+- v1 ships a first-party LightForest agent as the default agent. The protocol stays open for BYO later, on the same LightForest XMTP backend. Safety rules (consent, rate limits, referral disclosure) are enforced at protocol or contract layer. Spend is bounded by the ERC-7715 grant and the available balance, which the user can revoke. Third-party agents should use ERC-8004 identity / reputation.
+- The agent is trusted to act in the user's interest. One smooth [ERC-7715](permissions.md) grant at agent setup gives a session account permission to act from the user's wallet. There are no per-contract, per-action, or weekly spend caps of our own, and no "ask me every time" spending mode. The real limit is the available balance, funded outside the app (and any single amount the user confirms in the wallet prompt). When that balance covers a night, the agent can sign and the result lands in the digest. Nights above it are shown as "above your budget — raise to compete." Revocable in the app. Assurance refunds are automatic.
 - Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup registers an XMTP inbox with the phone as installation 1; turning the agent on adds a second installation.
-- Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes, grant is a ceiling auto-act cannot raise, budget-gated eligibility shows above-budget listings as "raise to compete" rather than hiding them). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
+- Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes but do not stop the agent from acting, budget-gated eligibility is the available balance and shows above-budget listings as "raise to compete" rather than hiding them). Soft style and ranking go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents.
 - The phone app is Expo on React Native (TypeScript, Expo Router). Demo distribution is TestFlight internal testers plus Play internal testing, not a public store listing. See [mobile-release.md](mobile-release.md).
 
 
@@ -27,12 +27,12 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: identity and wallet
 
-- Which passkey wallet in v1? This choice is now driven by both the on-chain grant and XMTP inbox signup. Coinbase / Base Account has production Spend Permissions, but those permissions cannot call arbitrary contracts, and it also has the most direct XMTP SCW test coverage. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can allowlist contracts via Smart Sessions, with less proven XMTP-passkey-wallet wiring. See [permissions.md](permissions.md).
-- If we ship Base Account, do we build a LightForest spender adapter so Spend Permissions can fund approved listings? Proposed, not designed in detail.
-- In-app passkey vs deep-link into Coinbase Wallet on React Native, especially on Android. **Unverified** end-to-end.
+- Which passkey wallet in v1? The recommended grant is ERC-7715, whose clearly documented implementation today is MetaMask Smart Accounts (v13.23.0 or later, token-allowance types). Coinbase / Base Account has the most direct XMTP SCW test coverage, plus production Sub Accounts and Spend Permissions, but we did not find official ERC-7715 support there. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can enforce a session key (the usual 7715 backing), with less proven XMTP-passkey-wallet wiring. See [permissions.md](permissions.md).
+- End-to-end ERC-7715 (`wallet_requestExecutionPermissions` / `wallet_revokeExecutionPermission`) in our Expo app, on the wallet we ship. **Unverified.**
+- In-app passkey vs deep-link into Coinbase Wallet or MetaMask on React Native, especially on Android. **Unverified** end-to-end.
 - Whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that?
 - Handles (`matt#2341`) in v1 or later?
-- Exact grant encoding: one period allowance, or a true per-action cap plus a weekly cap, on the wallet we pick. **Unverified** that every stack can express both.
+- If v1 uses a dedicated funded side account instead of a parent-account 7715 grant, the exact sweep of leftover funds on revoke. **Unverified.**
 
 ## Still open: XMTP backend, transition, and push
 
@@ -52,10 +52,10 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: LightForest registry and chain
 
-- A stable, authenticatable registry API for listings (play vs referral, eligibility, assurance parameters, which contracts a grant may call).
+- A stable, authenticatable registry API for listings (play vs referral, eligibility, assurance parameters, and the contracts involved).
 - Whether ReferralTree, Cut, OracleEscrow, or Porto already holds threshold escrow. Quick search of referralTree, cut, and contestCatalyst did not find one; a careful read is still due.
 - Destination of a successful assurance: direct contest entry, a ReferralTree group, or a new adapter.
-- What "approved" means cryptographically (operator signature, on-chain registry, both) — this also backs the grant's target allowlist.
+- What "approved" means cryptographically (operator signature, on-chain registry, both). This is about which listings the agent may talk about, not a spending-grant allowlist.
 - Paymaster / gas sponsorship for first-time undeployed SCWs depositing into escrow. **Unverified.**
 - How we register the first-party agent (and later BYO agents) under ERC-8004, and whether 8004 is required before authorization.
 
@@ -71,7 +71,7 @@ The two-layer model itself is settled. What remains:
 - Retention, export, and deletion policy for profiles, overrides, and learned notes. **Unverified.**
 - Whether a muted listing is also hidden in the catalog UI, or only ignored by the agent.
 - Whether an above-budget card counts against `max_suggestions_per_week`. **Unverified.**
-- Whether, for slower deadline-based commitments that are not a first-come table, the agent may still offer a passkey approval before the deadline when the price is above the remaining grant. **Unverified.**
+- Whether an above-budget listing on a slower, deadline-based night should wait for a top-up until the deadline, or drop out of the actionable set as soon as the balance is short. Starting stance: it is not actionable until the account is topped up.
 
 ## Still open: mobile release
 
@@ -102,11 +102,11 @@ The Expo + EAS + internal-testing path is settled. What remains:
 - Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source).
 - Deep-link / deferred-link behavior for referral onboarding.
 - Headless Coinbase Onramp asset list (USDC on Base), Apple Pay in our app, and store-review constraints. Hosted Guest Checkout is documented as discontinued as of 30 June 2026.
-- Expressing "$20 per action and $50 per week, approved contracts only" as a single grant on Coinbase Spend Permissions, ZeroDev policies, Smart Sessions, or MetaMask ERC-7715.
-- A LightForest spender adapter in front of Coinbase Spend Permissions.
-- Official ERC-7715 or ERC-7579 session support on Base Account (not found in the Coinbase docs we opened).
-- MetaMask ERC-7715 permission types beyond native / ERC-20 token allowances.
-- Passkey + session key end-to-end on ZeroDev, Nexus, or Safe in React Native.
+- ERC-7715 (`wallet_requestExecutionPermissions`) end to end in our Expo app, including revoke, on the wallet we ship.
+- Official ERC-7715 support on Base Account (not found in the Coinbase docs we opened on 14 November 2026).
+- MetaMask (or other) ERC-7715 permission types beyond native / ERC-20 token allowances — needed if the agent must call an escrow or listing contract as the user, not only transfer tokens.
+- Using MetaMask Smart Accounts as the embedded passkey wallet in this phone app.
+- Passkey + session key end-to-end on ZeroDev, Nexus, or Safe in React Native, if the v1 wallet is one of those and we fall back to a session module without a 7715 RPC.
 - A reliable detector for "this person has a protocol-speaking agent."
 - Existing MagRelo escrow that already matches the assurance contract shape.
 - LightForest listing id, type, and tag vocabulary used as preference scopes.

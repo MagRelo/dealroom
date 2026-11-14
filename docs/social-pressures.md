@@ -4,7 +4,7 @@ The structures in this spec — a yes that only counts if enough others are in, 
 
 This is a design map, not a measured social-science result. Each section says what the pressure feels like, what it nudges, how it can go sideways among friends, and an open question. Literature is cited only lightly, where it helps the social point, and only where a source was verified with a DOI or a publisher link; anything else is **unverified**.
 
-The running examples (25 members, $10 monthly dues, a 9-seat table, a $125 booking, grants of about $20 per action and $50 per week) are the same ones already used in [frost-subscription-pool.md](frost-subscription-pool.md) and [permissions.md](permissions.md). They are not measured optima.
+The running examples (25 members, $10 monthly dues, a 9-seat table, a $125 booking) are the same ones already used in [frost-subscription-pool.md](frost-subscription-pool.md). They are not measured optima. Spend is limited by the available balance under the [ERC-7715 grant](permissions.md), not by in-app per-action or weekly caps.
 
 ## The awkwardness of going first
 
@@ -65,7 +65,7 @@ The risk is not that friends will game a proof or rejoin under a new name. The r
 
 ## A little urgency, and a budget you can actually use
 
-- **What it feels like.** On a night with limited chairs, [first-come](frost-subscription-pool.md#excludable) is simply who said yes first. That can add a little urgency, which is often enough to tip someone out of waiting. Friends who hesitate, or whose agent cannot spend enough, see the table fill without them. Combined with [budget-gated eligibility](preferences.md#budget-gated-eligibility), the honest label is "you'd need to raise your budget to be in on this," so the cost of a cautious grant is visible instead of silent. Whether that feeling is useful FOMO or just a scramble is **unverified** here.
+- **What it feels like.** On a night with limited chairs, [first-come](frost-subscription-pool.md#excludable) is simply who said yes first. That can add a little urgency, which is often enough to tip someone out of waiting. Friends who hesitate, or whose agent cannot spend enough, see the table fill without them. Combined with [budget-gated eligibility](preferences.md#budget-gated-eligibility), the honest label is "you'd need to raise your budget to be in on this," so the cost of a cautious budget is visible instead of silent. Whether that feeling is useful FOMO or just a scramble is **unverified** here.
 - **What it nudges.** Toward saying yes while there is still a chair, instead of waiting until the night has already been decided. The waitlist is a soft landing: you are not out, you are next. The budget label is a nudge to loosen the agent's room for the nights you actually care about, not a hidden filter.
 - **How it can go sideways.** The urgency turns into anxiety, or into a habit of always saying yes so as not to miss out. Friends who leave their agent more room, or who are quicker to tap, end up at more of the good nights, and that can quietly split the group.
 - **Open question.** How much should people see of "the table is filling" or "you're next on the list"? A little makes the night feel real. A lot can make the urgency feel unfriendly.
@@ -73,8 +73,8 @@ The risk is not that friends will game a proof or rejoin under a new name. The r
 ## When some friends always get there first
 
 - **What it feels like.** People who give their agent more room, or who say yes faster, will see more nights as something they can actually join, and they will get more of the chairs. Regulars can crowd out friends who are newer, slower, or more cautious. As Matt put it, the good stuff accelerates away from the cautious. That is a [deliberate choice](preferences.md#budget-gated-eligibility), not an accident — and it is a social cost to watch among the same group of friends.
-- **What it nudges.** Budget and attention as a quiet filter: the agent only reaches for what it can actually get. Optional rotation or check-in thanks can soften a table that the same people always fill, but they do not undo a tighter or looser grant.
-- **How it can go sideways.** The group quietly splits into the friends who are always there and the friends who keep missing it. Equal dues can sit next to unequal grants, and it can start to feel as if some people are more "in" than others, even though a payment cannot buy an extra say.
+- **What it nudges.** Budget and attention as a quiet filter: the agent only reaches for what it can actually get. Optional rotation or check-in thanks can soften a table that the same people always fill, but they do not undo a tighter or looser budget.
+- **How it can go sideways.** The group quietly splits into the friends who are always there and the friends who keep missing it. Equal dues can sit next to unequal budgets, and it can start to feel as if some people are more "in" than others, even though a payment cannot buy an extra say.
 - **Open question.** Should a night ever save a place for someone who has not been in a while, or is first-come and budget enough? How visible, if at all, should one friend's budget be to another?
 
 ## Reciprocity and a quiet thank-you
@@ -93,8 +93,8 @@ The risk is not that friends will game a proof or rejoin under a new name. The r
 
 ## The agent as a buffer
 
-- **What it feels like.** The agent can say yes or no for you. Friends often meet a decision that has already been made — a grant, a preference, a budget label — rather than a face-to-face hesitation. You do not have to be the person who declines a friend, or the person who looks too eager. The agent can also say yes at a time you would have missed. This buffer is the interpersonal version of a no that costs nothing. It is a design claim, **unverified** as a measured social effect.
-- **What it nudges.** Lower awkwardness around deciding, and a way to be in on a night you were not watching. The grant and "ask me every time" are how you take the buffer back.
+- **What it feels like.** The agent can say yes or no for you. Friends often meet a decision that has already been made — a preference, a budget label, an agent that already had permission to act — rather than a face-to-face hesitation. You do not have to be the person who declines a friend, or the person who looks too eager. The agent can also say yes at a time you would have missed. This buffer is the interpersonal version of a no that costs nothing. It is a design claim, **unverified** as a measured social effect.
+- **What it nudges.** Lower awkwardness around deciding, and a way to be in on a night you were not watching. Revoking the grant, or leaving the account unfunded, is how you take the buffer back.
 - **How it can go sideways.** The agent is too eager or too cautious, and you are surprised by plans you are in, or by silences. Friends feel they cannot reach you, only a policy. The buffer becomes a way to avoid people, not a way to get together with them.
 - **Open question.** When must the agent show you the no (or the yes) it sent? How much may its pace differ from what you would do face to face, and should a friend ever be told "this was my agent, not me"?
 

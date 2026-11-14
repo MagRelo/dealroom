@@ -43,7 +43,7 @@ The **quorum is also the size of the table**. In the example, 9 is both "enough 
 
 **Over-subscription is first-come.** The first k valid signals take the seats. Later yeses go on an **ordered waitlist**. If someone lets go of a seat, it goes to the next friend in line. A yes therefore both helps make the night real and, if a chair is still open, holds that chair. Each person can only signal once in a booking window, so they are not holding two times at once. How a waitlist handoff is bound into an already-booked table is **unverified**.
 
-Seat and waitlist order is the order those yeses land on-chain. That is simply how "first" is decided. Agents whose remaining session-key grant is below what the night would cost are not entered for a chair they cannot actually take; the listing is shown as above budget, not hidden. See [budget-gated eligibility](preferences.md#budget-gated-eligibility) and [social-pressures.md](social-pressures.md#a-little-urgency-and-a-budget-you-can-actually-use).
+Seat and waitlist order is the order those yeses land on-chain. That is simply how "first" is decided. Agents whose available balance is below what the night would cost are not entered for a chair they cannot actually take; the listing is shown as above budget, not hidden. See [budget-gated eligibility](preferences.md#budget-gated-eligibility) and [social-pressures.md](social-pressures.md#a-little-urgency-and-a-budget-you-can-actually-use).
 
 A sealed Vickrey (or other) bid was considered for this and **rejected**, so that money does not decide who gets a seat.
 

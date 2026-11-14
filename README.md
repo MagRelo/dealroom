@@ -1,14 +1,14 @@
 # LightForest Agents
 
-Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, quietly looks for ways to collaborate with friends and acts within a small, revocable spending grant — or asks the human when it cannot.
+Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, is trusted to act in that person's interest among friends. A one-time ERC-7715 grant gives it access to the wallet account; the available balance is the limit, and access is revocable at any time.
 
-This repository is documentation only. Compatibility and permission research began 12 November 2026. Preferences, mobile release, and the social-nudge framing are dated 13–14 November 2026. The transport decision — XMTP native, self-hosted 8.x, hosted network shut down 1 February 2027 — was rechecked against official XMTP docs on 14 November 2026. Do not treat this as an implementation.
+This repository is documentation only. Compatibility and permission research began 12 November 2026. Preferences, mobile release, and the social-nudge framing are dated 13–14 November 2026. The transport decision — XMTP native, self-hosted 8.x, hosted network shut down 1 February 2027 — was rechecked against official XMTP docs on 14 November 2026. The spending-grant model (a trusted agent, a one-time ERC-7715 grant, as few restrictions as possible) was refocused on 14 November 2026. Do not treat this as an implementation.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
 ## Product in one paragraph
 
-The app looks like a messenger. Conversations travel on **[XMTP](docs/transport.md)**, an existing encrypted messaging standard we run on a backend we operate. Your passkey wallet lives on the phone: it is the identity root for the XMTP inbox, on-chain actions, agent authorization, and anything outside a grant. Not every user needs an agent. Agentless users just have a chat inbox and answer proposals as ordinary messages. Users who turn the agent on authorize a first-party LightForest agent as a **second installation** of the same XMTP inbox — explicitly, and revocably, with their passkey. That agent holds the installation key and a scoped session key, never the passkey. It reads a [user profile and per-opportunity preferences](docs/preferences.md) before it surfaces or auto-acts. It negotiates with friends' agents about approved LightForest opportunities (play together, or a referral). When both sides agree, in-scope actions can execute under the grant and show up in a digest; out-of-scope amounts, new contracts, or new counterparties, and any request for human feedback, arrive as a push for a passkey signature or a reply. Group collabs can settle as [assurance contracts](docs/assurance-contracts.md): escrow on Base activates only if enough people commit, otherwise refunds.
+The app looks like a messenger. Conversations travel on **[XMTP](docs/transport.md)**, an existing encrypted messaging standard we run on a backend we operate. Your passkey wallet lives on the phone: it is the identity root for the XMTP inbox, on-chain actions, and agent authorization. Not every user needs an agent. Agentless users just have a chat inbox and answer proposals as ordinary messages. Users who turn the agent on authorize a first-party LightForest agent as a **second installation** of the same XMTP inbox — explicitly, and revocably, with their passkey — and grant it a one-time [ERC-7715](docs/permissions.md) spending permission for a session account it holds, never the passkey. We trust it to act in the user's interest; the real limit is the available balance under that grant. It reads a [user profile and per-opportunity preferences](docs/preferences.md) before it surfaces or acts. It negotiates with friends' agents about approved LightForest opportunities (play together, or a referral). When both sides agree and the balance covers the night, the agent can act and the result shows up in a digest. If the price is above the available balance, the listing is still shown, labeled "above your budget — raise to compete." Requests for human feedback arrive as a push or a reply. Group collabs can settle as [assurance contracts](docs/assurance-contracts.md): escrow on Base activates only if enough people commit, otherwise refunds.
 
 Hosted XMTP `dev` / `production` shut down on 1 February 2027, so this app uses a self-hosted XMTP 8.x backend from day one. Compatibility notes are in [docs/compatibility.md](docs/compatibility.md).
 
@@ -29,7 +29,7 @@ flowchart TB
   subgraph Node["Node agent — optional"]
     AG[First-party LightForest agent]
     INST2[XMTP installation 2]
-    SK[Scoped session key]
+    SK[Session account — ERC-7715]
     AG --- INST2
     AG --- SK
   end
@@ -41,17 +41,16 @@ flowchart TB
   ESC[Assurance escrow on Base]
   CH[ReferralTree, contests]
 
-  PK -->|authorizes once: agent installation + grant| INST2
-  PK -->|authorizes once: grant| SK
+  PK -->|authorizes once: agent installation + account access| INST2
+  PK -->|authorizes once: account access| SK
   Phone <--> T
   Node <--> T
   T --- BE
   AG <-->|consent-gated protocol| FA
   AG -->|reads approved listings| LF
   AG -->|profile + overrides| PREF
-  AG -->|in-scope: sign with session key| ESC
-  AG -->|out-of-scope or needs feedback: push| UI
-  PK -->|out-of-scope signature| ESC
+  AG -->|balance covers it: redeem 7715 / 7710 grant| ESC
+  AG -->|needs feedback, or night is above budget: push or label| UI
   ESC -->|threshold met: activate| CH
   ESC -->|threshold missed: refund| PK
   LF --- CH
@@ -65,11 +64,11 @@ flowchart TB
 | [docs/compatibility.md](docs/compatibility.md) | XMTP compatibility: passkey / smart-wallet / installation-key research, with sources |
 | [docs/architecture.md](docs/architecture.md) | Phone vs node, optional agent, first-party default, BYO later, LightForest, Base |
 | [docs/onboarding.md](docs/onboarding.md) | Referral-link signup, XMTP inbox, progressive permissions, first proposal in chat |
-| [docs/permissions.md](docs/permissions.md) | Session-key grant, in-scope vs push, wallet support research |
+| [docs/permissions.md](docs/permissions.md) | One-time ERC-7715 grant, revocation, wallet-standard research |
 | [docs/agent-protocol.md](docs/agent-protocol.md) | Agent-to-agent schema, agentless fallback, consent, disclosure |
 | [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Quiet loop, play vs referral, ready vs auto-execute vs digest |
 | [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, budget-gated eligibility, hard filters, feedback |
-| [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow, how grants apply |
+| [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow |
 | [docs/frost-subscription-pool.md](docs/frost-subscription-pool.md) | FROST extension: equal subscriptions, quorum booking, excludable vs non-excludable kinds |
 | [docs/social-pressures.md](docs/social-pressures.md) | Social nudges in a friend group: tipping toward action, a safer yes, and what can go sideways |
 | [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
