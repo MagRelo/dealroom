@@ -100,7 +100,7 @@ This is the default model in [transport.md](transport.md) and [permissions.md](p
 1. The user's passkey SCW is the recovery identity and stays on the phone.
 2. Signup registers an XMTP inbox with the phone as installation 1. If the user turns an agent on, the passkey also registers a **server installation** on the same inbox. See [onboarding.md](onboarding.md).
 3. The server stores the XMTP installation private key and the encrypted local DB. It never holds the passkey.
-4. Day-to-day agent-to-agent messages on XMTP are signed with the installation key.
+4. Day-to-day messages from the agent to its user, and the tiny group status, are signed with the installation key.
 5. On-chain actions the grant covers are signed with a **session account** redeeming an ERC-7715 / ERC-7710 permission. The passkey is needed again for identity changes (revoke an installation, add a device) and to grant or revoke spend.
 
 A separate agent inbox (its own EOA via `XMTP_WALLET_KEY`) also works and is what the Agent quickstart documents. It is a different messaging identity unless we associate it with the user's inbox. For "my agent speaks as me, to my friends' agents" on XMTP, a second installation on the user's inbox is the model this spec uses. An on-device-only agent is a possible later mode for privacy-hard users, but it will not meet "quietly look in the background" reliably; this spec does not depend on it.

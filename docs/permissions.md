@@ -31,7 +31,7 @@ What this app does **not** add, in the grant or in preferences:
 
 The restrictions that remain are the **available balance** (and any single amount the user confirms in the wallet prompt) and **revocation**.
 
-[Budget-gated eligibility](preferences.md#budget-gated-eligibility) now simply reflects that available balance. If a night costs more than the agent can still spend, it is still shown, labeled **"above your budget — raise to compete."** Raising the budget means topping up, or widening the wallet grant, not loosening an in-app cap.
+[Budget-gated eligibility](preferences.md#budget-gated-eligibility) now simply reflects that available balance. If a cycle fee costs more than the agent can still spend, it is still shown, labeled **"above your budget — top up to stay in."** Raising the budget means topping up, or widening the wallet grant, not loosening an in-app cap.
 
 Assurance pledges still sit in escrow. If the threshold is not met by the deadline, the escrow **refunds** automatically. A refund does not require a push. See [assurance-contracts.md](assurance-contracts.md).
 

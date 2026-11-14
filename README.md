@@ -2,13 +2,13 @@
 
 Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, is trusted to act in that person's interest among friends. A one-time ERC-7715 grant gives it access to the wallet account; the available balance is the limit, and access is revocable at any time.
 
-This repository is documentation only. Compatibility and permission research began 12 November 2026. Preferences, mobile release, and the social-nudge framing are dated 13–14 November 2026. The transport decision — XMTP native, self-hosted 8.x, hosted network shut down 1 February 2027 — was rechecked against official XMTP docs on 14 November 2026. The spending-grant model (a trusted agent, a one-time ERC-7715 grant, as few restrictions as possible) was refocused on 14 November 2026. Do not treat this as an implementation.
+This repository is documentation only. Compatibility and permission research began 12 November 2026. Preferences, mobile release, and the social-nudge framing are dated 13–14 November 2026. The transport decision — XMTP native, self-hosted 8.x, hosted network shut down 1 February 2027 — was rechecked against official XMTP docs on 14 November 2026. The spending-grant model (a trusted agent, a one-time ERC-7715 grant, as few restrictions as possible) was refocused on 14 November 2026. Opportunities were reframed the same day as dynamic recurring subscriptions, with the agent-to-agent protocol slimmed down. Do not treat this as an implementation.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
 ## Product in one paragraph
 
-The app looks like a messenger. Conversations travel on **[XMTP](docs/transport.md)**, an existing encrypted messaging standard we run on a backend we operate. Your passkey wallet lives on the phone: it is the identity root for the XMTP inbox, on-chain actions, and agent authorization. Not every user needs an agent. Agentless users just have a chat inbox and answer proposals as ordinary messages. Users who turn the agent on authorize a first-party LightForest agent as a **second installation** of the same XMTP inbox — explicitly, and revocably, with their passkey — and grant it a one-time [ERC-7715](docs/permissions.md) spending permission for a session account it holds, never the passkey. We trust it to act in the user's interest; the real limit is the available balance under that grant. It reads a [user profile and per-opportunity preferences](docs/preferences.md) before it surfaces or acts. It negotiates with friends' agents about approved LightForest opportunities (play together, or a referral). When both sides agree and the balance covers the night, the agent can act and the result shows up in a digest. If the price is above the available balance, the listing is still shown, labeled "above your budget — raise to compete." Requests for human feedback arrive as a push or a reply. Group collabs can settle as [assurance contracts](docs/assurance-contracts.md): escrow on Base activates only if enough people commit, otherwise refunds.
+The app looks like a messenger. Conversations travel on **[XMTP](docs/transport.md)**, an existing encrypted messaging standard we run on a backend we operate. Your passkey wallet lives on the phone: it is the identity root for the XMTP inbox, on-chain actions, and agent authorization. Not every user needs an agent. Agentless users just have a chat inbox and handle things in the group themselves. Users who turn the agent on authorize a first-party LightForest agent as a **second installation** of the same XMTP inbox — explicitly, and revocably, with their passkey — and grant it a one-time [ERC-7715](docs/permissions.md) spending permission for a session account it holds, never the passkey. We trust it to act in the user's interest; the real limit is the available balance under that grant. In v1, an [opportunity](docs/opportunity-discovery.md) is mostly a **dynamic recurring subscription** a friend group already shares — for example a fantasy league on an external service. Each cycle has a deadline. The agent nudges its own user, joins or pays if the grant covers it and the service allows it, [suggests picks](docs/preferences.md) from their style, and confirms. The group chat sees who is in, paid, and set. If a fee is above the available balance, the cycle is still shown, labeled "above your budget — top up to stay in." When the agent cannot act on the external site, it reminds and deep-links; it does not pretend it acted. Heavier agent-to-agent negotiation, [assurance contracts](docs/assurance-contracts.md), and a [FROST subscription pool](docs/frost-subscription-pool.md) are later extensions, not the v1 loop.
 
 Hosted XMTP `dev` / `production` shut down on 1 February 2027, so this app uses a self-hosted XMTP 8.x backend from day one. Compatibility notes are in [docs/compatibility.md](docs/compatibility.md).
 
@@ -35,25 +35,25 @@ flowchart TB
   end
 
   BE[LightForest XMTP backend]
-  FA[Friend's agent or friend chat]
-  LF[LightForest opportunity registry]
+  GRP[Friend group chat]
+  OPP[Recurring opportunity: deadline, external service]
   PREF[User and opportunity preferences]
-  ESC[Assurance escrow on Base]
-  CH[ReferralTree, contests]
+  EXT[External service, e.g. fantasy league]
 
   PK -->|authorizes once: agent installation + account access| INST2
   PK -->|authorizes once: account access| SK
   Phone <--> T
   Node <--> T
   T --- BE
-  AG <-->|consent-gated protocol| FA
-  AG -->|reads approved listings| LF
-  AG -->|profile + overrides| PREF
-  AG -->|balance covers it: redeem 7715 / 7710 grant| ESC
-  AG -->|needs feedback, or night is above budget: push or label| UI
-  ESC -->|threshold met: activate| CH
-  ESC -->|threshold missed: refund| PK
-  LF --- CH
+  AG -->|nudges, pick suggestions, digest| UI
+  AG -->|profile, pick style, renew| PREF
+  AG -->|reads the group's cycles| OPP
+  AG -->|posts this member's status| GRP
+  Phone <--> GRP
+  GRP --- T
+  AG -->|pay or join only if the service allows it, under the grant| EXT
+  AG -->|otherwise: remind and deep-link| UI
+  OPP --- EXT
 ```
 
 ## Docs
@@ -63,11 +63,11 @@ flowchart TB
 | [docs/transport.md](docs/transport.md) | XMTP-native transport, content types, groups, installations, push, self-hosted backend |
 | [docs/compatibility.md](docs/compatibility.md) | XMTP compatibility: passkey / smart-wallet / installation-key research, with sources |
 | [docs/architecture.md](docs/architecture.md) | Phone vs node, optional agent, first-party default, BYO later, LightForest, Base |
-| [docs/onboarding.md](docs/onboarding.md) | Referral-link signup, XMTP inbox, progressive permissions, first proposal in chat |
+| [docs/onboarding.md](docs/onboarding.md) | Referral-link signup, XMTP inbox, progressive permissions, land in the group |
 | [docs/permissions.md](docs/permissions.md) | One-time ERC-7715 grant, revocation, wallet-standard research |
-| [docs/agent-protocol.md](docs/agent-protocol.md) | Agent-to-agent schema, agentless fallback, consent, disclosure |
-| [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Quiet loop, play vs referral, ready vs auto-execute vs digest |
-| [docs/preferences.md](docs/preferences.md) | User personality and preferences, per-opportunity overrides, budget-gated eligibility, hard filters, feedback |
+| [docs/agent-protocol.md](docs/agent-protocol.md) | Agent ↔ its user over XMTP, plus a tiny group status surface |
+| [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Dynamic recurring subscriptions, the cycle loop, fantasy-league example, external-service limits |
+| [docs/preferences.md](docs/preferences.md) | User personality and preferences, pick style, auto-renew, budget-gated eligibility, feedback |
 | [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow |
 | [docs/frost-subscription-pool.md](docs/frost-subscription-pool.md) | FROST extension: equal subscriptions, quorum booking, excludable vs non-excludable kinds |
 | [docs/social-pressures.md](docs/social-pressures.md) | Social nudges in a friend group: tipping toward action, a safer yes, and what can go sideways |

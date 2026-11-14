@@ -1,6 +1,6 @@
 # Transport
 
-LightForest Agents is **XMTP native**. Human chats, agent-to-agent negotiation, suggestions, approval requests, and digests all travel on [XMTP](https://xmtp.org/). We lean on that existing messaging standard — groups, installations, content types, push, and [MLS](https://www.rfc-editor.org/rfc/rfc9420.html) encryption (RFC 9420) — rather than inventing a chat channel of our own. An internal WebSocket channel was considered and rejected for that reason.
+LightForest Agents is **XMTP native**. Human chats, the agent's messages to its own user, a small group status, suggestions, approval requests, and digests all travel on [XMTP](https://xmtp.org/). We lean on that existing messaging standard — groups, installations, content types, push, and [MLS](https://www.rfc-editor.org/rfc/rfc9420.html) encryption (RFC 9420) — rather than inventing a chat channel of our own. An internal WebSocket channel was considered and rejected for that reason. There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md).
 
 This is a design proposal, not an implementation. Research date: **14 November 2026**. Facts below were checked against official XMTP docs and blog posts on that date and are linked. Anything not confirmed is marked **unverified**.
 
@@ -46,13 +46,14 @@ Prefer a standard type wherever it already fits:
 | --- | --- | --- |
 | `chat` | `xmtp.org/text:1.0` (or `xmtp.org/markdown:1.0`) | Ordinary message in a thread. Threaded replies use `xmtp.org/reply:1.0`. Reactions use `xmtp.org/reaction:2.0`. |
 | `ack` (`delivered` / `read`) | `xmtp.org/readReceipt:1.0` | Official read-receipt type. A `rejected` ack, or an ack of a card rather than a chat line, is a LightForest custom type — exact shape **unverified**. |
-| `opportunity_suggestion` | custom, e.g. `lightforest.app/opportunitySuggestion:1.0` | Ready proposal card (play, referral, or assurance). Fallback: a short plain-language summary of the night. |
-| `feedback_request` | custom, e.g. `lightforest.app/feedbackRequest:1.0` | The agent needs a preference or a yes/no that is not a chain signature. Fallback: the question, in plain text. |
+| `opportunity_suggestion` | custom, e.g. `lightforest.app/opportunitySuggestion:1.0` | A cycle nudge or reminder from the agent to its own user (deadline, unpaid, lineup unset). Fallback: the same thing in plain text. |
+| `pick_suggestion` | custom, e.g. `lightforest.app/pickSuggestion:1.0` | A suggested lineup or other cycle choice. Fallback: a short list. |
+| `member_status` | custom, e.g. `lightforest.app/memberStatus:1.0` | The tiny [group surface](agent-protocol.md#a-tiny-group-surface): this member is in or out, paid or not, lineup set or not. Fallback: "Alex is in, lineup set." |
+| `feedback_request` | custom, e.g. `lightforest.app/feedbackRequest:1.0` | The agent needs a preference or a yes/no that is not a chain signature (for example, re-confirm this cycle). Fallback: the question, in plain text. |
 | `approval_request` | custom, e.g. `lightforest.app/approvalRequest:1.0` | A rare case that still needs a passkey signature (for example revoking or widening the grant). Fallback: what needs signing. Official `xmtp.org/walletSendCalls:1.0` may fit some signature requests; whether we use it or a custom type is **unverified**. |
-| `digest` | custom, e.g. `lightforest.app/digest:1.0` | In-scope executions and other low-urgency items, as a batch or a digest line, not a push. Fallback: a one-line summary. |
-| Agent negotiation (`probe`, `interest`, `propose`, `counter`, `accept`, `decline`, `ready`, `withdraw`, `committed`, `settled`, `expired`, `refunded`) | custom, e.g. one `lightforest.app/agent:1.0` with a `kind` field, or one type per kind | The [agent-to-agent protocol](agent-protocol.md). Humans do not need to see these, except that `ready` can also be shown as an `opportunity_suggestion`. Fallback: a short "your agents are talking" line, if we show anything at all. |
+| `digest` | custom, e.g. `lightforest.app/digest:1.0` | Payments, joins, or confirmations that already happened, as a batch or a digest line, not a push. Fallback: a one-line summary. |
 
-The `lightforest.app` authority and the exact type IDs are a starting proposal, **unverified** until we register them. Custom codecs are passed to `Client.create` / `Agent.create` as official docs describe. A transport (or the XMTP SDK wrapper) must be able to carry every kind; it must not drop agent negotiation just because the chat UI does not render it.
+The `lightforest.app` authority and the exact type IDs are a starting proposal, **unverified** until we register them. Custom codecs are passed to `Client.create` / `Agent.create` as official docs describe. A transport (or the XMTP SDK wrapper) must be able to carry every kind; it must not drop a group status or a pick suggestion just because one client renders only plain text.
 
 `ack` statuses (starting set): `delivered`, `read`, `rejected`. Whether we also ack executions under the grant, or only human-visible cards, is an open question.
 
@@ -65,13 +66,13 @@ Friend chats and group nights map onto ordinary XMTP conversations. Official: [C
 - The backend default is **250 members per group**, counting **inboxes, not installations**. Official: [Rate limits and capacity](https://xmtp.org/reference/limits/). The running example of 25 friends fits easily. A member's phone and their authorized agent are the same inbox, so both already belong to the group.
 - Group permissions and roles are part of the standard. How much we use them (who may invite, who may post a booking announcement) is a product choice and is **unverified**.
 
-Agent negotiation can live quietly in the same group the friends already share, or in a side DM between agents. Whether human DMs and agent talk share one thread is already an [open product question](open-questions.md).
+The agent talks to its own user in a DM (or a thread the UI presents as "your agent"). Group status lives in the friends' existing XMTP group. Whether those two ever share one thread is a minor product choice, not a v1 blocker.
 
 ## Push
 
 Official v8 push is **built into the backend and the SDKs**. The backend sends notifications through **APNs, FCM, or an HTTPS webhook**. The Android, iOS, Node, and React Native SDKs register a recipient with `enableNotifications`. Official: [Push notifications](https://xmtp.org/sdk/push-notifications/), and the announcement that operators who ran a separate push server should switch to the built-in path and retire it ([Self Hosted XMTP](https://blog.xmtp.org/self-hosted-xmtp/)).
 
-A push is a **sync hint**. The payload contains a topic and a sequence id, not the encrypted message, and not plaintext for a notification preview. The app opens the existing installation, syncs, decrypts, and then decides what to show — including the interrupt policy in [opportunity-discovery.md](opportunity-discovery.md#interrupt-policy-push-vs-digest-vs-silence). Feedback requests, approval requests, and agentless proposals are the kinds of events that should interrupt; silent or digest items should not automatically become alerts.
+A push is a **sync hint**. The payload contains a topic and a sequence id, not the encrypted message, and not plaintext for a notification preview. The app opens the existing installation, syncs, decrypts, and then decides what to show — including the interrupt policy in [opportunity-discovery.md](opportunity-discovery.md#interrupt-policy-push-vs-digest-vs-silence). Deadline nudges, feedback requests, and similar cycle reminders are the kinds of events that should interrupt; silent or digest items should not automatically become alerts.
 
 The local development backend does not configure APNs. A signed device build, and a production backend with the APNs and FCM channels configured, are required for real delivery. That operational work — Apple and Google credentials, and a dignified preview that does not leak the message body — is an [open question](open-questions.md#still-open-xmtp-backend-transition-and-push).
 

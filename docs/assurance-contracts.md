@@ -1,6 +1,6 @@
 # Assurance contracts
 
-Group collaborations in this product — a set of friends entering a contest together, or standing up a small referral campaign — should often be **conditional commitments**, not hop-and-hope signups. Agents assemble the group in the background. The human card is a pledge: money (or a stake) moves into escrow on Base only after a passkey tap, and the collaboration activates only if enough parties commit by a deadline. Otherwise everyone who pledged is refunded.
+This remains a **later** way to form a new group collab: a **conditional commitment**, not a hop-and-hope signup. v1 does not assemble groups through an agent-to-agent protocol. It assumes the friends already share a [recurring subscription](opportunity-discovery.md), and coordination is a small in/out status in the group chat. When we do need a new night to happen only if enough people pledge, the human card is a pledge: money (or a stake) moves into escrow on Base, and the collaboration activates only if enough parties commit by a deadline. Otherwise everyone who pledged is refunded.
 
 This is the classic **assurance contract**, the same family of mechanism as a Kickstarter campaign. An optional **refund bonus** turns it into a **dominant assurance contract** (Tabarrok).
 
@@ -20,7 +20,7 @@ Agents already need a "ready" bar that is stricter than "this listing exists." F
 
 - The listing is approved in LightForest and allows an assurance (or the parties are funding a shared play/referral that needs a minimum party size).
 - Agents have agreed the terms: the set of invitees `N`, threshold `K`, per-person stake `S`, token, deadline `T`, and whether a refund bonus `F` is offered (and who funds `F`).
-- Enough counterpart agents have `accept`ed that, if those parties all commit (the agent redeeming the ERC-7715 grant when the balance covers it, or the passkey when there is no grant), `K` can be met. We should not treat a 10-person assurance as ready when only two agents are interested.
+- Enough members are in that, if those parties all commit (the agent redeeming the ERC-7715 grant when the balance covers it, or the passkey when there is no grant), `K` can be met. We should not treat a 10-person assurance as ready when only two people are interested.
 - The ready card carries the same terms and the refund rule for every party.
 
 What happens after a party commits (the agent under the grant, or the passkey — see the next section):
