@@ -6,6 +6,8 @@ This repository is documentation only. Compatibility and permission research beg
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
+**Spitshake** is the primary agent-to-agent communication protocol. See [docs/spitshake.md](docs/spitshake.md). A reference implementation of ticket hashing and Kernel signature wrapping is in [reference/ticket.ts](reference/ticket.ts).
+
 ## Product in one paragraph
 
 The app looks like a messenger. Your passkey wallet lives on the phone: it is the identity root for the chat inbox, on-chain actions, and agent authorization. **Communication layer: TBD** — see [docs/transport.md](docs/transport.md). Not every user needs an agent. Agentless users just have a chat inbox and handle things in the group themselves. Users who turn the agent on authorize a first-party LightForest agent to message on their behalf — explicitly, and revocably, with their passkey — and grant it a one-time [ERC-7715](docs/permissions.md) spending permission for a session account it holds, never the passkey. We trust it to act in the user's interest; the real limit is the available balance under that grant. In v1, an [opportunity](docs/opportunity-discovery.md) is mostly a **dynamic recurring subscription** a friend group already shares — for example a fantasy league on an external service. Each cycle has a deadline. The agent nudges its own user, joins or pays if the grant covers it and the service allows it, [suggests picks](docs/preferences.md) from their style, and confirms. The group chat sees who is in, paid, and set. If a fee is above the available balance, the cycle is still shown, labeled "above your budget — top up to stay in." When the agent cannot act on the external site, it reminds and deep-links; it does not pretend it acted. Heavier agent-to-agent negotiation, [assurance contracts](docs/assurance-contracts.md), and a [FROST subscription pool](docs/frost-subscription-pool.md) are later extensions, not the v1 loop.
@@ -57,6 +59,7 @@ flowchart TB
 | [docs/architecture.md](docs/architecture.md) | Phone vs node, optional agent, first-party default, BYO later, LightForest, Base |
 | [docs/onboarding.md](docs/onboarding.md) | Referral-link signup, chat inbox, progressive permissions, land in the group |
 | [docs/permissions.md](docs/permissions.md) | One-time ERC-7715 grant, revocation, wallet-standard research |
+| [docs/spitshake.md](docs/spitshake.md) | Spitshake: the primary agent-to-agent communication protocol (tickets, signatures, settlement) |
 | [docs/agent-protocol.md](docs/agent-protocol.md) | Agent ↔ its user, plus a tiny group status surface |
 | [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Dynamic recurring subscriptions, the cycle loop, fantasy-league example, external-service limits |
 | [docs/preferences.md](docs/preferences.md) | User personality and preferences, pick style, auto-renew, budget-gated eligibility, feedback |
