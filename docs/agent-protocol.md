@@ -2,22 +2,22 @@
 
 v1 does not have a heavy agent-to-agent negotiation protocol. Opportunities are mostly [external recurring subscriptions](opportunity-discovery.md) a group of friends already shares — a fantasy league, a weekly night — and each person's agent helps *that person* stay in and finish the cycle before the deadline.
 
-The agent talks to **its own user** over [XMTP](transport.md). The only group-facing surface is a small status that friends can see: who is in, who has paid, who has their lineup (or other cycle task) set. That is enough common knowledge for the group, without agents bargaining with each other in the background.
+The agent talks to **its own user** over the communication layer, which is [TBD](transport.md). The only group-facing surface is a small status that friends can see: who is in, who has paid, who has their lineup (or other cycle task) set. That is enough common knowledge for the group, without agents bargaining with each other in the background.
 
-This is a design proposal, not an implementation. Exact content-type IDs are **unverified** until we register them. Official custom-type guidance is in [Understand content types](https://xmtp.org/content-types/overview/). See [transport.md](transport.md#envelopes-and-content-types).
+This is a design proposal, not an implementation. Exact message-kind IDs are **unverified**.
 
 ## Agent ↔ its user
 
-The agent is a second, passkey-authorized installation of the user's inbox. It messages its human in a DM (or in a thread the UI presents as "your agent") using ordinary XMTP types plus a few LightForest custom ones.
+The agent is authorized with the user's passkey to message on their behalf. It messages its human in a DM (or in a thread the UI presents as "your agent") using a few LightForest message kinds.
 
-| Kind | Typical XMTP type | What it is for |
+| Kind | Proposed id | What it is for |
 | --- | --- | --- |
 | Cycle nudge | custom, e.g. `lightforest.app/opportunitySuggestion:1.0`, or a `feedback_request` | A reminder before the deadline: you are not yet in, not yet paid, or your lineup is not set. Fallback: the same thing in plain text. |
 | Pick suggestion | custom, e.g. `lightforest.app/pickSuggestion:1.0` | A proposed lineup or other cycle choice, worded from the user's [pick style and notes](preferences.md). Fallback: a short list. |
 | Feedback request | `lightforest.app/feedbackRequest:1.0` | A yes/no or a preference the agent does not have — for example, "are you in this week?" when renewal is re-confirm. |
 | Digest | `lightforest.app/digest:1.0` | What already happened under the [ERC-7715 grant](permissions.md): paid, joined, lineup confirmed. |
 | Approval request | `lightforest.app/approvalRequest:1.0` | Rare. A passkey signature to revoke or widen the grant, not an ordinary cycle action. |
-| Chat | `xmtp.org/text:1.0` (replies and reactions as official types) | The human answers, tweaks a pick, mutes, or changes auto-renew in the same thread. |
+| Chat | plain text, with replies and reactions | The human answers, tweaks a pick, mutes, or changes auto-renew in the same thread. |
 
 If the user has no agent, there is no background loop. Friends still see them in the group chat; they handle join, pay, and picks themselves, or tap a deep link the group already has.
 
@@ -27,7 +27,7 @@ When the agent cannot act on the external service — no usable API, or we have 
 
 ## A tiny group surface
 
-The friend group is an ordinary XMTP **group**. In that group, a small status card is enough:
+The friend group is an ordinary group chat. In that group, a small status card is enough:
 
 - Who is **in** or **out** for this cycle.
 - Who has **paid**, when a fee is due.

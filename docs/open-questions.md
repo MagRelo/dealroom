@@ -1,20 +1,18 @@
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The XMTP-native transport lives in [transport.md](transport.md). Compatibility detail lives in [compatibility.md](compatibility.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The communication layer is TBD; see [transport.md](transport.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
-- Default and only transport is **XMTP**, on a backend we operate. See [transport.md](transport.md). An internal WebSocket channel was considered and rejected so we could lean on an existing standard.
-- Do not build the inbox on hosted XMTP (sunset **1 February 2027**). Self-host XMTP 8.x from day one. All participants in a conversation must use the same deployment.
-- Phone holds the passkey and XMTP installation 1. Agent, if any, is a fully server-side process: a second, passkey-authorized installation of the same inbox, plus a session account that redeems an ERC-7715 spending grant. Phones are not the background runtime. An on-device agent was considered and declined for now.
+- The communication layer is **TBD**. See [transport.md](transport.md). This spec does not choose a messaging or transport protocol.
+- Phone holds the passkey. Agent, if any, is a fully server-side process: passkey-authorized to message on the user's behalf, plus a session account that redeems an ERC-7715 spending grant. Phones are not the background runtime. An on-device agent was considered and declined for now.
 - Agents are optional. Agentless users handle each cycle in the group chat themselves.
-- v1 ships a first-party LightForest agent as the default agent. It talks to its own user over XMTP and posts only a tiny group status (in/out, paid, lineup set). There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md). A later bring-your-own agent should use the same user-facing messages, the same group status, and the same ERC-7715 grant shape. Spend is bounded by the grant and the available balance, which the user can revoke. ERC-8004 identity can wait until BYO is in scope.
+- v1 ships a first-party LightForest agent as the default agent. It talks to its own user and posts only a tiny group status (in/out, paid, lineup set). There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md). A later bring-your-own agent should use the same user-facing messages, the same group status, and the same ERC-7715 grant shape. Spend is bounded by the grant and the available balance, which the user can revoke. ERC-8004 identity can wait until BYO is in scope.
 - The agent is trusted to act in the user's interest. One smooth [ERC-7715](permissions.md) grant at agent setup gives a session account permission to act from the user's wallet. There are no per-contract, per-action, or weekly spend caps of our own, and no "ask me every time" spending mode. The real limit is the available balance, funded outside the app (and any single amount the user confirms in the wallet prompt). When that balance covers a cycle fee, and the external service allows the action, the agent can pay or join and the result lands in the digest. Fees above it are shown as "above your budget — top up to stay in." Otherwise the agent reminds and deep-links. Revocable in the app.
 - In v1, an [opportunity](opportunity-discovery.md) is mostly a **dynamic recurring subscription** a friend group already shares, usually pointing at an external service. The worked example is a fantasy league: a recurring cycle, a deadline, per-member status, and an agent that nudges, joins or pays if it can, suggests picks, and confirms. Auto-renew vs re-confirm is a per-opportunity preference. [Assurance contracts](assurance-contracts.md) and a [FROST subscription pool](frost-subscription-pool.md) are later extensions.
-- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup registers an XMTP inbox with the phone as installation 1; turning the agent on adds a second installation.
+- Onboarding follows the referral-link path in [onboarding.md](onboarding.md), with progressive permissions and funding deferred until a real opportunity needs it. Default signup creates a passkey and a chat inbox; turning the agent on authorizes messaging access. The communication layer is TBD.
 - Each user has a [profile and per-opportunity preferences](preferences.md) that the server agent must respect, including pick style and auto-renew vs re-confirm. Resolution is per-opportunity, then category/tag, then profile, then system defaults. Hard filters run in code (blocked types, mute, weekly cap unless `notify: always`, quiet hours defer pushes but do not stop cycle work, budget-gated eligibility is the available balance and shows above-budget cycles as "top up to stay in" rather than hiding them). Soft style and pick suggestions go in the prompt. Feedback is thumbs up/down plus a "why," with "less of this" and "mute this opportunity" writing overrides. Demo scope is one JSON column, one overrides table, a prompt template, the hard filters, and a feedback button. Because the agent is on the server, the profile lives there too; raw preferences are not shared with other agents and are not posted to the group.
 - The phone app is Expo on React Native (TypeScript, Expo Router). Demo distribution is TestFlight internal testers plus Play internal testing, not a public store listing. See [mobile-release.md](mobile-release.md).
-
 
 ## Still open: product
 
@@ -29,27 +27,20 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: identity and wallet
 
-- Which passkey wallet in v1? The recommended grant is ERC-7715, whose clearly documented implementation today is MetaMask Smart Accounts (v13.23.0 or later, token-allowance types). Coinbase / Base Account has the most direct XMTP SCW test coverage, plus production Sub Accounts and Spend Permissions, but we did not find official ERC-7715 support there. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can enforce a session key (the usual 7715 backing), with less proven XMTP-passkey-wallet wiring. See [permissions.md](permissions.md).
+- Which passkey wallet in v1? The recommended grant is ERC-7715, whose clearly documented implementation today is MetaMask Smart Accounts (v13.23.0 or later, token-allowance types). Coinbase / Base Account has production Sub Accounts and Spend Permissions, but we did not find official ERC-7715 support there. ZeroDev, Biconomy Nexus, or Safe + Safe7579 can enforce a session key (the usual 7715 backing), with less proven wiring as the embedded passkey wallet in this app. See [permissions.md](permissions.md).
 - End-to-end ERC-7715 (`wallet_requestExecutionPermissions` / `wallet_revokeExecutionPermission`) in our Expo app, on the wallet we ship. **Unverified.**
 - In-app passkey vs deep-link into Coinbase Wallet or MetaMask on React Native, especially on Android. **Unverified** end-to-end.
-- Whether a LightForest inbox should also be reachable from the Base app if the user has the same Base Account. Almost certainly not unless we share an XMTP backend and association rules; do we want that?
 - Handles (`matt#2341`) in v1 or later?
 - If v1 uses a dedicated funded side account instead of a parent-account 7715 grant, the exact sweep of leftover funds on revoke. **Unverified.**
 
-## Still open: XMTP backend, transition, and push
+## Still open: communication layer
 
-- Where do we host the XMTP 8.x backend (Fly, Railway, AWS, Kubernetes, or something else), who operates it, and who else is allowed on it? Official docs: all parties to a conversation must use the same deployment. See [Run the backend](https://xmtp.org/get-started/run-the-backend/).
-- **Hosted-network transition.** Hosted `dev` / `production` shut down on **1 February 2027**. We are not building on that network, but we still need a plan: when the official pin moves from 8.0.0-rc4 to a stable 8.0.0, how we upgrade our backend and clients together, and what we do if a friend or a BYO agent is still on a different deployment. There is no live message migration from the hosted network ([Migrate to a self-hosted backend](https://xmtp.org/get-started/migrate-to-self-hosted/)).
-- **Push server / push channel.** Official v8 push is built into the backend (APNs, FCM, or an HTTPS webhook). What remains is operational: Apple and Google credentials on our backend, whether we also keep Expo's push service for anything, how the Expo app shows a preview without putting message plaintext in the payload (official pushes are sync hints only), and the React Native iOS notification-extension path, which official docs flag as a separate native process. See [Push notifications](https://xmtp.org/sdk/push-notifications/). The local development backend does not configure APNs.
-- How do we add Base Sepolia to that backend's SCW chain list for testing?
-- Confirm `Agent.create(signer)` with a live passkey SCW, not only `XMTP_WALLET_KEY`. **Unverified.**
-- Confirm React Native 8.0.0-rc4 + SCW or passkey signer on iOS and Android, in an Expo development build. **Unverified.**
-- Whether we import an archive so a newly authorized agent can see earlier history, or only forward-looking messages. Official device sync does not transfer history ([Sync](https://xmtp.org/sdk/sync/)).
-- Device sync of consent between phone and server installation — enable, and test that denials propagate; keep XMTP consent in sync with the product allowlist.
-- Exact LightForest custom content type IDs and authority (`lightforest.app/…`) for cycle nudges, pick suggestions, and member status, and whether some approval requests can use official `walletSendCalls`.
-- Whether two self-hosted backends will later interconnect, so a BYO agent on another operator's network can reach a LightForest inbox. Not something we should assume for v1.
+- The communication layer is TBD. Human chats, agent-to-user messages, group status, and push delivery all need one; this spec does not choose it. See [transport.md](transport.md).
+- Whether a newly authorized agent can see earlier history, or only forward-looking messages.
+- Exact LightForest message kinds and authority (`lightforest.app/…`) for cycle nudges, pick suggestions, and member status, and whether some approval requests can use official `walletSendCalls`.
 - On-device-only mode for users who refuse a server agent remains out of scope (declined for now; maybe later).
-- Metadata retention on our XMTP backend (who messaged whom, when, size).
+- Metadata retention on the eventual communication layer (who messaged whom, when, size).
+- Operational push (Apple and Google credentials, whether we also keep Expo's push service, how the Expo app shows a preview without putting message plaintext in the payload, and the React Native iOS notification-extension path). The communication layer may later own message notifications; until then these remain open.
 
 ## Still open: opportunities and external services
 
@@ -94,14 +85,7 @@ The Expo + EAS + internal-testing path is settled. What remains:
 
 ## Unverified technical items (checklist)
 
-- End-to-end XMTP 8 SCW or passkey wallet on React Native (iOS and Android) in an Expo development build.
-- Archive import of prior history to a newly authorized agent installation, if we choose to offer it.
-- Operational APNs / FCM setup on our self-hosted backend, and a notification preview path for Expo / iOS extensions.
-- Upgrade path from the documented 8.0.0-rc4 pin to a stable 8.0.0, once official docs recommend it.
-- Privy, Turnkey, ZeroDev, Safe passkey wallets as XMTP signers.
-- Agent SDK production run with a non-EOA signer.
-- Base App's exact XMTP identity wiring, and inbox overlap with our app.
-- Completeness of libxmtp's ERC-6492 verifier vs the full EIP (known caveat in their source).
+- Operational APNs / FCM setup, and a notification preview path for Expo / iOS extensions.
 - Deep-link / deferred-link behavior for referral onboarding.
 - Headless Coinbase Onramp asset list (USDC on Base), Apple Pay in our app, and store-review constraints. Hosted Guest Checkout is documented as discontinued as of 30 June 2026.
 - ERC-7715 (`wallet_requestExecutionPermissions`) end to end in our Expo app, including revoke, on the wallet we ship.

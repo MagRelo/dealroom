@@ -8,7 +8,7 @@ This is a design proposal, not an implementation. Anything about a particular ex
 
 ## The shape of an opportunity
 
-An opportunity record, owned by a friend group (an [XMTP group](transport.md#groups)), should carry at least:
+An opportunity record, owned by a friend group, should carry at least:
 
 - **A name and the group** it belongs to.
 - **The external service** it points to: a name, a URL, and, if we ever have one, how the agent may act there.
@@ -25,7 +25,7 @@ A starting sketch (ids and field names are **unverified**):
 {
   "id": "lf:group:sunday-fantasy:2026",
   "title": "Sunday fantasy",
-  "group": "xmtp-group-id",
+  "group": "group-id",
   "external": {
     "name": "the league's fantasy service",
     "url": "https://…",

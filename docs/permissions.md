@@ -8,16 +8,16 @@ This is a design proposal, not an implementation. Research below was rechecked o
 
 ## Two keys, easy to confuse
 
-- The **XMTP installation key** lets the agent read and send messages as a second installation of the user's [XMTP inbox](transport.md), after the user authorizes it with their passkey. That is not a spending permission. It is created when the agent is turned on, and it is revocable. See [compatibility.md](compatibility.md).
+- **Messaging access** lets the agent read and send messages on the user's behalf, after the user authorizes it with their passkey. The communication layer is [TBD](transport.md). That is not a spending permission. It is created when the agent is turned on, and it is revocable.
 - The **session account** (sometimes called a session key or spender key) is what the agent uses to redeem the spending grant. The agent holds that key on the server. It never holds the passkey. In the usual ERC-7715 flow, this session account does not hold the user's funds; it acts on the user's wallet within the granted permission.
 
-A user can authorize the installation and still grant no spend, or fund nothing. Their agent can negotiate and draft cards, but it cannot spend until a grant is in place and there is a balance. That is a funding and grant choice, not a second policy screen full of caps.
+A user can authorize messaging access and still grant no spend, or fund nothing. Their agent can negotiate and draft cards, but it cannot spend until a grant is in place and there is a balance. That is a funding and grant choice, not a second policy screen full of caps.
 
 ## The grant
 
-At agent setup, one passkey tap (or the same setup flow as the installation) does two things:
+At agent setup, one passkey tap (or the same setup flow as messaging authorization) does two things:
 
-1. Authorizes the agent as an XMTP installation.
+1. Authorizes the agent to read and send messages for this user (communication layer TBD).
 2. Requests a spending permission for a session account the agent holds, via **ERC-7715**.
 
 [Onboarding](onboarding.md) still defers the actual money: do not ask for a deposit during signup. The first time a real opportunity needs a balance, offer a top-up (Onramp or a transfer into the user's wallet).
@@ -84,9 +84,9 @@ See [open-questions.md](open-questions.md) for wallet choice and the unverified 
 From the phone, the user can at any time:
 
 - Revoke the ERC-7715 permission (officially `wallet_revokeExecutionPermission`, or the wallet's own revoke UI).
-- Revoke the agent's XMTP installation so it can no longer read or send as that inbox.
+- Revoke the agent's messaging access so it can no longer read or send as that inbox.
 - Turn the agent off entirely.
 
 If leftover funds sit in a dedicated agent account rather than in the parent wallet, they should come back to the user's passkey wallet. The exact sweep is **unverified** until we know whether v1 uses a parent-account 7715 grant (no sweep needed) or a funded side account.
 
-If the agent host is compromised, the attacker can spend what the grant still allows, and can read conversations that installation is a party to, until revocation lands. They cannot sign as the passkey, and they cannot reach funds that were never left within reach. How much the user funds, and what they confirm in the wallet prompt, is how much they are willing to have at reach. That is the tradeoff of a trusted, lightly restricted agent — not something this app tries to paper over with extra gates.
+If the agent host is compromised, the attacker can spend what the grant still allows, and can read conversations that agent is a party to, until revocation lands. They cannot sign as the passkey, and they cannot reach funds that were never left within reach. How much the user funds, and what they confirm in the wallet prompt, is how much they are willing to have at reach. That is the tradeoff of a trusted, lightly restricted agent — not something this app tries to paper over with extra gates.
