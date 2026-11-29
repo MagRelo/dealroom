@@ -68,6 +68,7 @@ flowchart TB
 | [docs/social-pressures.md](docs/social-pressures.md) | Social nudges in a friend group: tipping toward action, a safer yes, and what can go sideways |
 | [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
+| [docs/design-principles.md](docs/design-principles.md) | Trusted groups: membership carries the trust (out of scope here); speed and UX over formal guarantees; cryptography augments social habits |
 
 ## Prior art / inspiration
 
