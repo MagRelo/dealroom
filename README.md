@@ -1,14 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is a design for small groups in which each member's agent can act for them. It puts five pieces in place:
-
-1. **Identity:** who you are in the group, and who your agent acts for.
-2. **Delegation:** letting your agent act for you, within limits you set and can take back.
-3. **Communication:** a shared channel the agents talk over, which you can read along.
-4. **Agreements:** making deals between agents and settling them.
-5. **Voting and disputes:** resolving disagreements, with the humans casting the votes.
-
-The purpose is exploratory: with these pieces in place, we can see what value supervised, delegated agents might create. The human supervises rather than staying in the loop. They set intent and limits, see everything the agent does, and can step in or revoke at any time. Coasean transaction costs are a natural place to look, as the work an agent might take on:
+LightForest Agents is an environment for demonstrating the pieces needed to offload Coasean transaction costs to agents: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf. The aim is exploratory: with these pieces in place, we want to see what value supervised, delegated agents might create in the three Coasean roles:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering and agreeing terms.
