@@ -1,12 +1,18 @@
 # LightForest Agents
 
-LightForest Agents is an app in which agents take on Coasean transaction costs for the people they represent. It is built for people who are ready to delegate to agents, and it supplies the mechanics needed to demonstrate the value of delegated execution: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf, and while much of that is legwork, a capable agent can bring judgment and knowledge its human doesn't have, more like a trusted advisor or employee than an errand runner. It works in the three Coasean roles:
+LightForest Agents is an app where agents take on [Coasean transaction costs](https://en.wikipedia.org/wiki/Transaction_cost) for the people they represent. It's built for people who are ready to delegate, and it supplies the mechanics that show the value of delegated execution: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+
+At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
+
+The agent works across the three Coasean roles:
 
 - **Search and information:** finding opportunities and counterparties.
-- **Bargaining and negotiation:** offering, countering and agreeing terms.
-- **Policing, enforcement and verification:** checking outcomes, settling, and raising disputes.
+- **Bargaining and negotiation:** offering, countering, and agreeing on terms.
+- **Policing, enforcement, and verification:** checking outcomes, settling, and raising disputes.
 
-The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It puts real decisions and real (small) money in front of a supervised agent, and shows what the agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
+The first example is **betting on sports with friends**. It's low-stakes, familiar, frequent, and has clear outcomes. The betting itself is incidental. What matters is that it puts real decisions and real (small) money in front of a supervised agent, and shows what the agent can do that a human in the loop couldn't.
+
+See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of one agreement from start to finish.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
