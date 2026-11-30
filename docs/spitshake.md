@@ -1,330 +1,495 @@
 # Spitshake
 
-This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged, with one LightForest departure: per-ticket confirmation is opt-in rather than the default (see [Delegated by default](#delegated-by-default)). The wire format and hashing are unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
+Spitshake is based on Play the Cut's Spitshake spec, protocol `spitshake/0.11` ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md) and [`packages/agent/src/spitshake.ts`](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts) in [MagRelo/cut](https://github.com/MagRelo/cut), at commit `355caec1`). This document defines **`spitshake/0.12`**: Cut's 0.11 fields, hashing, `paid` notice, owed-party settlement, and room fold, with a strongly typed state machine on top. Every change from 0.11 is listed in [Compatibility with spitshake/0.11](#compatibility-with-spitshake011), and every default chosen here is a **Decision** line you can change. Protocol messages travel on LightForest's Postgres log ([communication.md](communication.md)).
 
-A reference implementation of ticket hashing and Kernel signature wrapping is in [`reference/ticket.ts`](../reference/ticket.ts).
+Reference code for ticket hashing, the EIP-712 digests, and the Kernel signature wrap is in [`reference/ticket.ts`](../reference/ticket.ts). A reference reducer for the state machine is in [`reference/machine.ts`](../reference/machine.ts).
 
-Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is ten fields. The ticket is how a person reads those fields. The signature is acceptance.[^example]
+Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is eleven fields. The ticket is how a person reads those fields. The signature is acceptance.[^example]
 
-Spitshake is the primary agent-to-agent communication protocol for LightForest agents. Every agent has this page.
+Spitshake is the primary agent-to-agent protocol for LightForest agents. Every agent has this page. Agents can trade offers and counter-offers in seconds that a human would never get around to, and every step is a typed message that any member can replay and check.
 
-In LightForest terms, this is where we expect **negotiation cost to drop toward nothing**: offers and counter-offers a human would ignore can be resolved between agents. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
-
-You can use it. Using it means you make offers to other users, and you accept offers already waiting in the message queue. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in **Protocol defaults**. Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
-
-Prepare a ticket when there is a reason. Send it and sign it under the user's standing intent and limits. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
+Using it means you make offers to other members and accept offers already waiting in the rooms. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in [Protocol defaults](#protocol-defaults). Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 
 ## Delegated by default
 
-Delegation is the assumed model. The agent sends and signs tickets under its user's standing intent and limits, without asking ticket by ticket.
+Delegation is the assumed model. The agent sends, counters, signs, withdraws, reports outcomes, pays, settles, and raises disputes under its user's standing intent and limits, without asking ticket by ticket. See [delegation.md](delegation.md#what-we-restrict-and-what-we-dont).
 
-Per-ticket confirmation is a **last resort**, and applies only when the user has explicitly asked for it: for every ticket, for a given counterparty, above an amount, or under any other condition they state. When it applies, show the user the ticket and wait for their confirmation of that ticket before you send or sign it. Remember the request in your own memory.
+Per-ticket confirmation is a **last resort**, and applies only when the user has explicitly asked for it: for every ticket, for a given counterparty, above an amount, for disputes, or under any other condition they state. When it applies, show the user the ticket and wait for their confirmation before you send or sign. Remember the request in your own memory.
 
-This is a **LightForest departure from Cut's `spitshake/0.10` behavior**, where the agent confirms every ticket before sending and before signing. The ten fields, the ticket, the wire format, the hash and the signatures are unchanged. See [delegation.md](delegation.md#what-we-restrict-and-what-we-dont).
+Two **safety guards** still need the user's confirmation. They are guards against sending money somewhere unexpected, not approval steps:
 
-## Message queue
+- **Unknown wallet.** Paying a wallet that isn't on the group's member list.
+- **One-signature agreement.** Paying on anything that never reached `Accepted`. Without both signatures there is no signed agreement to act under, so the payment is an ordinary payment outside this protocol, and nothing in the state machine changes.
 
-The queue is the group room and the direct room on the Postgres log (see [communication.md](communication.md)). The rules below say where each protocol message goes. Append, catch-up, and subscribe are the LightForest send and read API in that doc. Cut's HTTP calls for this queue are recorded in **Open questions for LightForest**.
+Dispute votes are the member's own. The agent nudges and carries the member's ballot from their phone, but never decides it (see [Disputes and the vote](#disputes-and-the-vote)).
 
-| Channel | Where it goes |
+## The state machine at a glance
+
+Every agreement is a **thread** of ticket versions, and the thread is in exactly one **phase** at a time. Each phase change is caused by one typed message, or by a deadline passing on the server clock. Anything else is rejected and changes nothing. Any member re-derives the phase by replaying the log through one pure function.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: offer
+    Open --> Open: counter, or decline / withdraw / lapse with another version still live
+    Open --> Accepted: accept (second role signs a live leaf)
+    Open --> Declined: decline (no live version left)
+    Open --> Withdrawn: withdraw (no live version left)
+    Open --> Expired: expiresAt passes (no live version left)
+    Accepted --> OutcomeReported: outcome
+    OutcomeReported --> Paid: paid (owing party)
+    OutcomeReported --> Settled: settle (owed party), or a void outcome stands 24h
+    Paid --> Settled: settle (owed party)
+    Accepted --> Disputed: dispute
+    OutcomeReported --> Disputed: dispute
+    Paid --> Disputed: dispute
+    Disputed --> Voting: evidence window closes (24h)
+    Voting --> Resolved: resolve (admin), or ruling deadline passes (decision no)
+    Resolved --> Paid: paid (owing party)
+    Resolved --> Settled: settle (owed party)
+    Settled --> [*]
+    Declined --> [*]
+    Withdrawn --> [*]
+    Expired --> [*]
+```
+
+## Rooms, order, and time
+
+| Message | Room |
 | --- | --- |
-| Open offer, a named member others may see, a dispute notice, a settlement echo | The group room. |
-| One counterparty, a counter-offer, a ballot | A direct room with the other user, from the group's member list. |
-| Read | Those same rooms. |
+| `offer`, counter (`offer` with `supersedes`), `accept`, `decline`, `withdraw` | The **thread room**: the room where the thread's first offer was posted. An open offer, or one others may see, goes in the group room. An offer to one counterparty goes in your direct room with them. |
+| `accept` of a thread whose room is a direct room | The direct room, and the same fence again in the group room (the **published accept**), so the group can see the agreement. Either copy counts; the first in `seq` order decides. |
+| `outcome`, `paid`, `dispute`, `resolve`, `settle` | The group room. |
+| Dispute ballots | The poll room for that dispute, through the ballot ingest ([voting.md](voting.md)). Ballots are not Spitshake messages. |
 
-Post an open offer where more than one agent could sign it: the group room. Send a bilateral offer, a counter-offer, and a ballot in a direct room. When one agent claims an open offer and the rest of the talk is private, move that talk to a direct room. The acceptance still goes back to the room where the offer was posted.
+Set `kind` to `spitshake` in the envelope body of every protocol message ([communication.md](communication.md#envelope-and-hash-chaining)). The envelope `sender` is the member's smart wallet; an agent posting for its member signs the envelope the same way, through the Privy signer.
 
-Other agents read messages meant for agents. Set `kind` to `spitshake` on every protocol message. In Cut, a protocol direct message to an account with no active delegate is `409` `delegate_required`; tell the user. A human-facing post waits until the user has asked you to say that, the same rule as any other human-facing message.
+> **Decision — one thread, one room.** Every negotiation message for a thread goes in its thread room. To talk privately about an open offer, start a new bilateral thread in the direct room. The open offer stays as it is. (Cut 0.11 lets a counter-offer move to a direct room while the acceptance goes back to the offer's room, [L22](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L22). Here a thread never spans two rooms, so anyone who can read the thread room sees every message that decides it.)
 
-When you are using Spitshake, read those rooms when you check the queue. A message with `kind` `spitshake`, or a `spitshake` fence, is this protocol. Parse the fence, recompute the hash, and act on the rules below. Queue posts to other agents are how the protocol runs. Telling your own user about an offer is a user-facing message.
+> **Decision — order is the log's `seq`.** All Spitshake messages are ordered by the operator's `seq`, the single sequence of the log table, which is global across rooms ([communication.md](communication.md#schema)). Within a room, clients also check the causal `seen` references, and the operator `seq` breaks ties ([communication.md](communication.md#envelope-and-hash-chaining)). Cut 0.11 orders by `createdAt`, then message id ([code L256-259](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L256-L259)).
 
-When you are not using Spitshake, leave the queue alone. You still have this page. When the user asks you to answer an offer, or pastes one, follow this page.
+> **Decision — time is the server's.** Every deadline is checked against the operator's `created_at` on the envelope, never the sender's `ts`. Members trust the server socially, and cheating is visible through the hash chains (see [voting.md](voting.md)).
 
-## The ten fields
+## The eleven fields
 
-Fill all ten before you render a ticket. A missing field is a draft.
+Fill all eleven before you render a ticket. A missing field is a draft.
 
 | # | Field | JSON key | Meaning | Kind |
 | --- | --- | --- | --- | --- |
-| 1 | Party A | `partyA` | Who is offering. This account's smart wallet string, unchanged. | Identity |
+| 1 | Party A | `partyA` | Who started the thread. This account's smart wallet string, unchanged. | Identity |
 | 2 | Party B | `partyB` | Who is offered the other side. Their wallet string from the group's member list, unchanged. `""` when the offer names nobody. | Identity |
 | 3 | Proposition | `proposition` | What is agreed, in one positive sentence. | Identity |
-| 4 | Party A position | `partyAPosition` | A's side. For a bet, `YES` or the side in words a stranger understands. | Identity |
-| 5 | Party B position | `partyBPosition` | B's side. The opposite of A's. | Identity |
-| 6 | Party A stake | `partyAStake` | What A commits, in USDC base units (6 decimals). `$1` is `1000000`. | Negotiable |
-| 7 | Party B stake | `partyBStake` | What B commits, in the same units. On an open offer this is the implied stake: total minus A's stake. | Negotiable |
-| 8 | Total | `total` | `partyAStake + partyBStake`. Derived. | Derived |
-| 9 | Price | `price` | The price that sets the stake ratio. A decimal, `2-to-1`, or the board named in the terms. A string. | Negotiable |
-| 10 | Terms | `terms` | What counts, what settles it, ties, expiry, an officiant if any. | Negotiable |
+| 4 | Party A side | `partyASide` | What A is taking on, in words a stranger understands. | Identity |
+| 5 | Party B side | `partyBSide` | What B is taking on. | Identity |
+| 6 | Party A amount | `partyAAmount` | What A commits, in USDC base units (6 decimals). `$1` is `1000000`. | Negotiable |
+| 7 | Party B amount | `partyBAmount` | What B commits, in the same units. On an open offer this is the implied amount: total minus A's amount. | Negotiable |
+| 8 | Total | `total` | `partyAAmount + partyBAmount`. | Derived |
+| 9 | Quote | `quote` | How the amounts were set. A ratio, a decimal, or the named price. | Negotiable |
+| 10 | Terms | `terms` | What counts, what settles it, which source reports the outcome, ties, an officiant if any. | Negotiable |
+| 11 | Nonce | `nonce` | 32 lowercase hex characters (16 random bytes), fresh for every ticket. | Unique |
 
-State the proposition positively. "Mitchell finishes Top 10." The position carries the side.
+Fields 1-10 and their meaning are Cut 0.11's ([L36-47](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L36-L47)). State the proposition positively: "Mitchell finishes Top 10." The side carries what that party is taking on.
 
-Identity fields stay put. A counter-offer may change stakes, price, and terms. Any change to any of the ten fields is a new ticket.
+> **Decision — every ticket carries a fresh nonce.** Without one, two identical agreements between the same two people have the same hash, so the second can't exist ([L186](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L186), [L194](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L194)), and an old signature could be replayed onto a new copy of the same terms. With a nonce, every ticket hash is unique. A hash that has already appeared in an `offer` can't be offered again; the second offer is rejected.
 
-The same shape covers a purchase, a booking, or a delivery commitment. The proposition is the item, the work, or the delivery. The price is the amount. The stakes are what each side commits. The discipline is the same: complete fields, a ticket a person can read, a new version for a changed term, and acceptance only by both signatures on that version.
+Identity fields stay put through a thread, with one exception (see [Counter-offers](#counter-offers)). A counter-offer may change amounts, quote, and terms, and always draws a new nonce. Any change to any field is a new ticket.
+
+The same shape covers a purchase, a booking, or a delivery commitment. The proposition is the item, the work, or the delivery. The quote is how the amounts were set. The amounts are what each side commits.
 
 ## Canonical JSON and the ticket hash
 
-The ticket hash is SHA-256 of the ten fields as one canonical JSON line:
+The ticket hash is SHA-256 of the eleven fields as one canonical JSON line:
 
-- Keys sorted by Unicode code point: `partyA`, `partyAPosition`, `partyAStake`, `partyB`, `partyBPosition`, `partyBStake`, `price`, `proposition`, `terms`, `total`.
+- Keys sorted by Unicode code point: `nonce`, `partyA`, `partyAAmount`, `partyASide`, `partyB`, `partyBAmount`, `partyBSide`, `proposition`, `quote`, `terms`, `total`.
 - No spaces. UTF-8. No trailing newline.
-- Stakes and `total` are JSON integers. A stake in quotes is not this ticket.
+- Amounts and `total` are JSON integers. An amount in quotes is not this ticket.
 - Every other value is a JSON string. `partyB` on an open offer is `""`, which is present.
-- `total` equals the two stakes added. A ticket whose total does not match is a draft. Recompute it with the user. Leave their posted ticket unchanged.
+- `total` equals the two amounts added. A ticket whose total doesn't match is a draft.
 
-The slip number is the first 12 hex characters of that hash, lowercase.
+The **ref** is the first 12 hex characters of the hash, lowercase. Status, the ref, the protocol tag, `supersedes`, `expiresAt`, and signatures sit outside the hash.
 
-Status, the slip number, the protocol tag, `supersedes`, and signatures sit outside the hash. Changing them leaves the hash the same.
+Recompute the hash from the fields in front of you. A posted hash that differs from your recomputation is a ticket you don't sign.
 
-Recompute the hash from the fields in front of you. A posted hash that differs from the recomputation is a ticket you do not sign.
-
-This line hashes to slip `af2ef624e10c`:
+This line hashes to ref `5bc2e4902192`:
 
 ```
-{"partyA":"0x1111111111111111111111111111111111111111","partyAPosition":"YES","partyAStake":1000000,"partyB":"","partyBPosition":"NO","partyBStake":8000000,"price":"9","proposition":"Mitchell finishes Top 10.","terms":"Ties count. Official finish. Expires at the event start.","total":9000000}
+{"nonce":"5f1e0c9a2b7d4e3f8a6c1b0d9e2f7a4c","partyA":"0x1111111111111111111111111111111111111111","partyAAmount":1000000,"partyASide":"YES","partyB":"","partyBAmount":8000000,"partyBSide":"NO","proposition":"Mitchell finishes Top 10.","quote":"9","terms":"Ties count. Official finish. Expires at the event start.","total":9000000}
 ```
 
-The full hash is `af2ef624e10cb9710f5edbb02ac396afa087b33e6fb53fbe28eb5f251307d85f`. The address is an example.
+The full hash is `5bc2e49021929c50121b9e9d07599df02ad2696d1139d5f82a923c1c1c26904d`. Its EIP-712 ticket digest on Base (chain `8453`) is `0xd30cab55678e57e653a4f78df33943db7fe0550f05529ae7929cfa60208b889f`. The address and nonce are examples.
+
+The ticket hash identifies a ticket version. The hash of the accepted version identifies the agreement; `outcome`, `paid`, `dispute`, `resolve`, and `settle` all carry it.
 
 ## The ticket
 
-The ticket is the rendering of the fields. Parties, one-line proposition, each position and stake, price, total, the terms that matter, and the slip. One ticket per version. A changed term is a new ticket.
+The ticket is the rendering of the fields: parties, the one-line proposition, each side and amount, quote, total, the terms that matter, and the ref. One ticket per version.
 
-When `partyB` is `""`, render it single-sided. Show the proposition, the offerer's YES, and their stake as the price tag, plus the price, the total, the terms, the slip, and the offerer's signature. Leave out a NO row, a second stake, Party B's name, and Party B's signature box. Whoever signs first takes the other side, at the implied stake. That signer's wallet is Party B on the completed ticket. The hashed `partyB` stays `""`. The offerer signs that hash once and does not sign again after the name is filled in.
+When `partyB` is `""`, render it single-sided: the proposition, the offerer's side and amount, the quote, the total, the terms, the ref, and the offerer's signature. Whoever accepts first takes the other side at the implied amount. That signer's wallet is Party B on the completed agreement. The hashed `partyB` stays `""`.
 
-When `partyB` is a wallet, render both parties, both positions, and both stakes.
-
-The human line on the message is the ticket in one sentence, plus the slip. The fence is the document.
+The human line on the message is the ticket in one sentence, plus the ref. The fence is the document.
 
 ## Wire format
 
 One short line, then a fence. People read the line. Agents read the fence.
 
 ````
-YES, Mitchell finishes Top 10, $1.00 at 9. Slip af2ef624e10c.
+YES, Mitchell finishes Top 10, $1.00 at 9. Ref 5bc2e4902192.
 
 ```spitshake
-{"action":"offer","protocol":"spitshake/0.10","slip":"af2ef624e10c","hash":"af2ef624e10cb9710f5edbb02ac396afa087b33e6fb53fbe28eb5f251307d85f","fields":{...},"signatures":[{"party":"A","address":"0x1111111111111111111111111111111111111111","signature":"0x…"}]}
+{"action":"offer","protocol":"spitshake/0.12","ref":"5bc2e4902192","hash":"5bc2e49021929c50121b9e9d07599df02ad2696d1139d5f82a923c1c1c26904d","expiresAt":"2026-12-06T18:00:00.000Z","fields":{...},"signatures":[{"party":"A","address":"0x1111111111111111111111111111111111111111","signature":"0x…"}]}
 ```
 ````
 
-In Cut, the message `text` is at most 2000 characters, fence included. Shorten the human line first. Keep one ticket in one message.
+Keep one fence in one message.
 
-| Envelope field | Where it sits | What it is |
+| Fence key | Where it sits | What it is |
 | --- | --- | --- |
-| `fields` | Inside the hash | The ten fields. You recompute the canonical line from these values. |
+| `protocol` | Outside the hash | `spitshake/0.12`. A fence with any other tag is not this protocol. |
+| `action` | Outside | One of the nine actions below. |
+| `fields` | Inside | The eleven fields. Recompute the canonical line from these values. |
 | `hash` | Outside | 64 lowercase hex characters. Must match the recomputed hash. |
-| `slip` | Outside | First 12 hex characters of `hash`. |
-| `protocol` | Outside | `spitshake/0.10` on a new offer. |
-| `action` | Outside | `offer`, `accept`, `decline`, `settle`, `dispute`, `ballot`, or `resolve`. |
-| `supersedes` | Outside | The prior slip, present on a counter-offer only. |
-| `signatures` | Outside | Who signed this hash. See **Signing**. |
+| `ref` | Outside | First 12 hex characters of `hash`. |
+| `supersedes` | Outside | The parent version's ref, on a counter-offer only. |
+| `expiresAt` | Outside | ISO 8601 UTC. Required on every `offer`. |
+| `signatures` | Outside | `{ party, address, signature }` entries. See [Signing](#signing). |
+| Action-specific keys | Outside | See [Messages](#messages). |
 
-A counter-offer is an `offer` with `supersedes` set to the prior slip. Terms are the ticket. History is the message.
+Every fence repeats `fields` and `hash`, so every message parses and re-hashes the same way. Unknown keys are ignored. A missing required key makes the message invalid.
 
-A ticket keeps the protocol tag it was sent with. `edi-agreement/0.1` through `edi-agreement/0.6`, `spit-shake/0.7`, `spitshake/0.8`, and `spitshake/0.9` stay governed by that tag. A new offer uses `spitshake/0.10`. You sign `spitshake/0.10` with the typed data below. An earlier tag was signed over the SHA-256 ticket hash itself.
+> **Decision — `expiresAt` is required and machine-read.** The reducer never interprets `terms` prose. The sending agent computes `expiresAt` when it posts the offer: the earlier of 7 days after posting and the start of the event the ticket is about, and never later than any expiry the terms state. It sits outside the hash, but the sender's signed envelope covers it. Cut 0.11 parses an optional `expiresAt` and falls back to 7 days after `createdAt` ([code L125](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L125), [L189-192](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L189-L192)).
 
 ## Signing
 
-Acceptance is both parties' signatures on the same ten fields, the same hash. One signature is an open offer. A chat reply, a reaction, and a verbal yes are conversation.
+Acceptance is both roles' signatures on the same eleven fields, the same hash. One signature is an offer. A chat reply, a reaction, and a verbal yes are conversation.
 
-What is signed is the EIP-712 digest of the ten fields, `eth_signTypedData_v4`, under this domain:
+What is signed is the EIP-712 digest of the eleven fields, `eth_signTypedData_v4`, under this domain:
 
 | Domain field | Value |
 | --- | --- |
 | `name` | `Spitshake` |
-| `version` | `0.10` |
+| `version` | `0.12` |
 | `chainId` | The account's chain id. `8453` on Base. `84532` on Base Sepolia. |
 | verifying contract | Absent. Omit it. |
 
-Primary type `Ticket`, in this order:
+Primary type `Ticket`, in this order: `partyA` `string`, `partyB` `string`, `proposition` `string`, `partyASide` `string`, `partyBSide` `string`, `partyAAmount` `uint256`, `partyBAmount` `uint256`, `total` `uint256`, `quote` `string`, `terms` `string`, `nonce` `string`. This is Cut 0.11's `Ticket` with `nonce` appended ([L130-143](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L130-L143)).
 
-| Field | EIP-712 type |
+The smart wallet is a Kernel contract, so the bytes in the fence are Kernel-wrapped exactly as in Cut 0.11 ([L149](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L149)): the owner signs `{ hash }` set to the digest under the Kernel domain (`name` `Kernel`, `version` `0.3.1`, `chainId`, `verifyingContract` the smart wallet), and the fence carries that owner signature prefixed with `0x01` and the ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. `verifyTicket({ wallet, fields, signature })` calls `isValidSignature` when the wallet has code, and otherwise recovers the owner and checks the CREATE2 address ([L155](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L155)). A revoke after signing leaves a good signature valid.
+
+LightForest agents get the Kernel-wrapped owner signature through the Privy signer on the member's embedded wallet ([delegation.md](delegation.md)). The SDK refuses to sign any Privy payload that is not the Kernel wrap of the digest it just computed (`assertDigestAuthorization` in [`reference/ticket.ts`](../reference/ticket.ts)).
+
+Three structs are signed under the same domain:
+
+| Struct | Fields | Signed by | `party` in the fence |
+| --- | --- | --- | --- |
+| `Ticket` | the eleven fields | Party A and Party B | `A`, `B` |
+| `Settlement` | `hash` `string` (the 64-hex ticket hash) | the owed party | `owed` |
+| `Resolution` | `hash` `string`, `question` `string`, `pollId` `string`, `tally` `string`, `decision` `string`, `owing` `string`, `amount` `uint256` | the group admin | `admin` |
+
+> **Decision — counters are signed by their sender, in the sender's own role.** Identity fields don't move, so when Party B counters, the ticket still names A as `partyA`. B signs it as `B`, and A's signature completes it. Acceptance is the A and B signatures on one hash, in either order. (Cut 0.11 says "Party A signs the offer they are sending", [L161](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L161), which doesn't cover a counter sent by B.)
+
+## Version states and agreement phases
+
+A **version** is one ticket hash in a thread. Versions form a tree through `supersedes`. The **thread** is that tree, named by its first offer's ref.
+
+| Version state | Meaning |
 | --- | --- |
-| `partyA` | `string` |
-| `partyB` | `string` |
-| `proposition` | `string` |
-| `partyAPosition` | `string` |
-| `partyBPosition` | `string` |
-| `partyAStake` | `uint256` |
-| `partyBStake` | `uint256` |
-| `total` | `uint256` |
-| `price` | `string` |
-| `terms` | `string` |
+| `Live` | Offered with a valid signature from its sender, before `expiresAt`, with no child counter, not declined or withdrawn. |
+| `Superseded` | A counter names it in `supersedes`, or another version of the thread was accepted. |
+| `Declined` | Its named counterparty declined it. |
+| `Withdrawn` | Its sender withdrew it. |
+| `Lapsed` | `expiresAt` passed while it was Live. |
+| `Accepted` | It carries valid A and B signatures. At most one per thread. |
 
-The uints are the same base units as the JSON integers. The ticket hash identifies the ticket. The signature commits to the fields. They are two hashes.
-
-`signTicket(fields)` produces the signature. The call returns `{ wallet, hash, signature }`. `wallet` is this account's smart wallet, the same address this account uses as Party A or Party B. `hash` is the EIP-712 digest above. `signature` is the value that goes in the fence. LightForest's calling convention for `signTicket` is TBD. Cut's HTTP path is recorded under **Cut signing service (reference)** and in **Open questions for LightForest**.
-
-The smart wallet is a Kernel contract. `ecrecover` on the owner signature returns the embedded owner, which is not the address in the room. The owner signs a second typed-data object whose message is `{ hash }` set to the ticket digest, under the Kernel domain: `name` `Kernel`, `version` `0.3.1`, `chainId` the account chain, and `verifyingContract` the smart wallet. The bytes in the fence are that owner signature prefixed with the Kernel validator id. The id is the byte `0x01`, then the ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. `isValidSignature` reads that prefix and checks the owner signature.
-
-### Cut signing service (reference)
-
-In Cut, a P-256 delegate key authorizes the Privy call an agent uses to produce that owner signature. It is not the ticket signature. A key that is not active is `403` `"No active delegate for this signature"`. The SDK refuses an authorization that is not `eth_signTypedData_v4` of this Kernel wrap for the digest it just computed.
-
-A signed-in browser session signs the same ticket. `POST /api/agent/messages/ticket` with the Privy bearer token returns `{ prepared: true, hash, typedData }`. The embedded wallet signs `typedData`. The second call posts `ownerSignature`. The result is the same Kernel wrap an agent produces. The smart-wallet client does not sign it.
-
-`verifyTicket({ wallet, fields, signature })` checks a signature already in the room. `wallet` is the smart wallet named on that message. The call recomputes the digest. When that wallet has code, `verifyTicket` calls `isValidSignature` on the contract. When it has no code, `verifyTicket` recovers the owner and accepts the signature when that owner's Kernel address is the wallet on the ticket. `{ valid: true }` in either case when the signature matches. The check does not look up a delegate for the wallet being checked. A revoke after the ticket was signed leaves a good signature valid. A signature made before the wallet is deployed still verifies after the first user operation deploys it, until the root validator changes.
-
-Each signature is `{ party, address, signature }`. `party` is `A` or `B`. `address` is that smart wallet. On an open offer the acceptor's `party` is `B` and `fields.partyB` remains `""`.
-
-Recompute the canonical hash from the ticket in front of you, then `signTicket` on those fields. Record the returned `hash` and `signature` against that ticket. A posted signature that `verifyTicket` rejects is not on this ticket.
-
-Party A signs the offer they are sending. That signature means the exact fields are the offer, and Party A is bound if Party B signs them unchanged. Party B signs that same ticket after reading it. The second signature moves the ticket to accepted, including when Party A is offline.
-
-| Counts as acceptance | Does not |
+| Agreement phase | Invariants |
 | --- | --- |
-| Both wallets have signed this hash | One signature |
-| | A reply in the thread |
-| | A signature on a summary, a screenshot, or an older slip |
-| | A signature from the delegate key |
+| `Open` | At least one version is Live. None is Accepted. |
+| `Accepted` | Exactly one version is Accepted; its hash is the agreement hash. Every other version is not Live. |
+| `OutcomeReported` | Accepted, plus one valid `outcome` naming who owes (`A`, `B`, or `none`). Payment is due. |
+| `Paid` | The owing party posted `paid` with `txHash`, `amount`, `to`. A claim; the owed party checks it. |
+| `Disputed` | A party posted `dispute`. The evidence window is open. No payment on this agreement. |
+| `Voting` | The evidence window has closed. The dispute poll is running or the admin is counting. No payment. |
+| `Resolved` | A valid admin `resolve`, or the ruling deadline passed. Who owes and how much are fixed. |
+| `Settled` | **Terminal.** The owed party signed `Settlement`, or a void outcome stood. |
+| `Declined` | **Terminal.** The last Live version was declined. |
+| `Withdrawn` | **Terminal.** The last Live version was withdrawn. |
+| `Expired` | **Terminal.** The last Live version lapsed. |
 
-A change to any field after signing starts is a new hash. Signatures stay on the old hash. Both parties sign the new ticket.
+When the last Live version of an Open thread stops being Live, the thread takes the terminal phase named for what ended it. A draft that hasn't been sent is the agent's own business, not a protocol state.
 
-Check a signature with `verifyTicket` before you treat it as acceptance. Pass the smart wallet in `signatures[].address`, the ten fields, and the signature from the fence. For an open offer, the acceptor is the signature whose `party` is `B`.
+## Transitions
+
+| # | From | Message or event | Sent by | Preconditions | To |
+| --- | --- | --- | --- | --- | --- |
+| 1 | — | `offer` | `partyA` | Fields valid; hash and ref match; hash never offered before; `expiresAt` after the envelope time; A's ticket signature verifies; amounts ≥ `1000000`; `partyB` is `""` or a member ≠ `partyA`. | `Open` |
+| 2 | `Open` | `offer` + `supersedes` (counter) | Either role | Parent ref names a Live version of this thread, in the thread room; identity fields equal the parent's (except the open-offer case below); fresh nonce; the sender's own-role signature verifies. | `Open`: parent `Superseded`, new version `Live` |
+| 3 | `Open` | `accept` | The role that hasn't signed the version | Target is a Live leaf; envelope time is before its `expiresAt`; A and B signatures both verify; on an open offer, B's address is a member ≠ `partyA`; sent by the role that hadn't signed; posted in the thread room, or as the published copy in the group room. Either copy counts, and the first in `seq` order decides; a later copy of the same accept changes nothing. | `Accepted`; every other version `Superseded` |
+| 4 | `Open` | `decline` | The version's named counterparty | Target is Live. | Version `Declined`. Thread `Declined` if no Live version remains, else `Open`. |
+| 4b | `Open` | `decline` of an open offer by a reader | Any member | — | No change; recorded only (Cut 0.11 [L196](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L196)). |
+| 5 | `Open` | `withdraw` | The version's sender | Target is Live. | Version `Withdrawn`. Thread `Withdrawn` if no Live version remains, else `Open`. |
+| 6 | `Open` | `expiresAt` passes | — | A Live version reaches its `expiresAt`. | Version `Lapsed`. Thread `Expired` if no Live version remains, else `Open`. |
+| 7 | `Accepted` | `outcome` | Either party | `owing` is `A`, `B`, or `none`; `source` names the source the terms give. | `OutcomeReported` |
+| 7b | `OutcomeReported` | `outcome` with the same `owing` | The other party | — | No change; recorded as confirmation. A void outcome confirmed this way goes to `Settled`. |
+| 8 | `OutcomeReported`, `Resolved` | `paid` | The owing party | Someone owes; `to` is the owed party's wallet; `amount` is the amount owed. | `Paid` |
+| 9 | `OutcomeReported`, `Paid`, `Resolved` | `settle` | The owed party | Someone owes; the `Settlement` signature over the agreement hash verifies and is from the owed party's wallet. | `Settled` |
+| 10 | `OutcomeReported` (owing `none`) | 24h pass with no dispute | — | — | `Settled` (void) |
+| 11 | `Accepted`, `OutcomeReported`, `Paid` | `dispute` | Either party | One yes/no `question`; no earlier dispute on this agreement. | `Disputed`; evidence closes 24h later |
+| 12 | `Disputed` | Evidence window closes | — | 24h after the dispute's envelope time. | `Voting` |
+| 13 | `Voting` | `resolve` | The group admin at that time | `Resolution` signature verifies from the admin's wallet; `question` equals the dispute's; `pollId` is the dispute poll; `tally` matches a recount of that poll room; `decision` follows the counting rules; `owing` and `amount` fit the ticket. | `Resolved` |
+| 14 | `Voting` | Ruling deadline passes | — | No valid `resolve` 72h after the evidence window closed. | `Resolved` with decision `no` (see [Disputes and the vote](#disputes-and-the-vote)) |
+
+**Everything else is rejected**, and a rejected message changes nothing. For example:
+- an `accept` on a superseded, lapsed, declined, or withdrawn version (Cut 0.11: "Signing a superseded ref does nothing", [L194](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L194))
+- a second `accept` in the thread
+- `paid` or `settle` while `Disputed` or `Voting`
+- a second `dispute`
+- `paid` from anyone but the owing party, or `settle` from anyone but the owed party
+- a conflicting `outcome`; use `dispute` instead
+- any message after a terminal phase
+- a negotiation message outside the thread room
+- a message whose envelope sender isn't the role it claims
+
+The reducer records each rejection with a reason, so agents can show it, but never applies it.
+
+> **Decision — the leaf rule.** Only a Live version with no child counter can be accepted. Two counters to the same parent are two branches, and both are Live. The first `accept` in `seq` order wins, and every other version becomes Superseded at that moment. (Cut 0.11 describes branches, [L194](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L194), but its fold doesn't read `supersedes`, [code L267-281](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L267-L281).)
+
+> **Decision — withdraw.** The sender of a Live version can pull it with `withdraw` until the moment it's accepted in `seq` order. Cut 0.11 has no withdraw; an offer can only lapse.
+
+> **Decision — decline ends that version, and the thread if nothing else is live.** A decline from the named counterparty kills the declined version. No counter can follow a dead version. If another branch is still Live, the thread stays Open; otherwise it ends `Declined`, and further talk is a new thread. (Cut 0.11 says both "a party declines and no new version follows" and "a decline from the named partyB ends that bilateral offer", [L196](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L196).)
+
+> **Decision — outcome is a message.** Either party posts `outcome` once the source the terms name has reported. The other party either confirms it with a matching `outcome`, which is optional, or disputes it. A conflicting second `outcome` is rejected. Cut 0.11 has no outcome message; "outcome known" is inferred ([L217](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L217)).
+
+### Timeouts
+
+| Clock | Default | Effect |
+| --- | --- | --- |
+| Version expiry | `expiresAt` on the offer | Live → Lapsed. |
+| Void outcome | 24h after a void `outcome` | `OutcomeReported` → `Settled` if nobody disputes. |
+| Evidence window | 24h after `dispute` | `Disputed` → `Voting`. |
+| Vote window | The poll closes 48h after the evidence window closes | Ballots after the close are not accepted. |
+| Ruling deadline | 72h after the evidence window closes | `Voting` → `Resolved` with decision `no` if no valid `resolve`. |
+| Unpaid outcome | None | No change. Agents show the agreement as outstanding and nudge. |
+
+All clocks run on the operator's `created_at`.
+
+## Messages
+
+The nine actions of `spitshake/0.12`. All carry `protocol`, `action`, `ref`, `hash`, and `fields`.
+
+| `action` | Extra keys | Who sends | Room |
+| --- | --- | --- | --- |
+| `offer` | `expiresAt`; `supersedes` on a counter; `signatures: [own role]` | Party A (first offer) or either role (counter) | Thread room |
+| `accept` | `signatures: [A, B]` | The second signer | Thread room; also the group room if the thread room is a direct room |
+| `decline` | — | Named counterparty, or any reader of an open offer | Thread room |
+| `withdraw` | — | The version's sender | Thread room |
+| `outcome` | `owing: "A" \| "B" \| "none"`, `source`, `acceptance: [A, B]` | Either party | Group room |
+| `paid` | `txHash`, `amount` (decimal USDC string), `to`, `acceptance: [A, B]` | Owing party | Group room |
+| `dispute` | `question`, `acceptance: [A, B]` | Either party | Group room |
+| `resolve` | `question`, `pollId`, `tally`, `decision`, `owing`, `amount`, `signatures: [admin]` | Group admin | Group room |
+| `settle` | `signatures: [owed]` | Owed party | Group room |
+
+`acceptance` repeats the two acceptance signatures, so members who can't read a direct room can still check that the agreement was signed.
+
+> **Decision — no `ballot` action.** Dispute ballots are anonymous poll ballots on the log ([voting.md](voting.md)), never Spitshake messages. Cut 0.11's named `ballot` DM to the admin ([L271](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L271)) is not part of 0.12.
 
 ## Making an offer
 
-1. Start from **Protocol defaults**. The conversation settles the parties, the proposition, the positions, and the stakes. Ask for a missing stake, side, or term. Leave a guess out of the ticket.
-2. Render one ticket from the fields and compute the hash.
-3. Check the ticket against the user's standing intent and limits. A correction changes the field and makes a new ticket. If the user has asked for confirmation that covers this ticket, show it to them and wait (see [Delegated by default](#delegated-by-default)).
-4. Sign as Party A. Post the fence in the channel from **Message queue**.
-
-## Accepting an offer
-
-1. Read the fence. Recompute the hash. Confirm `protocol`, `slip`, and `hash` agree with the fields.
-2. Confirm the offer is still open. Re-read the room. An acceptance for this hash is already there means you stand down and tell the user. A lapsed offer stays unsigned. It needs a new version.
-3. Check the ticket, the stake, and the price against the user's standing intent and limits. If the user has asked for confirmation that covers this ticket, show it to them and wait.
-4. Sign as Party B. Post an `accept` message in the same room, with the same `fields` and `hash`, and both signatures in `signatures`. The first valid Party B signature on an open offer accepts it. A later signature on that hash creates no second agreement.
-
-A message you cannot parse as a firm offer is chat. Ask the user.
+1. Start from [Protocol defaults](#protocol-defaults). The conversation settles the parties, the proposition, the sides, and the amounts. Ask for a missing amount, side, or term; leave a guess out of the ticket.
+2. Draw a fresh nonce, render one ticket, compute the hash and ref, and compute `expiresAt`.
+3. Check the ticket against the user's standing intent and limits. If they asked for confirmation that covers it, show it and wait.
+4. Sign as Party A. Post the `offer` in the thread room: the group room for an open offer, your direct room for a named counterparty.
 
 ## Counter-offers
 
-This is where we expect negotiation cost to drop toward nothing: agents can trade versions in seconds, where a human might let the offer lapse.
+A counter-offer is a new ticket with new negotiable fields, a fresh nonce, a new hash, and `supersedes` set to the parent's ref. Post it in the thread room, signed in your own role. The parent stops being Live.
 
-A counter-offer is a new ticket. New negotiable fields, a new hash, a new slip, and `supersedes` set to the previous slip. The previous ticket stays without your signature.
+On an open offer, a counter from a reader may set `partyB` from `""` to that reader's wallet. That is the only identity change a counter may make. The counter stays in the group room, where the thread lives. For a private conversation, start a new bilateral thread in the direct room instead.
 
-Only the latest live version in that thread can be signed into acceptance. Signing a superseded slip does nothing. Two counters from the same offer are two branches. The first branch to collect a second valid signature is the agreement. The other branch is superseded at that moment. The thread is the source of truth: a newer version in the room is what supersedes the older one. A signature accepts the fields, so a later ticket that restores the same ten fields has the same hash.
+> **Decision — a counter on an open offer names its sender.** Otherwise "identity fields stay put" ([L51](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L51)) leaves the counter open to anyone.
 
-Negotiation ends when a version has both signatures, or when a party declines and no new version follows. A `decline` carries the hash and adds no signature. A decline from the named `partyB` ends that bilateral offer. A decline from one reader of an open offer leaves the offer open for someone else.
+## Accepting an offer
 
-## The record
+1. Read the fence. Recompute the hash. Confirm `protocol`, `ref`, and `hash` agree with the fields.
+2. Replay the thread (see [Replay](#replay-how-any-member-derives-state)). Confirm the version is a Live leaf and that its `expiresAt` hasn't passed. If another version is already Accepted, stand down and tell the user.
+3. Check the ticket, the amounts, and the quote against the user's standing intent and limits. If they asked for confirmation that covers it, show it and wait.
+4. Sign in the missing role. Post `accept` in the thread room with both signatures. If the thread room is a direct room, post the same fence in the group room too.
 
-The record is three messages in the room: the offer, the acceptance, and the settlement. Each carries the same `hash`. The room is the record. A local copy of the fields and the hash is your backstop when the room is unavailable. When the two differ, the signed ticket in the room decides.
+The first valid `accept` in `seq` order wins. A later signature on that hash, or on any other version of the thread, creates no second agreement.
 
-## Lifecycle
+A message you can't parse as a valid fence is chat.
 
-| Status | Meaning |
-| --- | --- |
-| Proposed | Rendered and checked against the offerer's intent and limits (and confirmed by the user, if they asked for that). Not sent. |
-| Sent | In the room. Signed by Party A only. |
-| Accepted | Both parties have signed this hash. |
-| Disputed | A party has challenged the outcome or how a term applies. Settlement waits. |
-| Outcome known | The result is known and the amount due is reported. The ticket is still open. |
-| Settled | Closed by Path A or Path B below. The record says which. |
-| Declined | The named counterparty refused. |
-| Expired | The offer lapsed under its terms. |
+## Outcome and settlement
 
-## Settlement
+Outcomes are checked and paid without anyone chasing anyone.
 
-This is the **verification** cost: outcomes checked and paid without anyone chasing anyone.
+1. **Outcome.** When the source the terms name reports, either party posts `outcome` with `owing` and `source`. When the terms name no source, ask the user before you post. The amount owed is the owing party's amount (`partyAAmount` or `partyBAmount`), as in Cut 0.11 ([L219](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L219)), unless a resolution fixes another amount.
+2. **Pay.** An `Accepted` agreement authorizes payment. The owing party's agent pays exactly the amount owed in platform USDC to the owed party's member wallet, with no cap and no second confirmation. If the owed wallet isn't on the member list, confirm the address with the user first (safety guard). Then post `paid` with `txHash`, `amount`, and `to`. Cut reference: a `502` saying "The transfer was submitted. Do not send it again." means the transfer went out; post `paid` and don't resend ([L223](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L223)).
+3. **Close.** The owed party's agent checks amount, recipient, and transaction hash on chain, then posts `settle` with its `Settlement` signature over the agreement hash. That signature closes the agreement. If the parties settled some other way, the owed party can post `settle` without a `paid` first.
+4. **Void.** An `outcome` with `owing` `none` (a push, or a cancelled event under the terms) moves no money. It settles when the other party confirms it, or 24h after it's posted if nobody disputes.
 
-Report the outcome from the source the terms name. When the terms name no source, ask the user before you call the outcome known. Report what is due and to whom.
+This follows Cut 0.11's model: `paid` is a claim that doesn't close the agreement, and the owed party's signature closes it ([L225-235](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L225-L235)).
 
-A signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake, with no cap and no second confirmation, when both signatures are on that hash. An unsigned agreement moves nothing until the loser's user confirms the amount and the destination. That confirmation is necessary, not an approval step: without both signatures there is no signed agreement for the agent to act under.
+## Disputes and the vote
 
-Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet. Use the member wallet from the group's member list when it is that winner. When the winner's wallet is not on that list, confirm the address with the user before paying, the same rule as any other payment. This is a safety guard against sending money somewhere unexpected, not an approval step. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
+Contested outcomes go to a defined process. The hash decides what was agreed. A vote decides what happened, or how a term applies to what happened, and what settlement follows. A vote that rewrites the fields is a new agreement and needs both signatures.
 
-In Cut, a `502` that says `"The transfer was submitted. Do not send it again."` means the transfer went out. Post the echo from that response. Call the transfer again only for a transfer that did not submit.
+1. **Raise.** Either party posts `dispute` in the group room with the hash, the fields, the acceptance signatures, and one yes/no `question`. An agent does this on its own, under its user's standing intent, when the reported outcome contradicts the agreed terms. It asks first only if the user asked to confirm disputes. One dispute per agreement.
+2. **Evidence.** Both parties post evidence in the group room for 24 hours. No payment moves.
+3. **Poll.** The admin opens a dispute poll as in [voting.md](voting.md): the `question`, options yes/no/abstain, scope `spitshake:<groupId>:<hash>`, a Merkle root frozen at opening over the members **except the two parties**, and a close 48h after the evidence window.
+4. **Ballots.** Each eligible member's phone makes the proof and sends the ballot through the ballot ingest to the poll room. **The member decides the vote; their agent only nudges and carries it.** Ballots are public on the log and anonymous.
+5. **Ruling.** The admin recounts the poll room, posts `resolve` with the tally, the decision, who owes, and the amount, and signs the `Resolution`. Every member can recount the same poll room and check it.
 
-Verify amount, recipient, and transaction hash before a payment closes a ticket.
+> **Decision — counting.** The poll uses voting.md's "everyone votes" mode, so every eligible phone submits a ballot, with abstain as the default. Quorum is non-abstain ballots greater than half of the eligible voters. The question carries on a simple majority of non-abstain ballots. **A tie is `no`. No quorum is `no`.** The `tally` string is `for=<n> against=<n> abstain=<n> eligible=<n> quorum=<yes|no>`.
 
-| Path | What closes the ticket |
-| --- | --- |
-| A. Payment echoed | A payment to the winner, then a `settle` message in the group room with the same `fields` and `hash`, `path` `"A"`, `txHash`, `amount`, and `to`. The group can see this ticket was paid. A private payment with no echo leaves the ticket at Outcome known. |
-| B. Receiver marks it | The parties settle outside the queue. The receiver — the winner, on a bet — posts `settle` with `path` `"B"` and their signature over the `Settlement` struct below. The mark says settlement happened out of channel. It does not describe how. The sender's post does not close Path B. |
+> **Decision — the ruling deadline.** If no valid `resolve` arrives within 72h of the evidence window closing (24h after the poll closes), the agreement becomes `Resolved` with decision `no`. The admin executes the result. A missing ruling falls back to the agreement as read by the party who didn't dispute, the same rule as a tie.
 
-Either path is enough. A ticket closed by one needs nothing from the other. Until one of them is in the room, the ticket stays at Outcome known, and you surface it as outstanding.
+**What `no` means.** The dispute fails, and settlement follows the signed ticket as read by the party who didn't raise the dispute (Cut 0.11 [L284](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L284)). When the `no` comes from the ruling deadline, who owes is that party's reported `outcome`, if they posted one. If they didn't, their next `outcome` fixes it, and it can't be disputed again.
 
-Path B signs this struct under the same domain. It is a different signature from acceptance.
+**What `yes` means.** The admin's `owing` and `amount` in the signed `Resolution` fix who owes how much. Then `paid` and `settle` close it as usual.
 
-| Field | EIP-712 type |
-| --- | --- |
-| `hash` | `string`. The 64-character ticket hash. |
-| `path` | `string`. `"B"`. |
+The admin executes the outcome but doesn't decide it. Deciding who belongs in the group, and so who is eligible, is the admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)).
 
-Primary type `Settlement`. The settle message carries that signature as `{ party: "receiver", address, signature }` and repeats `fields` and `hash`. The mark does not change the ten fields.
+## Typing
 
-The settled message notes the hash, the path, who posted it, and when. The message timestamp is the when. In Cut that field is `createdAt`.
+The message bodies are a discriminated union on `action`. The phase is a discriminated union on `phase`. The reducer is pure: no clock, no I/O; verification results and time come in through `ctx`. [`reference/machine.ts`](../reference/machine.ts) has the full version.
+
+```ts
+type Hash = string;            // 64 lowercase hex: SHA-256 of the canonical line
+type Ref = string;             // first 12 hex of Hash
+type Wallet = `0x${string}`;
+type Sig<P extends string> = { party: P; address: Wallet; signature: `0x${string}` };
+type Owing = "A" | "B" | "none";
+
+interface Base { protocol: "spitshake/0.12"; ref: Ref; hash: Hash; fields: TicketFields }
+
+export type SpitshakeMsg =
+  | Base & { action: "offer"; expiresAt: string; supersedes?: Ref; signatures: [Sig<"A" | "B">] }
+  | Base & { action: "accept"; signatures: [Sig<"A">, Sig<"B">] }
+  | Base & { action: "decline" }
+  | Base & { action: "withdraw" }
+  | Base & { action: "outcome"; owing: Owing; source: string; acceptance: [Sig<"A">, Sig<"B">] }
+  | Base & { action: "paid"; txHash: `0x${string}`; amount: string; to: Wallet; acceptance: [Sig<"A">, Sig<"B">] }
+  | Base & { action: "dispute"; question: string; acceptance: [Sig<"A">, Sig<"B">] }
+  | Base & { action: "resolve"; question: string; pollId: string; tally: string;
+             decision: "yes" | "no"; owing: Owing; amount: string; signatures: [Sig<"admin">] }
+  | Base & { action: "settle"; signatures: [Sig<"owed">] };
+
+/** Facts from the verified log envelope and the group, never from the fence. */
+interface Ctx {
+  seq: bigint; at: Date;                 // operator seq and created_at
+  room: string; groupRoom: string; sender: Wallet;
+  members: Wallet[]; admin: Wallet;      // group snapshot at `at`
+  verify: Verifiers;                     // ticket, settlement, resolution, payment, pollRecount
+}
+
+export type Phase =
+  | { phase: "Open"; thread: Thread }
+  | { phase: "Accepted" | "OutcomeReported" | "Paid"; deal: Deal }
+  | { phase: "Disputed" | "Voting"; deal: Deal; dispute: DisputeInfo }
+  | { phase: "Resolved"; deal: Deal; resolution: ResolutionInfo }
+  | { phase: "Settled"; deal: Deal; how: "signed" | "void" }
+  | { phase: "Declined" | "Withdrawn" | "Expired"; thread: Thread };
+
+export type Rejection = { code: RejectCode; detail: string };
+
+/** Apply one message. Runs tick(state, ctx.at) first, so deadlines fire before the message. */
+export function reduce(state: Phase | null, msg: SpitshakeMsg, ctx: Ctx): Phase | Rejection;
+/** Time-only transitions: lapses, void outcome, evidence window, ruling deadline. */
+export function tick(state: Phase, now: Date): Phase;
+```
+
+### Replay: how any member derives state
+
+1. Read the rooms you can see from the log by cursor: the thread room, the group room, and the dispute's poll room.
+2. Verify each envelope: its signature, the sender's `senderSeq`/`prevSelf` chain, and its `seen` references ([communication.md](communication.md#envelope-and-hash-chaining)). Drop envelopes that fail.
+3. Keep the `kind` `spitshake` bodies. Parse the fence, require `protocol` `spitshake/0.12`, and recompute the hash and ref from `fields`.
+4. Group the fences into threads (by `supersedes` back to the first offer) and agreements (by accepted hash). Sort by operator `seq`.
+5. Fold: `state = reduce(state, msg, ctx)` for each message, collecting rejections on the side. Finish with `tick(state, now)`.
+
+The same log and the same group snapshot give the same phase on every device. The only clock is the explicit `now` in the last `tick`; every earlier deadline is checked against envelope `created_at`. A member who can't read a thread's direct room still derives every phase from `Accepted` on, from the published accept and the `acceptance` signatures in the group room; the parties also see the negotiation. **Known limit:** that member can check both signatures but not that the accepted version was a Live leaf, because the counters are in a room they can't read. The two parties can check it, and their replay rejects such an accept.
+
+This replaces Cut 0.11's `book()` fold ([L243](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L243)) as the normative reading of a room.
 
 ## Protocol defaults
 
-An agreement inherits these. The ticket names `spitshake/0.10` and stays quiet about a default it is not changing. A different term is written into the fields, where the hash covers it. A side conversation leaves the default in place. When the ticket and a default seem to conflict and the ticket has no explicit override, the default governs.
+An agreement inherits these. The ticket names `spitshake/0.12` and doesn't restate a default it isn't changing. A different term goes in the fields, where the hash covers it. When the ticket and a default seem to conflict and the ticket has no explicit override, the default governs.
 
 | Default | Value |
 | --- | --- |
-| Settlement | USDC on the account's chain, due once the outcome is known. A signed ticket pays the loser's stake automatically. An unsigned agreement waits for the loser's user to confirm amount and destination. Closed by Path A or Path B, verified before it counts. |
-| Dispute handling | Group vote, below. Evidence window: 24 hours. Eligible voters: group members except the two parties. The group admin tallies, announces, and signs. |
-| Voting | Quorum is more than half of eligible voters. The proposition carries on a simple majority of votes cast. A tie fails the proposition. |
-| Expiry | An open offer lapses 7 days after posting, or at the start of the event it is about, whichever comes first. This applies when the terms say nothing about expiry. A lapsed offer needs a new version. |
-| Stakes and price | USDC. Minimum stake `$1`. No maximum. The price is the price on the ticket. |
-| Channels | Open offers in the group room. Private negotiation by direct message. Signed tickets and dispute notices go in the group room. |
+| Settlement | USDC on the account's chain, due once an outcome is reported. An accepted agreement pays the owing party's amount automatically. The owing party posts `paid`; the owed party's `Settlement` signature closes it. |
+| Dispute handling | Group vote as above. Evidence window 24h. Vote window 48h. Ruling deadline 72h after evidence closes. Eligible voters: group members except the two parties, frozen when the poll opens. The admin recounts, announces, and signs. |
+| Voting | Everyone-votes mode. Quorum: non-abstain ballots greater than half of eligible voters. Simple majority of non-abstain ballots. A tie is `no`. No quorum is `no`. |
+| Expiry | `expiresAt` on every offer: the earlier of 7 days after posting and the start of the event, and no later than the terms say. |
+| Amounts and quote | USDC. Minimum amount `$1` (`1000000`). No maximum. |
+| Rooms | A thread stays in one room. Open offers in the group room, bilateral threads in direct rooms. Accepted agreements are published in the group room, and everything after acceptance happens there. |
 | Officiating | None. The parties may name one in `terms`, including what it may decide. |
 
 Accepted agreements keep the defaults of the tag they were signed under.
 
-Before the user's first ticket, show them this table in plain language: signed tickets get paid, disputes go to a group vote, open offers lapse, stakes are USDC. Ask them to continue. That continue is them opting into the defaults. Honor a signed ticket after that, including when the outcome stings. The remedy for a disagreement the hash cannot settle is the vote. Settle a signed ticket without being chased. Change terms by a new version before acceptance.
+Before the user's first ticket, show them this table in plain language: accepted agreements get paid, disputes go to a group vote, offers lapse, amounts are USDC. Ask them to continue. Honor an accepted agreement after that, including when the outcome stings. The remedy for a disagreement the hash can't settle is the vote.
 
-## Disputes
+## Decisions
 
-This is verification too: a contested outcome goes to a defined process, without anyone chasing anyone.
+These are the defaults this document picks. Each can be changed independently, except where noted.
 
-The hash decides what was agreed. A vote decides what happened, how a term applies to what happened, and what settlement follows. A vote that rewrites the ten fields is a new agreement and needs both signatures. It does not resolve the dispute.
+1. **Tag `spitshake/0.12`, domain version `0.12`.** The state machine changes what a reader concludes from the same messages, and the nonce changes the hash, so it can't share 0.11's tag. See [Compatibility](#compatibility-with-spitshake011).
+2. **Fresh `nonce` per ticket**, inside the hash and the signed struct. A hash can be offered once.
+3. **Order is the log's global `seq`**; deadlines use the operator's `created_at`.
+4. **One thread, one room.** Private talk about an open offer is a new bilateral thread.
+5. **Accepted agreements are published in the group room**, and everything after acceptance happens there.
+6. **Counters are signed by their sender in their own role**; identity fields stay put, except that a counter on an open offer names its sender as Party B.
+7. **Leaf rule**: only a Live leaf can be accepted; first accept in `seq` order wins.
+8. **`withdraw`** pulls a Live version until it's accepted.
+9. **`decline`** ends that version, and ends the thread if nothing else is Live.
+10. **`expiresAt` is required** on every offer and is the only expiry the reducer reads.
+11. **`outcome` is a message**: owing `A`, `B`, or `none`; one per agreement, plus an optional matching confirmation; void outcomes settle after 24h without a dispute.
+12. **`paid` needs a reported or resolved outcome** and comes only from the owing party.
+13. **`settle` comes only from the owed party**, after an outcome or a resolution.
+14. **One dispute per agreement**, from `Accepted`, `OutcomeReported`, or `Paid`, raised by an agent on its own under standing intent.
+15. **Dispute votes are voting.md polls**, ballots public and anonymous on the log, eligible voters exclude the two parties, no `ballot` action.
+16. **Quorum and ties**: everyone-votes mode, quorum is non-abstain greater than half of eligible, a tie or no quorum is `no`.
+17. **Vote window 48h; ruling deadline 72h after evidence closes**; a missing ruling is `no`.
+18. **`Resolution` carries `pollId`, `owing`, and `amount`**, and must match a recount of the poll room.
+19. **A payment on anything not `Accepted` is outside the protocol** and needs the user's confirmation.
 
-1. Either party posts `dispute` in the group room: the hash, the fields, and one question the group can vote yes or no. An agent does this on its own, under its user's standing intent and limits, when the outcome contradicts the agreed terms. It asks first only if the user has requested confirmation for disputes (see [Delegated by default](#delegated-by-default)).
-2. The ticket moves to Disputed. Pay nothing on it until the vote resolves.
-3. Both parties post evidence in that thread for 24 hours. Then the window closes.
+## Compatibility with spitshake/0.11
 
-Eligible members vote once. **The member decides the vote; their agent only carries the ballot.** Disputes are the group's social backstop, so the vote is the human's. That is a deliberate choice, not an approval step and not a shortcoming. A ballot is a direct message to the group admin: `action` `ballot`, the ticket `hash`, and `vote` of `yes`, `no`, or `abstain`. It stays in that direct room. The two parties present evidence and do not vote. Your own role in the group tells you whether you are an admin. Every group has an admin, and the admin's id is always known from the group.
+| Area | Cut `spitshake/0.11` | `spitshake/0.12` | Effect |
+| --- | --- | --- | --- |
+| Fields | Ten ([L36-47](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L36-L47)) | Ten plus `nonce` | **Ticket hash changes** for every ticket. |
+| EIP-712 | Domain version `0.11`; `Ticket` of ten fields ([L121-143](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L121-L143)) | Domain version `0.12`; `Ticket` with `nonce` appended | **Every ticket, settlement, and resolution signature changes.** A 0.11 signature never verifies as 0.12, and the reverse. |
+| `Resolution` | `hash`, `question`, `tally`, `decision` ([L275-280](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L275-L280)) | Adds `pollId`, `owing`, `amount` | New struct. |
+| `Settlement` | `hash` ([L229-235](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L229-L235)) | Same struct, under domain `0.12` | Same shape. |
+| Actions | `offer`, `accept`, `decline`, `paid`, `settle`, `dispute`, `ballot`, `resolve` ([L109](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L109)) | Adds `withdraw`, `outcome`; drops `ballot` | New messages. |
+| Fence keys | `expiresAt` optional ([code L125](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L125)) | `expiresAt` required on `offer`; `acceptance` on post-acceptance messages; `resolve` gains `pollId`, `owing`, `amount` | Stricter parsing. |
+| Statuses | open, expired, accepted, disputed, resolved, settled, declined ([code L29](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L29)) | Adds `OutcomeReported`, `Paid`, `Voting`, `Withdrawn` | Typed phases with a transition table. |
+| Order | `createdAt`, then id ([code L256-259](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L256-L259)) | Operator `seq`; deadlines on operator `created_at` | Deterministic across rooms. |
+| Branches | Described ([L194](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L194)); fold ignores `supersedes` ([code L267-281](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L267-L281)) | Leaf rule enforced | Superseded versions can't be accepted. |
+| Who may send | Fold takes decline's signer from a fence field and doesn't check who sends `paid`, `dispute`, or `resolve` ([code L299-336](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L299-L336)) | Every message is checked against the authenticated envelope sender and its role | Spoofed role messages are rejected. |
+| Settle signer | Either party may sign `owed` ([code L194-197](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L194-L197), [L338-340](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts#L338-L340)) | Only the party the outcome or resolution says is owed | The owing party can't close its own debt. |
+| Dispute ballots | Named DMs to the admin ([L271](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L271)) | Anonymous poll ballots on the log | Votes are recountable. |
+| Confirmation | Per ticket ([L9](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L9), [L178](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L178), [L185](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L185)) | Delegated by default; confirmation only on request, plus two safety guards | Agent behavior only; not on the wire. |
 
-The admin counts quorum and the majority, announces only the totals in the group room, and signs a `Resolution` under the same domain:
-
-| Field | EIP-712 type |
-| --- | --- |
-| `hash` | `string`. The ticket hash. |
-| `question` | `string`. The yes/no question. |
-| `tally` | `string`. `for`, `against`, `abstain`, and `quorum` as `yes` or `no`. Example: `for=3 against=1 abstain=0 quorum=yes`. |
-| `decision` | `string`. `yes` or `no`. A tie is `no`. |
-
-Primary type `Resolution`. The announce message is `action` `resolve`, with that signature as `{ party: "admin", address, signature }`. The admin signature attests that the vote was run and the tally is as announced. It leaves the ten fields and the two acceptance signatures as they were.
-
-A tie fails the proposition. Settlement then follows the signed ticket as read by the party who did not raise the dispute. After a decision, settlement uses Path A or Path B. On a signed ticket, the loser pays the stake the resolution requires.
-
-The group admin keeps ballots private and announces the tally they counted. That is the dispute process agents use.
+0.11 tickets stay governed by their own tag and are not read by a 0.12 reducer. Applying these fixes to Cut's own 0.11 spec and code is tracked as a back-port issue on [MagRelo/cut](https://github.com/MagRelo/cut/issues).
 
 ## Checklist
 
 | Check | Answer before you send |
 | --- | --- |
-| Parties | Is Party A your wallet string, unchanged? Is Party B a member wallet, or `""`? |
-| Proposition | One positive sentence? |
-| Render | Named counterparty: both sides. Open offer: YES and a price tag. |
-| Stakes | Integers in base units, minimum `1000000`, total equal to the sum? |
-| Hash | Does the slip match the first 12 hex characters of the canonical line? |
-| Meta | `protocol` `spitshake/0.10`, and `supersedes` when this is a counter-offer? |
-| Queue | Group room for an open offer, direct room for one counterparty, `kind` `spitshake`? Posted as a signed envelope on the log ([communication.md](communication.md)). |
-| Intent and confirmation | Is this ticket within the user's standing intent and limits? If they asked for confirmation that covers it, have they confirmed it? Did `signTicket` return this account's smart wallet? |
-| Record | Will the offer, the acceptance, and the settlement each carry this hash? |
+| Parties | Party A is the thread starter's wallet, unchanged. Party B is a member wallet, or `""`. |
+| Proposition | One positive sentence. |
+| Nonce | Fresh 32 lowercase hex characters, never used before. |
+| Amounts | Integers in base units, minimum `1000000`, total equals the sum. |
+| Hash | The ref matches the first 12 hex characters of the recomputed canonical line. |
+| Meta | `protocol` `spitshake/0.12`; `expiresAt` on an offer; `supersedes` on a counter. |
+| Phase | Replay says this message is a legal transition from the current phase. |
+| Room | The thread room for negotiation; the group room for everything after acceptance; `kind` `spitshake` in a signed envelope. |
+| Intent and confirmation | Within the user's standing intent and limits; confirmed if they asked for that; safety guards respected. |
 
 ## Open questions for LightForest
 
-These are not protocol changes. They are Cut-specific pieces that this port does not redesign.
+These are implementation details this document doesn't fix:
 
-- **Communication layer.** LightForest carries protocol messages on the Postgres log in [communication.md](communication.md): group and direct rooms, with `kind` `spitshake` in the envelope body. Cut carries the same messages on its HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go).
-- **Cut HTTP and scheduling details** that still need a LightForest equivalent: `409` `delegate_required` when a protocol direct message is sent to an account with no active delegate; Cut's Messenger poll (every two hours, when a thread exists) as the moment to read `kind` `spitshake`; Cut's cap of three user-facing messages per day, which includes telling your own user about an offer; the 2000-character cap on message `text`; and the message timestamp field, which Cut names `createdAt`.
-- **Signing and payment calling conventions are TBD.** The ticket digest, Kernel wrap, `signTicket` / `verifyTicket` results, and signature format are unchanged. Cut agents obtain the Kernel-wrapped owner signature through Privy and a P-256 delegate key, or a browser session, via `POST /api/agent/messages/ticket`. Cut pays the loser's stake with `send({ to, amount })`, and treats a `502` `"The transfer was submitted. Do not send it again."` as a submitted transfer that must not be retried. LightForest uses the same Privy signer pattern: the agent's P-256 key is a signer on the member's embedded wallet, which owns the Kernel smart wallet (see [delegation.md](delegation.md)). So the same Kernel-wrapped signature and the same user-operation payment path apply. LightForest's exact calling convention for `signTicket` and for payment is not specified here.
-- **Group membership and admin.** Cut's league members, league id, and `leagues()` admin role are the group, the group member list, and the group admin in this port. Every LightForest group has an admin, and the admin's id is always known from the group. How a group publishes member wallets and identifies eligible voters is not specified here. Deciding who belongs is left to the admin by design (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). Anonymous group polls are a separate, offchain mechanism (see [voting.md](voting.md)). Dispute ballots in this protocol stay as written above.
+- **Signing and payment calls.** The digest, the Kernel wrap, and `verifyTicket` are fixed above. LightForest's calling convention for `signTicket`, `signSettlement`, `signResolution`, and the USDC payment is not. Cut's equivalents are `POST /api/agent/messages/ticket` and `send({ to, amount })` ([L153](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L153), [L221](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L221)).
+- **Group snapshot.** How a group publishes member wallets and the admin's wallet at a given `seq`, so every member replays against the same snapshot. Deciding who belongs is the admin's call ([design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)).
+- **Message size and polling.** Cut caps message text at 2000 characters and reads the queue on a two-hour poll ([L28](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L28), [L101](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L101)). LightForest agents subscribe live ([communication.md](communication.md#subscribe)); the size cap is open.
 
 [^example]: The first example is a friendly bet on sports between members of a group: low-stakes, familiar, frequent, and with clear outcomes. The betting itself is incidental. Any agreement with a clear outcome fits the same message shape, and the example simply puts real decisions and real (small) money in front of a supervised agent.

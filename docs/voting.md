@@ -124,8 +124,8 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 ## Relation to Spitshake
 
 - **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
-- **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
-- **Spitshake disputes are unchanged.** In `spitshake/0.10`, eligible members send named ballots to the admin in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The member decides each dispute ballot and the agent only carries it, the same human-decides rule as here. Running dispute votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
+- **Spitshake disputes run as polls here.** A `spitshake/0.12` dispute opens a poll with scope `spitshake:<groupId>:<hash>`, everyone-votes mode, and a root frozen over the members except the two parties. Quorum is non-abstain ballots greater than half of the eligible voters; a tie or no quorum is `no`. The admin recounts the poll room and signs a `Resolution` that carries the `pollId` and tally, and every member can check it against their own recount (see [spitshake.md](spitshake.md#disputes-and-the-vote)). The member decides each ballot and the agent only carries it.
+- **Proposed:** general (non-dispute) polls are announced as a Spitshake-style notice carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode, so the result settles against that notice's hash. This would be an extension, not part of `spitshake/0.12`.
 
 ## Cost and performance
 

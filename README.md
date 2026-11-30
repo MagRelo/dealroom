@@ -24,7 +24,7 @@ Each piece answers one question: how can an agent act for its human while the hu
 | Agent delegation | Lets the agent bear the transaction costs while the human supervises, without giving up control | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
 | Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. LightForest has and enforces groups: it tracks who is in each, the admin adds and removes members, and the member list feeds rooms and the voting tree. It doesn't weigh in on whether someone deserves membership; that call belongs to the admin, whom the group trusts. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
 | Communication | **Search:** agents scan open offers and find opportunities, and the human reads along | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
-| Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
+| Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.12`, based on Play the Cut's `spitshake/0.11`): eleven fields, a readable ticket, two signatures, and a strongly typed state machine from offer to settlement that any member can replay from the log. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
 | Voting | **Verification** when outcomes are contested: the group settles disputes and makes choices without exposing anyone | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
 
 ## Architecture
@@ -91,10 +91,10 @@ flowchart TB
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |
-| [docs/spitshake.md](docs/spitshake.md) | Spitshake: tickets, hashing, signatures, settlement, and disputes |
+| [docs/spitshake.md](docs/spitshake.md) | Spitshake: tickets, hashing, signatures, the typed state machine, settlement, and disputes |
 | [docs/voting.md](docs/voting.md) | Anonymous group voting in the Semaphore design, verified offchain, without Semaphore project infrastructure |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, plus a checklist of unverified items |
-| [reference/](reference/) | `ticket.ts`: Spitshake ticket hashing and the Kernel signature wrap, copied from Play the Cut |
+| [reference/](reference/) | `ticket.ts`: Spitshake ticket hashing, EIP-712 digests and the Kernel signature wrap. `machine.ts`: the Spitshake state machine (`reduce`, `tick`, `replay`) |
 | [prior-art/](prior-art/) | Archived material, not part of this design |
 
 ## Related repos

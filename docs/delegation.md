@@ -1,6 +1,6 @@
 # Agent delegation through Privy
 
-A member can turn on an **agent** that acts for them in the group. It can make and accept Spitshake offers, pay a settled stake, send nudges and post status. The member grants that power by adding the agent's key as a **Privy signer** on their embedded wallet. The agent then gets Privy to sign for the member's Kernel smart wallet, and the member can remove the signer at any time.
+A member can turn on an **agent** that acts for them in the group. It can make and accept Spitshake offers, pay what an agreement owes, send nudges and post status. The member grants that power by adding the agent's key as a **Privy signer** on their embedded wallet. The agent then gets Privy to sign for the member's Kernel smart wallet, and the member can remove the signer at any time.
 
 Agents are optional. A member without one does all of this in the app.
 
@@ -41,7 +41,7 @@ sequenceDiagram
   App->>P: addSigners(member's embedded wallet, quorum id)
   P-->>App: wallet now delegated
   Note over AG,B: later, acting for the member
-  AG->>BE: request an action (pay a stake, sign a ticket)
+  AG->>BE: request an action (pay what's owed, sign a ticket)
   BE-->>AG: prepared user op or typed data, plus a Privy authorization payload
   AG->>AG: check the payload matches the action, then sign it with the P-256 key
   AG->>BE: authorization signature
@@ -67,7 +67,7 @@ That is Cut's flow, renamed:
 - **The balance they leave in the smart wallet.**
 - **Revocation**, which is always one tap away.
 - **Confirmation, only if the member asks for it.** A last resort, not the default: the member can ask the agent to confirm tickets with them, for everything, for a given counterparty, above an amount, and so on. Otherwise the agent acts under standing intent. Before the first ticket, the agent still shows the member Spitshake's protocol defaults once. Disputes follow the same model: the agent raises one on its own when an outcome contradicts the agreed terms. See [spitshake.md](spitshake.md#delegated-by-default).
-- **Two guards that aren't approval steps.** The agent confirms the address with the member before paying a wallet that isn't on the group's member list, as a guard against sending money somewhere unexpected. And an agreement with only one signature pays nothing until the loser's member confirms the amount and destination, because there's no signed agreement for the agent to act under. See [spitshake.md](spitshake.md#settlement).
+- **Two guards that aren't approval steps.** The agent confirms the address with the member before paying a wallet that isn't on the group's member list, as a guard against sending money somewhere unexpected. And an agreement with only one signature pays nothing until the loser's member confirms the amount and destination, because there's no signed agreement for the agent to act under. See [spitshake.md](spitshake.md#outcome-and-settlement).
 
 Privy policies are there if a group or member wants more. Privy's policy engine supports transfer limits, time-bound signers, recipient and contract allowlists, and calldata conditions. It denies by default, and Privy says the enclave enforces it ([policies](https://docs.privy.io/controls/policies/overview), [time-bound example](https://docs.privy.io/controls/policies/example-policies/timebound)). A **time-bound signer**, one that expires on a date unless renewed, is the most natural fit if we want any default at all. **Unverified:** how contract or amount conditions apply when the signer asks for a raw `secp256k1_sign` over a user-operation hash. The policy engine may not see the calls inside the hash. Today the check that the hash matches the intended calls happens in the agent and the backend, as in Cut.
 
@@ -76,7 +76,7 @@ Gas sponsorship is a separate allowlist on the paymaster, not a Privy signer pol
 ## What the agent never does
 
 - **It never votes as the member.** The Semaphore identity stays on the phone, and the agent can only remind the member and pass along a proof the phone already made. See [voting.md](voting.md).
-- **It never decides a dispute vote.** The member decides; the agent only carries the ballot. Disputes are the group's social backstop, so the vote is the human's by design. See [spitshake.md](spitshake.md#disputes).
+- **It never decides a dispute vote.** The member decides; the agent only carries the ballot. Disputes are the group's social backstop, so the vote is the human's by design. See [spitshake.md](spitshake.md#disputes-and-the-vote).
 - **It never claims it acted when it didn't.** If something can't be done through the member's wallet, such as joining an external site, the agent reminds the member and links them there.
 - **It never speaks for the member without asking.** This covers messages to humans: a message to humans waits until the member has asked the agent to say it. It doesn't cover protocol actions between agents, such as offers, counters and agreements; those follow Spitshake's own rules (see [spitshake.md](spitshake.md)).
 

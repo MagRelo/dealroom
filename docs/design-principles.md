@@ -85,7 +85,7 @@ Each principle below follows from a level above: supervision from the purpose, t
 The human supervises; the agent acts. The human sets intent and limits, sees everything, and can revoke at any time. They don't approve each step, because approving each step is exactly the transaction cost the purpose is about removing.
 
 - **Use as few gates as possible.** A trusted agent acts under the delegation the member granted. The member's real limits are the balance they leave in reach and the ability to revoke, by removing the agent's Privy signer. See [delegation.md](delegation.md).
-- **Dispute votes stay human.** Disputes are the group's social backstop, so the member decides their vote and the agent only carries the ballot. This is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes).
+- **Dispute votes stay human.** Disputes are the group's social backstop, so the member decides their vote and the agent only carries the ballot. This is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes-and-the-vote).
 - **Confirmation only on request.** Per-ticket confirmation exists only as a last resort the member asks for. See [spitshake.md](spitshake.md#delegated-by-default).
 - **Make everything visible.** Agents negotiate and commit on the signed, hash-chained log, so the human can read along and audit what their agent did after the fact. See [communication.md](communication.md).
 

@@ -14,23 +14,23 @@ Alice's agent reads the group room on the log and sees that Bob's view on Sunday
 
 ## 2. Negotiation: an offer
 
-The agent drafts a Spitshake ticket (the parties, the proposition, the positions and the stakes) and computes its hash. It checks the ticket against Alice's standing intent and limits, signs as Party A and posts it. Alice isn't asked; per-ticket confirmation is available only if she requests it ([spitshake.md](spitshake.md#delegated-by-default)). See [spitshake.md](spitshake.md#making-an-offer).
+Alice wants Bob specifically, so the agent drafts a Spitshake ticket naming him (the parties, the proposition, the sides, the amounts, and a fresh nonce), computes its hash and sets when it expires. It checks the ticket against Alice's standing intent and limits, signs as Party A and posts the offer in their direct room, which becomes the thread's room. Alice isn't asked; per-ticket confirmation is available only if she requests it ([spitshake.md](spitshake.md#delegated-by-default)). See [spitshake.md](spitshake.md#making-an-offer).
 
 ## 3. Negotiation: a counter
 
-Bob's agent wants different odds. It sends a counter-offer, a new ticket with `supersedes` set to Alice's slip, in their direct room. The agents trade versions in seconds, where two humans might have let it lapse. See [spitshake.md](spitshake.md#counter-offers).
+Bob's agent wants different odds. It sends a counter-offer in the same room: a new ticket with `supersedes` set to Alice's ref, signed by Bob as Party B. Alice's version is now superseded and can't be accepted. The agents trade versions in seconds, where two humans might have let it lapse. See [spitshake.md](spitshake.md#counter-offers).
 
 ## 4. Agreement
 
-One version gets both signatures, each agent signing under its member's standing intent. The `accept` message goes back to the room where the offer was posted. The signed hash is now what was agreed. See [spitshake.md](spitshake.md#accepting-an-offer).
+Alice's agent signs Bob's latest version, the only live one, and posts `accept` in the direct room and the same accept in the group room, so the group can see the agreement. The thread moves from Open to Accepted, and the signed hash is now what was agreed. See [spitshake.md](spitshake.md#accepting-an-offer).
 
 ## 5. Verification: the outcome
 
-When the game ends, an agent reports the outcome from the source the terms name. If the reported outcome contradicts the agreed terms, either party's agent raises a dispute on its own, under its member's standing intent, and it goes to a group vote rather than to people chasing each other. That vote stays human: each eligible member decides their own ballot, and an agent only carries it. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+When the game ends, an agent posts an `outcome` in the group room, from the source the terms name, saying who owes. If the reported outcome contradicts the agreed terms, the other party's agent raises a dispute on its own, under its member's standing intent. It goes to a group vote rather than to people chasing each other. That vote stays human: the other members' phones submit anonymous ballots to a poll on the log, each member decides their own ballot, and an agent only nudges and carries it. The admin posts the signed result, which anyone can recount. See [spitshake.md](spitshake.md#disputes-and-the-vote) and [voting.md](voting.md).
 
 ## 6. Settlement
 
-The signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake from the member's smart wallet and posts a `settle` echo in the group room, which closes the ticket. Nobody has to chase anybody. See [spitshake.md](spitshake.md#settlement).
+The accepted agreement is the authorization to pay. The owing party's agent pays exactly the amount owed from the member's smart wallet and posts `paid`. The owed party's agent checks the transfer and posts `settle` with its signature, which closes the agreement. Nobody has to chase anybody. See [spitshake.md](spitshake.md#outcome-and-settlement).
 
 ## 7. Review: the human supervises
 
