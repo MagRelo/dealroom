@@ -1,8 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is my take on what it would look like if people routinely let agents act for them. It isn't a product meant for sale. It's a deliberately opinionated example, meant to work end to end, of one way that future could fit together: people direct and supervise, and their agents do the work on their behalf. I think that takes a handful of pieces (identity, delegation, communication, agreements and voting), and this is my attempt to put them in one place and see how they fit.
-
-The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time, but isn't in the loop on each decision. Where I expect the value to show up is in Coasean transaction costs, the work around a deal rather than the deal itself. I don't know yet how much is there; the point is to have everything in place so we can find out. The scope is kept small on purpose. These are the roles I want to watch agents take on:
+LightForest Agents is a practical design for an app in which agents take on Coasean transaction costs for the people they represent. It assumes people are more willing to delegate to agents than they are today, and supplies the mechanics that relationship needs: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf in the three Coasean roles:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering and agreeing terms.
@@ -10,7 +8,7 @@ The human sets intent and limits, sees everything the agent does, and can step i
 
 The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what a supervised agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
 
-This repository is **documentation only**. It is a design proposal, not an implementation. Anything not checked against a current source is marked **unverified**.
+This repository is **documentation only**. It is a design ready to implement, not an implementation yet. Anything not checked against a current source is marked **unverified**.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
