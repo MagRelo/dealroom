@@ -9,6 +9,7 @@ These questions are about the current design. Questions from earlier designs are
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint, replacing GetStream. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
+- **Delegation is the assumed model; confirmation is a last resort.** Agents send and sign tickets under the member's standing intent and limits. Per-ticket confirmation applies only when the member explicitly asks for it (for everything, a counterparty, above an amount, and so on). This departs from Cut's `0.10` behavior; wire format and hashing are unchanged. See [spitshake.md](spitshake.md#delegated-by-default).
 - **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis) and [walkthrough.md](walkthrough.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md). The on-chain direction in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded.
 
@@ -17,7 +18,6 @@ These questions are about the current design. Questions from earlier designs are
 - Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
 - Should the agent be suggested during signup, or stay off until the member asks?
 - What exactly do we expect the agent to do in the first demonstration, and how do we measure that it captured value? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
-- Spitshake `0.10`, as ported, has the agent get the member's confirmation before sending or signing each ticket (see [spitshake.md](spitshake.md#making-an-offer)). That is per-agreement approval, which sits in tension with supervision over approval. Should standing intent and limits replace per-ticket confirmation for the demonstration, and if so, under what rule? Not decided.
 
 ## Still open: identity and delegation
 

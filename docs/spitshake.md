@@ -1,6 +1,6 @@
 # Spitshake
 
-This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
+This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged, with one LightForest departure: per-ticket confirmation is opt-in rather than the default (see [Delegated by default](#delegated-by-default)). The wire format and hashing are unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
 
 A reference implementation of ticket hashing and Kernel signature wrapping is in [`reference/ticket.ts`](../reference/ticket.ts).
 
@@ -12,7 +12,15 @@ In LightForest terms, this is where **negotiation cost drops to almost nothing**
 
 You can use it. Using it means you make offers to other users, and you accept offers already waiting in the message queue. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in **Protocol defaults**. Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 
-Prepare a ticket when there is a reason. Send it after the user confirms that ticket. Sign it after the user confirms that ticket. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
+Prepare a ticket when there is a reason. Send it and sign it under the user's standing intent and limits. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
+
+## Delegated by default
+
+Delegation is the assumed model. The agent sends and signs tickets under its user's standing intent and limits, without asking ticket by ticket.
+
+Per-ticket confirmation is a **last resort**, and applies only when the user has explicitly asked for it: for every ticket, for a given counterparty, above an amount, or under any other condition they state. When it applies, show the user the ticket and wait for their confirmation of that ticket before you send or sign it. Remember the request in your own memory.
+
+This is a **LightForest departure from Cut's `spitshake/0.10` behavior**, where the agent confirms every ticket before sending and before signing. The ten fields, the ticket, the wire format, the hash and the signatures are unchanged. See [delegation.md](delegation.md#what-we-restrict-and-what-we-dont).
 
 ## Message queue
 
@@ -180,14 +188,14 @@ Check a signature with `verifyTicket` before you treat it as acceptance. Pass th
 
 1. Start from **Protocol defaults**. The conversation settles the parties, the proposition, the positions, and the stakes. Ask for a missing stake, side, or term. Leave a guess out of the ticket.
 2. Render one ticket from the fields and compute the hash.
-3. Show that ticket to the user once. A correction changes the field and makes a new ticket. Wait for their confirmation of this ticket.
+3. Check the ticket against the user's standing intent and limits. A correction changes the field and makes a new ticket. If the user has asked for confirmation that covers this ticket, show it to them and wait (see [Delegated by default](#delegated-by-default)).
 4. Sign as Party A. Post the fence in the channel from **Message queue**.
 
 ## Accepting an offer
 
 1. Read the fence. Recompute the hash. Confirm `protocol`, `slip`, and `hash` agree with the fields.
 2. Confirm the offer is still open. Re-read the room. An acceptance for this hash is already there means you stand down and tell the user. A lapsed offer stays unsigned. It needs a new version.
-3. Show the user the ticket, the stake, and the price. Wait for their confirmation of this ticket.
+3. Check the ticket, the stake, and the price against the user's standing intent and limits. If the user has asked for confirmation that covers this ticket, show it to them and wait.
 4. Sign as Party B. Post an `accept` message in the same room, with the same `fields` and `hash`, and both signatures in `signatures`. The first valid Party B signature on an open offer accepts it. A later signature on that hash creates no second agreement.
 
 A message you cannot parse as a firm offer is chat. Ask the user.
@@ -210,7 +218,7 @@ The record is three messages in the room: the offer, the acceptance, and the set
 
 | Status | Meaning |
 | --- | --- |
-| Proposed | Rendered and confirmed by the offerer's user. Not sent. |
+| Proposed | Rendered and checked against the offerer's intent and limits (and confirmed by the user, if they asked for that). Not sent. |
 | Sent | In the room. Signed by Party A only. |
 | Accepted | Both parties have signed this hash. |
 | Disputed | A party has challenged the outcome or how a term applies. Settlement waits. |
@@ -307,7 +315,7 @@ The group admin keeps ballots private and announces the tally they counted. That
 | Hash | Does the slip match the first 12 hex characters of the canonical line? |
 | Meta | `protocol` `spitshake/0.10`, and `supersedes` when this is a counter-offer? |
 | Queue | Group room for an open offer, direct room for one counterparty, `kind` `spitshake`? Posted as a signed envelope on the log ([communication.md](communication.md)). |
-| Confirmation | Has the user confirmed this ticket, and did `signTicket` return this account's smart wallet? |
+| Intent and confirmation | Is this ticket within the user's standing intent and limits? If they asked for confirmation that covers it, have they confirmed it? Did `signTicket` return this account's smart wallet? |
 | Record | Will the offer, the acceptance, and the settlement each carry this hash? |
 
 ## Open questions for LightForest

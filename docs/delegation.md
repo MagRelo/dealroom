@@ -12,7 +12,7 @@ This replaces the earlier ERC-7715 spending-grant design, now archived in [prior
 
 You're handing the agent the day-to-day **transaction-cost work**: search (finding opportunities you'd want), negotiation (offers, counters, terms) and verification (checking outcomes, settling, handling disputes). It works under your standing intent and limits. You supervise: you see what it did and can step in or revoke at any time. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
 
-Today Spitshake `0.10`, as ported, still has the agent confirm each ticket with you before sending or signing it. Whether standing intent replaces that is an [open question](open-questions.md#still-open-product).
+Delegation is the assumed model. The agent doesn't ask you ticket by ticket. Confirmation exists only as a last resort you request (see below).
 
 ## Privy's model, in brief
 
@@ -68,7 +68,7 @@ We carry forward the decision made in the earlier design: **trust the agent and 
 
 - **The balance they leave in the smart wallet.**
 - **Revocation**, which is always one tap away.
-- **Spitshake's own rule**: the agent tells the member before the first ticket, and gets their confirmation before sending or signing each ticket.
+- **Confirmation, only if the member asks for it.** A last resort, not the default: the member can ask the agent to confirm tickets with them, for everything, for a given counterparty, above an amount, and so on. Otherwise the agent acts under standing intent. Before the first ticket, the agent still shows the member Spitshake's protocol defaults once. See [spitshake.md](spitshake.md#delegated-by-default).
 
 Privy policies are there if a group or member wants more. Privy's policy engine supports transfer limits, time-bound signers, recipient and contract allowlists, and calldata conditions. It denies by default, and Privy says the enclave enforces it ([policies](https://docs.privy.io/controls/policies/overview), [time-bound example](https://docs.privy.io/controls/policies/example-policies/timebound)). A **time-bound signer**, one that expires on a date unless renewed, is the most natural fit if we want any default at all. **Unverified:** how contract or amount conditions apply when the signer asks for a raw `secp256k1_sign` over a user-operation hash. The policy engine may not see the calls inside the hash. Today the check that the hash matches the intended calls happens in the agent and the backend, as in Cut.
 

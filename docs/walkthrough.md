@@ -14,7 +14,7 @@ Alice's agent reads the group room on the log and sees that Bob's view on Sunday
 
 ## 2. Negotiation: an offer
 
-The agent drafts a Spitshake ticket (the parties, the proposition, the positions and the stakes) and computes its hash. Under Spitshake `0.10` as ported, it shows Alice the ticket and waits for her confirmation, then signs as Party A and posts it. Whether standing intent should replace that per-ticket confirmation is an [open question](open-questions.md#still-open-product). See [spitshake.md](spitshake.md#making-an-offer).
+The agent drafts a Spitshake ticket (the parties, the proposition, the positions and the stakes) and computes its hash. It checks the ticket against Alice's standing intent and limits, signs as Party A and posts it. Alice isn't asked; per-ticket confirmation is available only if she requests it ([spitshake.md](spitshake.md#delegated-by-default)). See [spitshake.md](spitshake.md#making-an-offer).
 
 ## 3. Negotiation: a counter
 
@@ -22,7 +22,7 @@ Bob's agent wants different odds. It sends a counter-offer, a new ticket with `s
 
 ## 4. Agreement
 
-One version gets both signatures, after each member's confirmation of that ticket under the current rule. The `accept` message goes back to the room where the offer was posted. The signed hash is now what was agreed. See [spitshake.md](spitshake.md#accepting-an-offer).
+One version gets both signatures, each agent signing under its member's standing intent. The `accept` message goes back to the room where the offer was posted. The signed hash is now what was agreed. See [spitshake.md](spitshake.md#accepting-an-offer).
 
 ## 5. Verification: the outcome
 
