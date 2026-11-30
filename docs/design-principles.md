@@ -38,7 +38,7 @@ Each piece of the stack follows that pattern:
 
 | Social habit | What the cryptography adds | Doc |
 | --- | --- | --- |
-| "I'll vouch for them." Someone is in the group because the group knows them. | Nothing for the decision itself. The system tracks the member list, but who belongs is the admin's call. | [Below](#3-setting-private-trusted-groups) |
+| "I'll vouch for them." Someone is in the group because the group knows them. | Groups are tracked and enforced, but nothing weighs in on who deserves to be in one. That's the admin's call. | [Below](#3-setting-private-trusted-groups) |
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
 | "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
 | "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
@@ -59,14 +59,14 @@ Most of the trust in LightForest comes from **who is in the group**. Members kno
 - **An honest admin.** The admin manages membership and carries out the results of group votes.
 - **Good-faith participation.** The general expectation that members aren't trying to game the group.
 
-**Membership is part of the system; deciding it is not.** LightForest tracks who is in each group, and the admin adds and removes members. That member list feeds the group's rooms and the voting tree. Deciding who *should* be in or out, and the social and game-theory questions that come with it, is deferred to the admin, whom the group trusts. These docs don't try to solve it. **Every group has an admin**, and the admin's id is always known from the group.
+**LightForest has and enforces groups, but doesn't weigh in on who deserves membership.** It tracks who is in each group, and the admin adds and removes members. That member list feeds the group's rooms and the voting tree. Whether someone *should* be in or out, and the social and game-theory questions that come with it, is deferred to the admin, whom the group trusts. These docs don't try to solve it. **Every group has an admin**, and the admin's id is always known from the group.
 
 ## 4. Scope: a deliberately modest first demonstration
 
 The larger aim is to see what value agents might find under supervision, starting with the transaction costs a human in the loop pays. This first demonstration puts only the bare minimum in place to look, so its scope is small on purpose. Each limit below is a choice for this first attempt, not a shortcoming of the technique:
 
 - **Small, private groups only.** No open or anonymous communities.
-- **Deciding membership is left to the admin.** The system tracks and enforces the member list; who belongs is the admin's call.
+- **No say on who deserves membership.** The system has and enforces groups; who belongs is the admin's call.
 - **The admin role is social.** The group relies on the admin rather than on trustless machinery.
 - **Speed and UX over formal guarantees.** No formal correctness or Sybil resistance against a hostile member.
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
