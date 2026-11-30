@@ -10,10 +10,6 @@ This repository is **documentation only**. It is a design proposal, not an imple
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
-## Why private, trusted groups
-
-Supervised delegation is easiest to try where mistakes are cheap and people already trust each other: friends, teammates, a league, a neighborhood. In a group like that, membership does the heavy lifting, and the group's own social conventions catch bad behavior. The admin is mostly a **social** role, someone the group already relies on. The cryptography is there to **augment existing social conventions, not replace them**, so the spec prefers speed and UX over formal correctness and Sybil resistance. Group membership itself is out of scope. These limits reflect a deliberately modest first demonstration, not shortcomings of the technique.
-
 ## The five pieces
 
 Each piece answers one question: how can an agent act for its human while the human supervises?
