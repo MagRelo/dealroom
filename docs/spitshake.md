@@ -233,9 +233,9 @@ This is the **verification** cost: outcomes checked and paid without anyone chas
 
 Report the outcome from the source the terms name. When the terms name no source, ask the user before you call the outcome known. Report what is due and to whom.
 
-A signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake, with no cap and no second confirmation, when both signatures are on that hash. An unsigned agreement moves nothing until the loser's user confirms the amount and the destination.
+A signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake, with no cap and no second confirmation, when both signatures are on that hash. An unsigned agreement moves nothing until the loser's user confirms the amount and the destination. That confirmation is necessary, not an approval step: without both signatures there is no signed agreement for the agent to act under.
 
-Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet. Use the member wallet from the group's member list when it is that winner. When the winner's wallet is not on that list, confirm the address with the user before paying, the same rule as any other payment. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
+Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet. Use the member wallet from the group's member list when it is that winner. When the winner's wallet is not on that list, confirm the address with the user before paying, the same rule as any other payment. This is a safety guard against sending money somewhere unexpected, not an approval step. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
 
 In Cut, a `502` that says `"The transfer was submitted. Do not send it again."` means the transfer went out. Post the echo from that response. Call the transfer again only for a transfer that did not submit.
 
@@ -283,7 +283,7 @@ This is verification too: a contested outcome goes to a defined process, without
 
 The hash decides what was agreed. A vote decides what happened, how a term applies to what happened, and what settlement follows. A vote that rewrites the ten fields is a new agreement and needs both signatures. It does not resolve the dispute.
 
-1. Either party, with their user's confirmation, posts `dispute` in the group room: the hash, the fields, and one question the group can vote yes or no.
+1. Either party posts `dispute` in the group room: the hash, the fields, and one question the group can vote yes or no. An agent does this on its own, under its user's standing intent and limits, when the outcome contradicts the agreed terms. It asks first only if the user has requested confirmation for disputes (see [Delegated by default](#delegated-by-default)).
 2. The ticket moves to Disputed. Pay nothing on it until the vote resolves.
 3. Both parties post evidence in that thread for 24 hours. Then the window closes.
 

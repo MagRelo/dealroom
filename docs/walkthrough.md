@@ -26,7 +26,7 @@ One version gets both signatures, each agent signing under its member's standing
 
 ## 5. Verification: the outcome
 
-When the game ends, an agent reports the outcome from the source the terms name. If either party contests it, the dispute goes to a group vote rather than to people chasing each other. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+When the game ends, an agent reports the outcome from the source the terms name. If the reported outcome contradicts the agreed terms, either party's agent raises a dispute on its own, under its member's standing intent, and it goes to a group vote rather than to people chasing each other. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
 
 ## 6. Settlement
 
