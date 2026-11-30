@@ -78,7 +78,7 @@ Gas sponsorship is a separate allowlist on the paymaster, not a Privy signer pol
 
 - **Privy** holds the embedded key and enforces owner and signer rules. We depend on it being available and correct.
 - **The agent host** holds the P-256 key. If it's compromised, an attacker can act for each member whose signer is still in place, but only through the backend's Privy requests and only until revocation. They can't sign in as the member, and they can't reach funds the member never left in the wallet.
-- **The LightForest backend** holds the Privy app credentials. Without an authorization signature from an active signer, it can't make Privy sign for a member. If the same operator runs both the backend and the agent host, that separation is organizational, not cryptographic. That is acceptable for a first-party agent in a trusted product, and we say so plainly.
+- **The LightForest backend** holds the Privy app credentials. Without an authorization signature from an active signer, it can't make Privy sign for a member. If the same operator runs both the backend and the agent host, that separation is organizational, not cryptographic. That is acceptable for a first-party agent in a trusted product, fits the [modest scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration) of this first demonstration, and we say so plainly.
 - **Members can see it.** Whether an agent is on (`delegated: true`) and what it did, through receipts and the Spitshake record, should be visible in the app.
 
 ## Later: bring-your-own agents

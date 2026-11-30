@@ -12,7 +12,7 @@ This repository is **documentation only**. It is a design proposal, not an imple
 
 ## Why private, trusted groups
 
-Supervised delegation is easiest to try where mistakes are cheap and people already trust each other: friends, teammates, a league, a neighborhood. In a group like that, membership does the heavy lifting, and the group's own social conventions catch bad behavior. The admin is mostly a **social** role, someone the group already relies on. The cryptography is there to **augment existing social conventions, not replace them**, so the spec prefers speed and UX over formal correctness and Sybil resistance. Group membership itself is out of scope.
+Supervised delegation is easiest to try where mistakes are cheap and people already trust each other: friends, teammates, a league, a neighborhood. In a group like that, membership does the heavy lifting, and the group's own social conventions catch bad behavior. The admin is mostly a **social** role, someone the group already relies on. The cryptography is there to **augment existing social conventions, not replace them**, so the spec prefers speed and UX over formal correctness and Sybil resistance. Group membership itself is out of scope. These limits reflect a deliberately modest first demonstration, not shortcomings of the technique.
 
 ## The five pieces
 
@@ -85,7 +85,7 @@ flowchart TB
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis (transaction costs), why cryptography augments social conventions, trusted groups as the setting, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
+| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis (transaction costs), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |

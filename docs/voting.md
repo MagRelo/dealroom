@@ -6,7 +6,7 @@ A group can vote so that **nobody knows who voted or how**, yet **any member can
 
 The on-chain direction accepted on 29 November 2026 in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded by this page. The strategy survey, measurements, and earlier reasoning in that issue and its [feasibility comment](https://github.com/MagRelo/lightforest-agents/issues/3#issuecomment-7259633876) are still useful background. This page is the current design.
 
-This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is an acceptable trade-off for a trusted group, not a shortcoming.
+This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is a scope choice for a modest first demonstration in trusted groups, not a shortcoming of the technique (see [scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration)).
 
 ## What we use from Semaphore, and what we don't
 
@@ -87,7 +87,7 @@ Any member or agent can, **without trusting the server**:
 
 What members **do** trust the server for is **completeness**: that it did not drop a valid ballot, and that it did not show different members different sets.
 
-The hash-chained log narrows that gap. A voter can confirm their own ballot is in the poll room, by looking up their nullifier and the hash the ingest returned. Members and agents compare the room's head hashes, the same way they check other rooms (see [communication.md](communication.md#envelope-and-hash-chaining)). In a trusted group, "trust the server socially; cheating is visible" is the intended place to land. It is an acceptable trade-off, not a shortcoming.
+The hash-chained log narrows that gap. A voter can confirm their own ballot is in the poll room, by looking up their nullifier and the hash the ingest returned. Members and agents compare the room's head hashes, the same way they check other rooms (see [communication.md](communication.md#envelope-and-hash-chaining)). In a trusted group, "trust the server socially; cheating is visible" is the intended place to land. It is a scope choice for this first demonstration, not a shortcoming of the technique.
 
 A public tally is fine. Anonymity covers who voted and how, not the count.
 
@@ -108,11 +108,11 @@ The vote is a plain value in each proof, so whoever verifies ballots sees the co
 
 For groups under about 8 people, the app should warn that results can reveal individual votes, or default to a mode that leaks less. Which default to pick is open.
 
-Hiding the counts themselves (for example, reporting only "quorum met" and "passed") is possible later if a group wants it. It is not the default. A public tally is an accepted part of this design.
+Hiding the counts themselves (for example, reporting only "quorum met" and "passed") is possible later if a group wants it. It is not the default. A public tally is part of this first demonstration's scope.
 
-## Trade-offs, accepted for trusted groups
+## Scope choices for a first demonstration
 
-These are deliberate choices, not shortcomings. See [design-principles.md](design-principles.md).
+These are deliberate scope choices for a modest first demonstration, not shortcomings of the technique. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 
 - **The admin has a role.** The admin maintains the Merkle tree, freezes membership when a poll opens, and executes the outcome. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 - **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays hidden. Small groups can still leak individual votes from the tally, which is why the disclosure modes above exist.

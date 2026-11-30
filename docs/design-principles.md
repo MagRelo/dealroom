@@ -47,7 +47,22 @@ Most of the trust in LightForest comes from **who is in the group**. Members kno
 
 **How group membership is established and managed is outside the scope of these docs.** The specs here assume a group already exists, its member list is right, and it has an admin.
 
-## 4. Derived principles
+## 4. Scope: a deliberately modest first demonstration
+
+The larger point is that agents can find value: under supervision, they capture the transaction-cost value a human in the loop leaves on the table. This first demonstration sets out to show only the bare minimum of that point, so its scope is small on purpose. Each limit below is a choice for this first attempt, not a shortcoming of the technique:
+
+- **Small, private groups only.** No open or anonymous communities.
+- **Group membership is out of scope.** The group already exists and knows who its members are.
+- **The admin role is social.** The group relies on the admin rather than on trustless machinery.
+- **Speed and UX over formal guarantees.** No formal correctness or Sybil resistance against a hostile member.
+- **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
+- **The tally is public inside the group,** and in very small groups it can reveal individual votes.
+- **The operator sees metadata,** and a server-side agent holds the keys for the rooms its member authorized.
+- **Few gates on the agent.** The member's limits are the balance they leave in reach and the ability to revoke.
+
+Larger or less trusted settings would need more. That work can wait until the basic point is shown.
+
+## 5. Derived principles
 
 Each principle below follows from a level above: supervision from the purpose, the social admin from the argument, and the speed trade-off and reuse of existing pieces from the trusted setting.
 
@@ -67,20 +82,20 @@ The admin is the person the group already looks to: the commissioner, the organi
 - Open polls, and execute the outcome once quorum is reached.
 - Tally and sign Spitshake dispute resolutions.
 
-The group relies on the admin to do these jobs honestly. **That is an acceptable trade-off in a trusted group, not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own voting commitment is in the tree, see that the number of identities matches the number of people, re-verify every ballot, and confirm their own nullifier is in the poll room. We don't try to make the admin's role trustless.
+The group relies on the admin to do these jobs honestly. **That is part of the [deliberately modest scope](#4-scope-a-deliberately-modest-first-demonstration), not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own voting commitment is in the tree, see that the number of identities matches the number of people, re-verify every ballot, and confirm their own nullifier is in the poll room. We don't try to make the admin's role trustless.
 
 ### Speed and UX over formal guarantees
 
-This is a deliberate trade. LightForest gives up formal correctness, Sybil resistance and similar guarantees in exchange for **speed and a simple experience**. That's acceptable because the groups are trusted and membership carries the trust. When a design choice comes down to "provably correct against a hostile member" versus "fast and simple for friends," we pick fast and simple, and write the trade-off down.
+This is a deliberate trade. LightForest gives up formal correctness, Sybil resistance and similar guarantees in exchange for **speed and a simple experience**. It fits a modest first demonstration, where the groups are trusted and membership carries the trust. When a design choice comes down to "provably correct against a hostile member" versus "fast and simple for friends," we pick fast and simple, and write the trade-off down.
 
-**Write down each trade-off.** Every doc lists what it trades away, framed as a choice for trusted groups.
+**Write down each trade-off.** Every doc lists what it trades away, framed as a scope choice for this first demonstration.
 
 ### Use existing pieces
 
 Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 
-## 5. What this is not
+## 6. What this is not
 
 - It isn't a system for strangers, open DAOs, or anonymous communities.
 - It isn't a membership or identity-verification system.
-- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway or the agent host. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is an accepted trade-off in a trusted group. The docs say what each party can and can't see.
+- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway or the agent host. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is a scope choice for this first demonstration. The docs say what each party can and can't see.
