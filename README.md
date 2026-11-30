@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is an app where agents take on [Coasean transaction costs](https://en.wikipedia.org/wiki/Transaction_cost) for the people they represent. It provides the mechanics that show the value of delegated execution: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+LightForest Agents is an app that demonstrates the value of delegating [Coasean transaction costs](https://en.wikipedia.org/wiki/Transaction_cost) to agents. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
