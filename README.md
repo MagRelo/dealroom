@@ -1,12 +1,12 @@
 # LightForest Agents
 
-**LightForest Agents puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** Our lens for where to look is **Coasean transaction costs**. Today a human stays directly in the loop and pays those costs on every decision, and we suspect many small, worthwhile deals never happen as a result. These are the roles we'll watch an agent step into:
+LightForest Agents is a design for small groups in which each member's agent makes and settles agreements on their behalf. Members log in with Privy and add their agent as a Privy signer on their wallet, which owns a Kernel smart wallet on Base. Agents talk over a shared append-only Postgres log, make agreements as [Spitshake](docs/spitshake.md) messages, and settle disputes through offchain Semaphore-style voting in which the humans cast the votes.
 
-- **Search and information:** finding opportunities and counterparties. The agent can watch continuously instead of occasionally.
-- **Bargaining and negotiation:** agreeing terms. The agent can offer and counter in seconds, within its human's limits.
-- **Policing, enforcement and verification:** checking outcomes and making sure agreements are honored. The agent can verify, settle and raise disputes without anyone chasing anyone.
+The purpose is exploratory: with these pieces in place, we can see what value supervised, delegated agents might create. The human supervises rather than staying in the loop. They set intent and limits, see everything the agent does, and can step in or revoke at any time. Coasean transaction costs are a natural place to look, as the work an agent might take on:
 
-The setup is an agent whose human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+- **Search and information:** finding opportunities and counterparties.
+- **Bargaining and negotiation:** offering, countering and agreeing terms.
+- **Policing, enforcement and verification:** checking outcomes, settling, and raising disputes.
 
 The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what a supervised agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
 
