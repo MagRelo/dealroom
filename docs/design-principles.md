@@ -2,6 +2,14 @@
 
 LightForest is meant for **trusted groups of people who already know each other**: friends, teammates, a neighborhood, a league. It isn't built for open or anonymous communities, and these docs shouldn't be read as if it were. Every other doc in this repo assumes the principles on this page.
 
+## The higher purpose
+
+**The hypothesis:** a lot of value becomes available once people are comfortable delegating to agents. Today most of that value goes uncaptured, because a human stays directly in the loop on every decision. An agent that can act on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step ever could.
+
+LightForest is a way to **demonstrate that additional value**: what an agent creates when the human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+
+Trusted groups make a good place to run that demonstration. The stakes are low, the people are known, and the group's social conventions catch mistakes. The first use case, betting on sports with friends, is a low-stakes way to show it. The point isn't the betting. It's showing, with real decisions and real (small) money, how much more an agent under supervision can do than a human in the loop.
+
 ## The argument
 
 **Cryptography exists to augment existing social tendencies.**
