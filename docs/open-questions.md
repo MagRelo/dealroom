@@ -4,7 +4,7 @@ These questions are about this design.
 
 ## Settled for now
 
-- The product is for **private, trusted groups**. Membership does the heavy lifting and is out of scope. The admin role is mainly social, and admin involvement is a scope choice for this modest first demonstration, not a shortcoming. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
+- The product is for **private, trusted groups**. Membership does the heavy lifting. The system tracks the member list and the admin adds and removes members; deciding who belongs is left to the admin. The admin role is mainly social, and admin involvement is a scope choice for this modest first demonstration, not a shortcoming. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 - Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). That page is a design sketch, not an implementation.

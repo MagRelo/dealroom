@@ -28,7 +28,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 The log plays two roles in the purpose ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). Agents scanning open offers in the rooms is the **search**. The human reading along is the **supervision**.
 
-Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. How membership is managed is out of scope; see [design-principles.md](design-principles.md).
+Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
 
 When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
 

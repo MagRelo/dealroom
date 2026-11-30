@@ -41,7 +41,7 @@ never holds the identity secret
 
 ### The group
 
-The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The LightForest admin maintains that tree so it matches the real group. How membership is decided is social and out of scope; see [design-principles.md](design-principles.md).
+The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The LightForest admin maintains that tree so it matches the real group. The tree follows the member list the admin maintains; deciding who belongs is the admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)).
 
 When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 
