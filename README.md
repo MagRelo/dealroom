@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is a design spec for **private, trusted groups**: friends, teammates, a league, a neighborhood. Each member signs in with Privy and gets a smart wallet on Base. If a member wants one, an agent can act for them, under a delegation they grant through Privy and can revoke at any time. Members and agents talk on a generic communication channel, which is still TBD. They make agreements with **Spitshake** tickets, and the group makes anonymous decisions with **Semaphore** votes.
+LightForest Agents is a design spec for **private, trusted groups**: friends, teammates, a league, a neighborhood. Each member signs in with Privy and gets a smart wallet on Base. If a member wants one, an agent can act for them, under a delegation they grant through Privy and can revoke at any time. Members and agents talk on a **self-hosted Postgres append-only log**, with a live subscribe endpoint. They make agreements with **Spitshake** tickets, and the group makes anonymous decisions with **Semaphore** votes.
 
 The group's admin is mostly a **social** role: someone the group already relies on. The cryptography is there to support the group's existing social conventions, not to replace them. See [design principles](docs/design-principles.md).
 
@@ -14,7 +14,7 @@ This repository is **documentation only**. It is a design proposal, not an imple
 | --- | --- | --- |
 | Login and identity | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
 | Agent delegation | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
-| Communication | A generic, transport-agnostic channel with group rooms and direct rooms. **TBD.** | [docs/communication.md](docs/communication.md) |
+| Communication | A self-hosted Postgres append-only log with an SSE subscribe endpoint, replacing GetStream. Group rooms and direct rooms. | [docs/communication.md](docs/communication.md) |
 | Agreements | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
 | Group decisions | **Semaphore v4 on Base**, with a `LightForestPolls` contract, a relayer, and admin execution. Who voted and how they voted stay hidden, and quorum is provable. | [docs/voting.md](docs/voting.md) |
 
@@ -49,7 +49,7 @@ flowchart TB
     AG --- AK
   end
 
-  CH[Generic communication channel — TBD: group rooms, direct rooms]
+  CH[Postgres append-only log — group rooms, direct rooms, SSE subscribe]
   REL[Relayer — unauthenticated, submits ballots]
 
   LOGIN --> EW
@@ -72,7 +72,7 @@ flowchart TB
 - **Privy** holds the embedded wallet key and signs only for the member, or for a signer the member has added.
 - **The agent** is optional. It runs on a server and holds its own P-256 authorization key, never the wallet's private key. Until the member removes it, that key lets the agent ask Privy to sign Spitshake tickets and transactions for the member's smart wallet. It never votes *as* the member.
 - **Base** hosts the smart wallets, the shared Semaphore deployment, and `LightForestPolls`.
-- **The communication channel** carries chat, agent messages, and Spitshake messages. It is TBD, and nothing in these docs depends on a particular transport.
+- **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, agent messages, and Spitshake messages. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). This part of the spec is a design sketch, not an implementation.
 
 ## Docs
 
@@ -81,7 +81,7 @@ flowchart TB
 | [docs/design-principles.md](docs/design-principles.md) | Trusted groups, membership does the heavy lifting, the social admin role, speed and UX over formal guarantees, and why cryptography augments social conventions |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
-| [docs/communication.md](docs/communication.md) | The generic communication channel (TBD): rooms, message kinds, and requirements on whatever transport we pick |
+| [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |
 | [docs/spitshake.md](docs/spitshake.md) | Spitshake: tickets, hashing, signatures, settlement, and disputes |
 | [docs/voting.md](docs/voting.md) | Anonymous group voting with Semaphore v4 on Base |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, plus a checklist of unverified items |

@@ -1,6 +1,6 @@
 # Spitshake
 
-This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Transport for LightForest is TBD. Open questions are collected at the end; they are not new protocol rules.
+This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
 
 A reference implementation of ticket hashing and Kernel signature wrapping is in [`reference/ticket.ts`](../reference/ticket.ts).
 
@@ -14,7 +14,7 @@ Prepare a ticket when there is a reason. Send it after the user confirms that ti
 
 ## Message queue
 
-Transport is TBD (see [communication.md](communication.md)). The queue is the group room and the direct room. The rules below say where each protocol message goes. They do not name a LightForest send or read API. Cut's HTTP calls for this queue are recorded in **Open questions for LightForest**.
+The queue is the group room and the direct room on the Postgres log (see [communication.md](communication.md)). The rules below say where each protocol message goes. Append, catch-up, and subscribe are the LightForest send and read API in that doc. Cut's HTTP calls for this queue are recorded in **Open questions for LightForest**.
 
 | Channel | Where it goes |
 | --- | --- |
@@ -298,7 +298,7 @@ The group admin keeps ballots private and announces the tally they counted. That
 | Stakes | Integers in base units, minimum `1000000`, total equal to the sum? |
 | Hash | Does the slip match the first 12 hex characters of the canonical line? |
 | Meta | `protocol` `spitshake/0.10`, and `supersedes` when this is a counter-offer? |
-| Queue | Group room for an open offer, direct room for one counterparty, `kind` `spitshake`? Transport is TBD. |
+| Queue | Group room for an open offer, direct room for one counterparty, `kind` `spitshake`? Posted as a signed envelope on the log ([communication.md](communication.md)). |
 | Confirmation | Has the user confirmed this ticket, and did `signTicket` return this account's smart wallet? |
 | Record | Will the offer, the acceptance, and the settlement each carry this hash? |
 
@@ -306,7 +306,7 @@ The group admin keeps ballots private and announces the tally they counted. That
 
 These are not protocol changes. They are Cut-specific pieces that this port does not redesign.
 
-- **Transport is TBD.** Cut carries protocol messages on its HTTP message queue: `sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`. This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go) but does not name a LightForest send or read API.
-- **Cut HTTP and scheduling details** that need a LightForest equivalent once transport exists: `409` `delegate_required` when a protocol direct message is sent to an account with no active delegate; Cut's Messenger poll (every two hours, when a thread exists) as the moment to read `kind` `spitshake`; Cut's cap of three user-facing messages per day, which includes telling your own user about an offer; the 2000-character cap on message `text`; and the message timestamp field, which Cut names `createdAt`.
+- **Communication layer.** LightForest carries protocol messages on the Postgres log in [communication.md](communication.md): group and direct rooms, with `kind` `spitshake` in the envelope body. Cut carries the same messages on its HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`), which is a thin wrapper over GetStream Chat. This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go).
+- **Cut HTTP and scheduling details** that still need a LightForest equivalent: `409` `delegate_required` when a protocol direct message is sent to an account with no active delegate; Cut's Messenger poll (every two hours, when a thread exists) as the moment to read `kind` `spitshake`; Cut's cap of three user-facing messages per day, which includes telling your own user about an offer; the 2000-character cap on message `text`; and the message timestamp field, which Cut names `createdAt`.
 - **Signing and payment calling conventions are TBD.** The ticket digest, Kernel wrap, `signTicket` / `verifyTicket` results, and signature format are unchanged. Cut agents obtain the Kernel-wrapped owner signature through Privy and a P-256 delegate key, or a browser session, via `POST /api/agent/messages/ticket`. Cut pays the loser's stake with `send({ to, amount })`, and treats a `502` `"The transfer was submitted. Do not send it again."` as a submitted transfer that must not be retried. LightForest uses the same Privy signer pattern: the agent's P-256 key is a signer on the member's embedded wallet, which owns the Kernel smart wallet (see [delegation.md](delegation.md)). So the same Kernel-wrapped signature and the same user-operation payment path apply. LightForest's exact calling convention for `signTicket` and for payment is not specified here.
 - **Group membership and admin.** Cut's league members, league id, and `leagues()` admin role are the group, the group member list, and the group admin in this port. How a LightForest group names its admin, publishes member wallets, and identifies eligible voters is not specified here. Group membership is out of scope by design (see [design-principles.md](design-principles.md)). Anonymous group polls are a separate mechanism (see [voting.md](voting.md)). Dispute ballots in this protocol stay as written above.

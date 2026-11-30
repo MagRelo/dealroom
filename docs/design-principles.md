@@ -14,6 +14,7 @@ Each piece of the stack follows that pattern:
 | --- | --- | --- |
 | "I'll vouch for them." Someone is in the group because the group knows them. | Nothing. Membership stays social and is out of scope. | Below |
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
+| "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
 | "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
 | "Let's vote, but nobody has to say how." | A Semaphore ballot that hides who voted and how, prevents double votes, and still proves quorum. | [voting.md](voting.md) |
 | "The organizer makes the call." | The admin executes the outcome, and members can check it against an on-chain count. | [voting.md](voting.md) |
@@ -45,7 +46,7 @@ This is a deliberate trade. LightForest gives up formal correctness, Sybil resis
 
 In practice that means:
 
-- **Use existing pieces.** Use Privy for login and delegation, the shared Semaphore deployment for voting, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product.
+- **Use existing pieces.** Use Privy for login and delegation, a Postgres log of the kind Cut already runs, the shared Semaphore deployment for voting, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product.
 - **Use as few gates as possible.** A trusted agent acts under the delegation the member granted. The member's real limits are the balance they leave in reach and the ability to revoke. See [delegation.md](delegation.md).
 - **Write down each trade-off.** Every doc lists what it trades away, framed as a choice for trusted groups.
 
