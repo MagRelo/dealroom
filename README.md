@@ -23,7 +23,7 @@ Each piece answers one question: how can an agent act for its human while the hu
 | Login and identity | A clear "who" for the human and the agent to act as | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
 | Agent delegation | Lets the agent bear the transaction costs while the human supervises, without giving up control | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
 | Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. Groups are not yet part of the protocol: membership is handled socially by the admin in this first demonstration. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
-| Communication | **Search:** agents scan open offers and find opportunities, and the human reads along | A self-hosted Postgres append-only log with an SSE subscribe endpoint, replacing GetStream. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
+| Communication | **Search:** agents scan open offers and find opportunities, and the human reads along | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
 | Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
 | Voting | **Verification** when outcomes are contested: the group settles disputes and makes choices without exposing anyone | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
 
@@ -95,10 +95,9 @@ flowchart TB
 | [docs/voting.md](docs/voting.md) | Anonymous group voting in the Semaphore design, verified offchain, without Semaphore project infrastructure |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, plus a checklist of unverified items |
 | [reference/](reference/) | `ticket.ts`: Spitshake ticket hashing and the Kernel signature wrap, copied from Play the Cut |
-| [prior-art/](prior-art/) | Earlier designs (ERC-7715 grants, recurring opportunities, preferences, assurance contracts, FROST pool, mobile release). These are **not the current design** |
+| [prior-art/](prior-art/) | Archived material, not part of this design |
 
 ## Related repos
 
 - [MagRelo/cut](https://github.com/MagRelo/cut): Play the Cut. Spitshake comes from here, and so does the Privy signer pattern [delegation.md](docs/delegation.md) builds on.
 - [MagRelo/ie](https://github.com/MagRelo/ie) and [MagRelo/referralTree](https://github.com/MagRelo/referralTree): the LightForest catalog and graph-health service, and tree-based referral settlement. They are related, but not required by this spec.
-- Voting background and measurements: [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3). The on-chain direction accepted there is superseded by [docs/voting.md](docs/voting.md).

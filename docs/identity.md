@@ -15,7 +15,7 @@ LightForest uses Privy as its authentication provider. Privy groups its login me
 
 **Mobile.** The app is Expo / React Native. Privy's Expo SDK is `@privy-io/expo`. Privy's install guide says it needs an Expo **development build** with the New Architecture enabled, and that it doesn't run in Expo Go ([installation](https://docs.privy.io/basics/react-native/installation)). In React Native, passkey login is `loginWithPasskey({ relyingParty })`. `relyingParty` is the origin that serves our Apple App Site Association and Digital Asset Links files ([passkey login](https://docs.privy.io/authentication/user-authentication/login-methods/passkey)), so LightForest needs a domain that serves those files.
 
-**Ask only when it's needed.** Signing in shouldn't require funding a wallet, turning on an agent, or syncing contacts. Each of those is offered when it first matters. This idea carries over from the archived [onboarding](../prior-art/onboarding.md) design.
+**Ask only when it's needed.** Signing in shouldn't require funding a wallet, turning on an agent, or syncing contacts. Each of those is offered when it first matters.
 
 ## Wallets
 
@@ -39,7 +39,7 @@ LightForest uses Privy as its authentication provider. Privy groups its login me
 Voting needs a second, unlinkable identity. If it could be derived from anything the agent or LightForest can reproduce, the operator could match ballots to people. So:
 
 - **Don't derive it from an embedded-wallet signature.** A signer, such as the agent, can ask Privy for the same signature. That reasoning is ours and isn't stated in Privy's docs, but it follows from how signers work.
-- **Preferred: a passkey PRF.** Derive `HKDF(PRF(passkey, "lightforest-semaphore-v1"), groupId)` on the phone, as issue #3 proposes. **Unverified:** whether Privy's passkey login exposes the WebAuthn PRF extension, and whether the passkey Privy registers can be reused for PRF from our own code. If not, the app can register its own passkey under the same relying party only for PRF, or use the fallback below.
+- **Preferred: a passkey PRF.** Derive `HKDF(PRF(passkey, "lightforest-semaphore-v1"), groupId)` on the phone. **Unverified:** whether Privy's passkey login exposes the WebAuthn PRF extension, and whether the passkey Privy registers can be reused for PRF from our own code. If not, the app can register its own passkey under the same relying party only for PRF, or use the fallback below.
 - **Fallback:** generate a random identity and keep it in the platform keystore (for example Expo SecureStore). If the device is lost, the admin rotates the member's commitment.
 
 ## Trust boundaries

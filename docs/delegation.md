@@ -6,8 +6,6 @@ Agents are optional. A member without one does all of this in the app.
 
 This is a design proposal. Privy behavior was checked against [docs.privy.io](https://docs.privy.io) on 30 November 2026. The end-to-end pattern is the one Play the Cut runs ([`spec/agent/access.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/access.md), [`spec/agent/agents.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/agents.md)). Items marked **unverified** weren't confirmed in either.
 
-This replaces the earlier ERC-7715 spending-grant design, now archived in [prior-art/permissions.md](../prior-art/permissions.md).
-
 ## What you're delegating
 
 You're handing the agent the day-to-day **transaction-cost work**: search (finding opportunities you'd want), negotiation (offers, counters, terms) and verification (checking outcomes, settling, handling disputes). It works under your standing intent and limits. You supervise: you see what it did and can step in or revoke at any time. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
@@ -64,7 +62,7 @@ That is Cut's flow, renamed:
 
 ## What we restrict, and what we don't
 
-We carry forward the decision made in the earlier design: **trust the agent and keep restrictions to a minimum.** We don't invent per-contract allowlists, per-action caps, or "ask me every time" modes. The member's real limits are:
+**Trust the agent and keep restrictions to a minimum.** We don't invent per-contract allowlists, per-action caps, or "ask me every time" modes. The member's real limits are:
 
 - **The balance they leave in the smart wallet.**
 - **Revocation**, which is always one tap away.

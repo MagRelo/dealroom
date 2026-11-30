@@ -2,9 +2,7 @@
 
 A group can vote so that **nobody knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** then carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
 
-**Decision (30 November 2026): Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
-
-The on-chain direction accepted on 29 November 2026 in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded by this page. The strategy survey, measurements, and earlier reasoning in that issue and its [feasibility comment](https://github.com/MagRelo/lightforest-agents/issues/3#issuecomment-7259633876) are still useful background. This page is the current design.
+**Design: Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
 
 This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is a scope choice for a modest first demonstration in trusted groups, not a shortcoming of the technique (see [scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration)).
 
@@ -65,7 +63,7 @@ The phone sends the ballot to an **unauthenticated ingest** on the LightForest g
 The ingest then:
 
 1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the vote is in the option range.
-2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the issue #3 measurements).
+2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) measurements).
 3. Inserts the nullifier into a Postgres table with a unique constraint on `(poll_id, nullifier)`. That table takes the place of a contract's nullifier set. A second insert with the same pair is a double vote and is rejected.
 4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
 
@@ -133,7 +131,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 
 Offchain verification has no gas cost. A 50-person poll does not need a funded relayer or a Base transaction.
 
-Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in issue #3. The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
+Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
 
 ## Next steps (nothing deployed)
 
@@ -144,11 +142,11 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 5. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
 6. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 
-## On-chain variant considered
+## On-chain alternative
 
-Issue #3 accepted Semaphore v4 on Base directionally, with a `LightForestPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). That variant is not the current design. It would have cost about **$0.003 per vote** on Base (a `LightForestPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
+An on-chain version would use Semaphore v4 on Base, with a `LightForestPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). It would cost about **$0.003 per vote** on Base (a `LightForestPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
 
-The shared Semaphore v4.14.5 contracts that variant would have used, exact-match verified on Sourcify, with no owner and not upgradeable, are still on Base mainnet (and the same addresses exist on Base Sepolia). They are recorded here only as prior context:
+That version would use the shared Semaphore v4.14.5 contracts, exact-match verified on Sourcify, with no owner and not upgradeable, on Base mainnet (the same addresses exist on Base Sepolia). This design doesn't use them:
 
 | Contract | Base mainnet address |
 | --- | --- |
