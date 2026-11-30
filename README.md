@@ -1,10 +1,10 @@
 # LightForest Agents
 
-LightForest Agents is an app that demonstrates the value of delegating to agents the costs of getting a deal done: finding a counterparty, agreeing terms, and making sure the agreement is honored. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+LightForest Agents is an app that demonstrates how much more gets done when people delegate to agents: far more deals found, agreed and honored than anyone would ever take on by hand, potentially a thousand times more. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
-The agent can take on each of those costs:
+The agent takes on each part of that work:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering, and agreeing on terms.
