@@ -1,12 +1,14 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Architecture
 
-This is the intended product shape, not a built system. **Communication layer: TBD.** See [transport.md](transport.md). Spending grants are in [permissions.md](permissions.md). Signup is in [onboarding.md](onboarding.md). Personality and preferences are in [preferences.md](preferences.md).
+This is the intended product shape, not a built system. **Communication layer: TBD.** See [transport.md](../docs/communication.md). Spending grants are in [permissions.md](permissions.md). Signup is in [onboarding.md](onboarding.md). Personality and preferences are in [preferences.md](preferences.md).
 
 ## Goals
 
 - A mobile app that feels like a messaging app.
 - One passkey smart wallet per user, held only on the phone: identity root for the chat inbox, on-chain actions, and agent authorization.
-- Chat, the agent's messages to its own user, and a small group status travel on the communication layer, which is TBD. The agent is authorized with the passkey and is revocable. See [transport.md](transport.md). There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md).
+- Chat, the agent's messages to its own user, and a small group status travel on the communication layer, which is TBD. The agent is authorized with the passkey and is revocable. See [transport.md](../docs/communication.md). There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md).
 - Agents are optional. Agentless users have a chat inbox and handle each cycle in the group themselves.
 - A first-party LightForest agent is the default for people who turn an agent on. It runs fully on a server (phones cannot reliably run background agents). An on-device agent was considered and declined for now. The protocol stays open so a bring-your-own agent can join later, on the same communication layer once one is chosen.
 - In v1, an [opportunity](opportunity-discovery.md) is mostly a dynamic recurring subscription a friend group already shares (for example a fantasy league on an external service). The first-party agent helps its own user through each cycle — nudge, join or pay, suggest picks, confirm — in ways that respect the user's [profile and per-opportunity preferences](preferences.md).
@@ -49,7 +51,7 @@ The node app is created only if the user turns the agent on. The passkey authori
 
 A user who never turns the agent on has only the phone. They can still chat, see group status, and handle join, pay, and picks themselves.
 
-How messaging authorization, history, and revocation are implemented depends on the communication layer, which is TBD. See [transport.md](transport.md).
+How messaging authorization, history, and revocation are implemented depends on the communication layer, which is TBD. See [transport.md](../docs/communication.md).
 
 ## First-party agent, then BYO
 
@@ -78,7 +80,7 @@ On-chain work stays on Base (Base Sepolia for tests):
 
 ## Trust boundaries
 
-- Trust properties of the communication layer (who can read plaintext, what metadata an operator can see, how revocation lands) are TBD until a layer is chosen. See [transport.md](transport.md).
+- Trust properties of the communication layer (who can read plaintext, what metadata an operator can see, how revocation lands) are TBD until a layer is chosen. See [transport.md](../docs/communication.md).
 - If the first-party agent is on, the agent host can decrypt conversations that agent is authorized to receive — because the user granted that access with their passkey, and can revoke it. The user profile, per-opportunity overrides, and learned notes also live on the server, because that is where the agent runs. Minimize logs. Do not share transcripts or raw preferences with third parties, including other agents.
 - A compromised agent can message consented friends and spend what the ERC-7715 grant still allows. It cannot use the passkey, and it cannot reach funds that were never left within reach. The user can revoke the grant and the agent's messaging access from the phone.
 - LightForest listings are public or semi-public. Preference data, learned notes, and friend-fit scores are not.

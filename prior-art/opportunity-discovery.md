@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Opportunities
 
 In v1, an opportunity is less a one-off deal agents hunt for, and more a **dynamic recurring subscription** a group of friends already shares. Think of a fantasy league, a weekly night, a seasonal run: the same circle, a deadline that comes back around, and each person's agent helping them get in, pay, and finish their part before time is up.

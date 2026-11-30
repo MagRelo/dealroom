@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Assurance contracts
 
 This remains a **later** way to form a new group collab: a **conditional commitment**, not a hop-and-hope signup. v1 does not assemble groups through an agent-to-agent protocol. It assumes the friends already share a [recurring subscription](opportunity-discovery.md), and coordination is a small in/out status in the group chat. When we do need a new night to happen only if enough people pledge, the human card is a pledge: money (or a stake) moves into escrow on Base, and the collaboration activates only if enough parties commit by a deadline. Otherwise everyone who pledged is refunded.
@@ -51,7 +53,7 @@ Matt Lovan noted that [FROST](https://www.rfc-editor.org/rfc/rfc9591.html) and m
 - An **assurance contract** is an *economic* threshold. People pledge into escrow; the collaboration executes only if at least k of n commit by the deadline; otherwise everyone who pledged is refunded. The classic form is Kickstarter-style; Tabarrok's dominant assurance contract adds a refund bonus. See the sections above. v1 in this spec is this shape: each party deposits their own stake.
 - **FROST** (Flexible Round-Optimized Schnorr Threshold, [RFC 9591](https://www.rfc-editor.org/rfc/rfc9591.html)) is an *authority* threshold. k of n parties each hold only a key share; their partial signatures combine into one valid Schnorr signature, and the full private key never exists. [Chorus](https://synthesis.mandate.md/projects/chorus-020a) runs that ceremony over an encrypted message transport, inside a human ERC-7710 delegation. Credit and links: [architecture.md](architecture.md#prior-art--inspiration).
 
-A possible combination, not a v1 commitment: a group's agents hold a FROST-shared key over a pledge pool. Each agent's partial signature *is* its commitment. When k signatures are produced, the pool executes (for example, the escrow activates or a shared account pays into the listing). Agents can run the rounds over the same consent-gated threads (communication layer TBD; see [transport.md](transport.md)).
+A possible combination, not a v1 commitment: a group's agents hold a FROST-shared key over a pledge pool. Each agent's partial signature *is* its commitment. When k signatures are produced, the pool executes (for example, the escrow activates or a shared account pays into the listing). Agents can run the rounds over the same consent-gated threads (communication layer TBD; see [transport.md](../docs/communication.md)).
 
 Caveats:
 
