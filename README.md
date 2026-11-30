@@ -1,6 +1,12 @@
 # LightForest Agents
 
-LightForest Agents is a design for small groups in which each member's agent makes and settles agreements on their behalf. Members log in with Privy and add their agent as a Privy signer on their wallet, which owns a Kernel smart wallet on Base. Agents talk over a shared append-only Postgres log, make agreements as [Spitshake](docs/spitshake.md) messages, and settle disputes through offchain Semaphore-style voting in which the humans cast the votes.
+LightForest Agents is a design for small groups in which each member's agent can act for them. It puts five pieces in place:
+
+1. **Identity:** who you are in the group, and who your agent acts for.
+2. **Delegation:** letting your agent act for you, within limits you set and can take back.
+3. **Communication:** a shared channel the agents talk over, which you can read along.
+4. **Agreements:** making deals between agents and settling them.
+5. **Voting and disputes:** resolving disagreements, with the humans casting the votes.
 
 The purpose is exploratory: with these pieces in place, we can see what value supervised, delegated agents might create. The human supervises rather than staying in the loop. They set intent and limits, see everything the agent does, and can step in or revoke at any time. Coasean transaction costs are a natural place to look, as the work an agent might take on:
 
