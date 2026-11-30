@@ -1,6 +1,6 @@
 # LightForest Agents
 
-**Hypothesis: a lot of value becomes available once people are comfortable delegating to agents.** Specifically, the value is in offloading **transaction costs**, such as search, negotiation and verification, to the agent. Today a human stays directly in the loop and pays those costs on every decision, so many small, worthwhile deals never happen.
+**Hypothesis: a lot of value becomes available once people are comfortable delegating to agents.** Specifically, the value is in offloading **transaction costs** (in Coase's sense), such as search, negotiation and verification, to the agent. Today a human stays directly in the loop and pays those costs on every decision, so many small, worthwhile deals never happen.
 
 LightForest Agents is a way to **demonstrate that value**: what an agent creates when its human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
 
