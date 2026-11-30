@@ -56,7 +56,7 @@ The setting is a means, not the goal. Trusted groups are where supervised delega
 Most of the trust in LightForest comes from **who is in the group**. Members know each other, someone they know vouched for them, and the admin is a person the group already relies on. That social layer covers things a system for strangers would have to prove cryptographically:
 
 - **Sybil resistance.** One person per member, because the group knows who its members are.
-- **An honest admin.** The admin manages membership and carries out group decisions.
+- **An honest admin.** The admin manages membership and carries out the results of group votes.
 - **Good-faith participation.** The general expectation that members aren't trying to game the group.
 
 **How group membership is established and managed is outside the scope of these docs.** The specs here assume a group already exists and its member list is right. **Every group has an admin**, and the admin's id is always known from the group.
