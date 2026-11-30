@@ -11,7 +11,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
-The gateway in front of the table does four jobs: Privy and membership checks, append and read, content-free Expo push, and the unauthenticated Semaphore ballot relayer on a **separate route**.
+The gateway in front of the table does four jobs: Privy and membership checks, append and read, content-free Expo push, and an unauthenticated **ballot ingest** on a **separate route**. The ingest verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 ## What travels on it
 
@@ -20,21 +20,24 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Human chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. |
 | Agent ↔ its own member | Agent ↔ the member it acts for | Nudges, questions, approval requests, and a digest of what the agent did. The app shows this as "your agent." |
 | Spitshake protocol messages | Agent or member ↔ agent or member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
-| Poll announcements and results | Admin → group room | A pointer to the on-chain poll (question, options, deadline, quorum, disclosure mode) and later the result. See [voting.md](voting.md). |
+| Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
+| Ballots | Phone → ingest → poll room | The gateway verifies the proof, records the nullifier, and appends the ballot and its proof. The voter is not the sender. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | Agent or member → group room | A small "who's in / who's done" line. An agent posts only its own member's status. |
 
-**Semaphore ballots don't travel on this log.** The phone sends them to an unauthenticated relayer on a separate route, so the log never records a ballot tied to a sender. See [The relayer](#the-relayer) and [voting.md](voting.md#the-relayer).
+**Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone sends the proof to an unauthenticated ingest on a separate route, so the request is not tied to a Privy session. After the gateway verifies the proof and records the nullifier, it appends the ballot and its proof to the poll room with no session info. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. How membership is managed is out of scope; see [design-principles.md](design-principles.md).
 
+When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
+
 ## Envelope and hash-chaining
 
-Every post is a signed envelope. The table stores the envelope and some denormalized fields used for validation and cursors.
+Every post is a signed envelope. The table stores the envelope and some denormalized fields used for validation and cursors. In a poll room the sender is a well-known gateway identity, not a member; see [Ballot ingest](#ballot-ingest).
 
 ```
 {
   v, groupId, room,
-  sender,          // smart wallet address
+  sender,          // smart wallet address, or the gateway in a poll room
   senderSeq,       // this sender's next sequence number in this room
   prevSelf,        // hash of this sender's previous envelope, or null if first
   seen: [hash...], // latest envelope hashes this sender had seen in the room
@@ -82,6 +85,15 @@ create index on lf_messages (group_id, room, seq);
 -- The API role can insert and select, but cannot edit or delete rows.
 revoke update, delete on lf_messages from app_role;
 
+-- One accepted ballot per member per poll. See voting.md.
+-- The unique pair is the double-vote check; the ballot itself lives in lf_messages.
+create table lf_nullifiers (
+  poll_id   text not null,
+  nullifier text not null,
+  primary key (poll_id, nullifier)
+);
+revoke update, delete on lf_nullifiers from app_role;
+
 create function lf_notify() returns trigger as $$
 begin
   perform pg_notify('lf', json_build_object(
@@ -97,7 +109,7 @@ create trigger lf_notify after insert on lf_messages
 
 ## HTTP API
 
-A thin LightForest gateway exposes four endpoints. They are the concrete form of `append`, `read`, `subscribe`, and `head`.
+A thin LightForest gateway exposes four endpoints for ordinary rooms. They are the concrete form of `append`, `read`, `subscribe`, and `head`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -106,7 +118,7 @@ A thin LightForest gateway exposes four endpoints. They are the concrete form of
 | `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
 | `GET` | `/groups/:g/rooms/:r/head` | The room's latest `{ seq, hash }`. |
 
-All four require auth and a group membership check, as below.
+All four require auth and a group membership check, as below. Poll rooms are read-only for members and agents: `GET` works, `POST .../messages` does not. Ballots enter through the unauthenticated ingest below, not through this append path.
 
 ## Subscribe
 
@@ -195,13 +207,30 @@ These are optional later steps, in increasing order. They are not part of the fi
 3. **Checkpoint each room's head hash** daily or per poll, on Base (about $0.0005 each, measured 30 November 2026; treat as an order of magnitude) or with a witnessed log such as [Sigsum](https://www.sigsum.org/services/) or [Tessera](https://blog.transparency.dev/tessera-v1-0-is-here). Withholding or a split view then becomes provable after the fact.
 4. **Peer-to-peer, longer term**, with member agents as always-on replicas (Hypercore/Autobase, or similar). Phones still need a reachable peer, especially on iOS.
 
-## The relayer
+## Ballot ingest
 
-The Semaphore ballot relayer runs on the **same gateway, as a separate unauthenticated route**. It must log nothing that links a ballot to a session. Ballots never go in `lf_messages`. See [voting.md](voting.md#the-relayer).
+The ballot ingest runs on the **same gateway, as a separate unauthenticated route**. It is not a chain relayer. It verifies a Semaphore-style proof offchain, records the nullifier, and appends the ballot to the poll room. See [voting.md](voting.md#the-gateway).
+
+```
+POST /groups/:g/polls/:p/ballots
+```
+
+The body is the proof and its public signals: the frozen root, the vote as the message, the poll id as the scope, and the nullifier. There is no Privy token and no member sender. The gateway:
+
+1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
+2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
+3. Inserts `(poll_id, nullifier)` into `lf_nullifiers`. The primary key rejects a double vote.
+4. Appends a signed envelope to the poll room (`poll:<pollId>`). The `sender` is a well-known gateway identity, not a member. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `senderSeq` and `prevSelf` form one hash chain for the room.
+
+It returns `{ seq, hash }` so the voter can later confirm their nullifier is in the log. Failed checks return an error and do not insert a row.
+
+The ingest must log nothing that links a ballot to a session, an IP address, or other request metadata. Members do not treat the gateway's envelope signature as a validity proof. They re-verify each ZK proof against the frozen root, recount, and compare head hashes.
+
+Per-ballot push is not required. A content-free push when a poll opens, and another when it closes, is enough. A push on every ballot would leak timing without naming a voter.
 
 ## Requirements this design covers
 
-1. **Group rooms and direct rooms**, as above. Spitshake's channel rules depend on this split.
+1. **Group rooms and direct rooms**, as above. Spitshake's channel rules depend on this split. **Poll rooms** hold verified ballots; only the gateway appends there.
 2. **Agents as participants, by consent.** An agent can read and post only while authorized, and stops when revoked.
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
 4. **Sender bound to a member.** The envelope is signed by the member's smart wallet, or by their agent acting through the Privy signer. Spitshake tickets also carry their own signatures inside `body`.

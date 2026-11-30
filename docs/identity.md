@@ -32,7 +32,7 @@ LightForest uses Privy as its authentication provider. Privy groups its login me
 
 - A member is **a smart wallet the group admin has added to the group**. How the admin decides who belongs is social and out of scope. See [design-principles.md](design-principles.md).
 - A member may or may not have an **agent**. Members without one do everything in the app themselves.
-- A member has a **separate Semaphore identity for each group** for voting. It is deliberately *not* linked to the smart wallet. See [voting.md](voting.md) and the section below.
+- A member has a **separate Semaphore identity for each group** for voting. It is deliberately *not* linked to the smart wallet. The commitment is what the admin puts in the group's Merkle tree in Postgres. See [voting.md](voting.md) and the section below.
 
 ## The voting identity stays on the phone
 

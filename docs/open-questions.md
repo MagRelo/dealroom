@@ -9,7 +9,7 @@ These questions are about the current design. Questions from earlier designs are
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint, replacing GetStream. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
-- **Semaphore v4 on Base** for anonymous votes, with a `LightForestPolls` contract (`verifyProof` plus its own nullifiers), a relayer, and the admin executing outcomes. See [voting.md](voting.md) and [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3).
+- **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md). The on-chain direction in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded.
 
 ## Still open: product
 
@@ -37,15 +37,15 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 
 ## Still open: voting
 
-- The default disclosure mode for small groups: everyone votes, yes-only, or quorum-only reported by the admin.
-- Freeze membership during polls, or use a long `merkleTreeDuration`.
-- Whether poll announcements become a Spitshake ticket type (proposed), and whether Spitshake dispute votes should move to Semaphore later.
-- The relayer's funding, and its network-level privacy.
+- The default disclosure mode for small groups: everyone votes, or yes-only.
+- Whether poll announcements become a Spitshake ticket type (proposed), and whether Spitshake dispute votes should move to Semaphore-style polls later.
+- Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
+- Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
 
 ## Unverified technical items (checklist)
 
 - Privy passkey login exposing the WebAuthn PRF extension, or reusing that passkey for PRF from our own code.
-- A `SemaphoreReactNative` proof verifying end to end on the deployed Base verifier.
+- A `SemaphoreReactNative` proof verifying end to end offchain with `verifyProof` (or an equivalent implementation).
 - Per-signer removal from the Expo SDK.
 - Privy policy behavior on raw hash signing.
 - The Kernel version and validator provisioned by Privy for a new app.
