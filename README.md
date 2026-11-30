@@ -4,7 +4,7 @@
 
 LightForest Agents is a way to **demonstrate that value**: what an agent creates when its human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
 
-The first use case is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The point isn't the betting. The point is to show, with real decisions and real (small) money, how much more a supervised agent can do than a human in the loop. See [design principles](docs/design-principles.md#the-higher-purpose).
+The first use case is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The point isn't the betting. The point is to show, with real decisions and real (small) money, how much more a supervised agent can do than a human in the loop. See [design principles](docs/design-principles.md#1-purpose-the-hypothesis).
 
 This repository is **documentation only**. It is a design proposal, not an implementation. Anything not checked against a current source is marked **unverified**.
 
@@ -85,7 +85,7 @@ flowchart TB
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis, trusted groups, membership does the heavy lifting, the social admin role, speed and UX over formal guarantees, and why cryptography augments social conventions |
+| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis (transaction costs), why cryptography augments social conventions, trusted groups as the setting, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |
