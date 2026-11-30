@@ -4,7 +4,7 @@ LightForest Agents is an app that demonstrates the value of delegating to agents
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
-The agent can take on each of these:
+The agent can take on each of those costs:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering, and agreeing on terms.
