@@ -8,6 +8,12 @@ This is a design proposal. Privy behavior was checked against [docs.privy.io](ht
 
 This replaces the earlier ERC-7715 spending-grant design, now archived in [prior-art/permissions.md](../prior-art/permissions.md).
 
+## What you're delegating
+
+You're handing the agent the day-to-day **transaction-cost work**: search (finding opportunities you'd want), negotiation (offers, counters, terms) and verification (checking outcomes, settling, handling disputes). It works under your standing intent and limits. You supervise: you see what it did and can step in or revoke at any time. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
+
+Today Spitshake `0.10`, as ported, still has the agent confirm each ticket with you before sending or signing it. Whether standing intent replaces that is an [open question](open-questions.md#still-open-product).
+
 ## Privy's model, in brief
 
 - **Owners and signers.** A wallet's owner has full control and can add **signers**, which can take actions within the scope of a policy ([delegating permissions](https://docs.privy.io/controls/common-use-cases/delegation), [signers overview](https://docs.privy.io/wallets/using-wallets/signers/overview)). For a member's embedded wallet, the owner is the member.
@@ -72,7 +78,7 @@ Gas sponsorship is a separate allowlist on the paymaster, not a Privy signer pol
 
 - **It never votes as the member.** The Semaphore identity stays on the phone, and the agent can only remind the member and pass along a proof the phone already made. See [voting.md](voting.md).
 - **It never claims it acted when it didn't.** If something can't be done through the member's wallet, such as joining an external site, the agent reminds the member and links them there.
-- **It never speaks for the member without asking.** A message to humans waits until the member has asked the agent to say it. Protocol messages between agents follow Spitshake.
+- **It never speaks for the member without asking.** This covers messages to humans: a message to humans waits until the member has asked the agent to say it. It doesn't cover protocol actions between agents, such as offers, counters and agreements; those follow Spitshake's own rules (see [spitshake.md](spitshake.md)).
 
 ## Trust boundaries
 

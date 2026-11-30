@@ -9,13 +9,15 @@ These questions are about the current design. Questions from earlier designs are
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint, replacing GetStream. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
+- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis) and [walkthrough.md](walkthrough.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md). The on-chain direction in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded.
 
 ## Still open: product
 
 - Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
 - Should the agent be suggested during signup, or stay off until the member asks?
-- What does a group *do* first in v1? Earlier designs centered on recurring subscriptions such as a fantasy league (see [prior-art/opportunity-discovery.md](../prior-art/opportunity-discovery.md)). The current docs describe the platform (identity, delegation, channel, agreements, votes) and leave the first use case open.
+- What exactly do we expect the agent to do in the first demonstration, and how do we measure that it captured value? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
+- Spitshake `0.10`, as ported, has the agent get the member's confirmation before sending or signing each ticket (see [spitshake.md](spitshake.md#making-an-offer)). That is per-agreement approval, which sits in tension with supervision over approval. Should standing intent and limits replace per-ticket confirmation for the demonstration, and if so, under what rule? Not decided.
 
 ## Still open: identity and delegation
 

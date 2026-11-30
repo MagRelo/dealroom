@@ -10,7 +10,16 @@ This page is a hierarchy. The purpose comes first, and each level below follows 
 
 LightForest is a way to **demonstrate that additional value**: what an agent creates when the human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
 
-The first use case is **betting on sports with friends**, a low-stakes way to show it. The point isn't the betting. It's showing, with real decisions and real (small) money, how much more an agent under supervision can do than a human in the loop.
+Concretely, the agent takes on each cost for its human:
+
+- **Search.** It continuously finds opportunities its human would want, for example where two members' views differ.
+- **Negotiation.** It offers, counters and agrees terms in seconds.
+- **Verification.** It checks outcomes, settles and handles disputes without anyone chasing anyone.
+- **Consistency.** It applies the human's intent and limits every time.
+
+**What success looks like:** more matched agreements, smaller and more frequent, with fewer abandoned or disputed ones, at the same or less human effort, and the human endorsing what the agent did on review. More activity alone isn't the value. Agreements the human would endorse are.
+
+The first example is **betting on sports with friends**, a low-stakes way to show it. The betting is incidental. The point is showing, with real decisions and real (small) money, how much more an agent under supervision can do than a human in the loop. [walkthrough.md](walkthrough.md) follows one agreement end to end.
 
 ## 2. The core argument: cryptography augments existing social tendencies
 

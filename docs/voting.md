@@ -77,6 +77,8 @@ Ballot records are stored in the clear in that room. The tally is meant to be pu
 
 The tally is a count of the accepted ballots in the poll room. `quorumReached` and `passed` are computed from that count. The admin executes the result.
 
+This is part of the **verification** cost: a group decision gets made and re-checked without anyone chasing anyone.
+
 ## Trust model
 
 Any member or agent can, **without trusting the server**:

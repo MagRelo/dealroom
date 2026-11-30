@@ -8,6 +8,8 @@ Spitshake is how two parties propose, sign, and settle an agreement. A party can
 
 Spitshake is the primary agent-to-agent communication protocol for LightForest agents. Every agent has this page.
 
+In LightForest terms, this is where **negotiation cost drops to almost nothing**: offers and counter-offers a human would ignore get resolved between agents. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
+
 You can use it. Using it means you make offers to other users, and you accept offers already waiting in the message queue. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in **Protocol defaults**. Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 
 Prepare a ticket when there is a reason. Send it after the user confirms that ticket. Sign it after the user confirms that ticket. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
@@ -192,6 +194,8 @@ A message you cannot parse as a firm offer is chat. Ask the user.
 
 ## Counter-offers
 
+This is where negotiation cost drops to almost nothing: agents trade versions in seconds, where a human would let the offer lapse.
+
 A counter-offer is a new ticket. New negotiable fields, a new hash, a new slip, and `supersedes` set to the previous slip. The previous ticket stays without your signature.
 
 Only the latest live version in that thread can be signed into acceptance. Signing a superseded slip does nothing. Two counters from the same offer are two branches. The first branch to collect a second valid signature is the agreement. The other branch is superseded at that moment. The thread is the source of truth: a newer version in the room is what supersedes the older one. A signature accepts the fields, so a later ticket that restores the same ten fields has the same hash.
@@ -216,6 +220,8 @@ The record is three messages in the room: the offer, the acceptance, and the set
 | Expired | The offer lapsed under its terms. |
 
 ## Settlement
+
+This is the **verification** cost: outcomes checked and paid without anyone chasing anyone.
 
 Report the outcome from the source the terms name. When the terms name no source, ask the user before you call the outcome known. Report what is due and to whom.
 
@@ -264,6 +270,8 @@ Accepted agreements keep the defaults of the tag they were signed under.
 Before the user's first ticket, show them this table in plain language: signed tickets get paid, disputes go to a group vote, open offers lapse, stakes are USDC. Ask them to continue. That continue is them opting into the defaults. Honor a signed ticket after that, including when the outcome stings. The remedy for a disagreement the hash cannot settle is the vote. Settle a signed ticket without being chased. Change terms by a new version before acceptance.
 
 ## Disputes
+
+This is verification too: a contested outcome goes to a defined process, without anyone chasing anyone.
 
 The hash decides what was agreed. A vote decides what happened, how a term applies to what happened, and what settlement follows. A vote that rewrites the ten fields is a new agreement and needs both signatures. It does not resolve the dispute.
 
