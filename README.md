@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents provides the necessary tools & conventions to delegate economic execution to AI agents: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+LightForest Agents provides a set of tools & conventions to delegate economic execution to AI agents: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
