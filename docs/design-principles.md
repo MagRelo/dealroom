@@ -16,8 +16,8 @@ Each piece of the stack follows that pattern:
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
 | "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
 | "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
-| "Let's vote, but nobody has to say how." | A Semaphore ballot that hides who voted and how, prevents double votes, and still proves quorum. | [voting.md](voting.md) |
-| "The organizer makes the call." | The admin executes the outcome, and members can check it against an on-chain count. | [voting.md](voting.md) |
+| "Let's vote, but nobody has to say how." | A Semaphore-style ballot that hides who voted and how, prevents double votes, and still lets anyone recount the public tally. | [voting.md](voting.md) |
+| "The organizer makes the call." | The admin executes the outcome, and members can re-verify the ballots on the log and compare head hashes. | [voting.md](voting.md) |
 
 ## Group membership does the heavy lifting
 
@@ -33,12 +33,12 @@ Most of the trust in LightForest comes from **who is in the group**. Members kno
 
 The admin is the person the group already looks to: the commissioner, the organizer, the one who books the table. LightForest gives that person a few concrete jobs:
 
-- Keep the member list in sync with the real group, including the Semaphore group behind each poll.
+- Keep the member list in sync with the real group, including the Merkle tree of voting identities behind each poll.
 - Hold membership fixed while a poll is open.
 - Open polls, and execute the outcome once quorum is reached.
 - Tally and sign Spitshake dispute resolutions.
 
-The group relies on the admin to do these jobs honestly. **That is an acceptable trade-off in a trusted group, not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own Semaphore commitment is in the tree, see that the number of identities matches the number of people, and check their ballot's nullifier on-chain. We don't try to make the admin's role trustless.
+The group relies on the admin to do these jobs honestly. **That is an acceptable trade-off in a trusted group, not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own voting commitment is in the tree, see that the number of identities matches the number of people, re-verify every ballot, and confirm their own nullifier is in the poll room. We don't try to make the admin's role trustless.
 
 ## Speed and UX over formal guarantees
 
@@ -46,7 +46,7 @@ This is a deliberate trade. LightForest gives up formal correctness, Sybil resis
 
 In practice that means:
 
-- **Use existing pieces.** Use Privy for login and delegation, a Postgres log of the kind Cut already runs, the shared Semaphore deployment for voting, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product.
+- **Use existing pieces.** Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 - **Use as few gates as possible.** A trusted agent acts under the delegation the member granted. The member's real limits are the balance they leave in reach and the ability to revoke. See [delegation.md](delegation.md).
 - **Write down each trade-off.** Every doc lists what it trades away, framed as a choice for trusted groups.
 
@@ -54,4 +54,4 @@ In practice that means:
 
 - It isn't a system for strangers, open DAOs, or anonymous communities.
 - It isn't a membership or identity-verification system.
-- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the relayer or agent host. The docs say what each party can and can't see.
+- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway or the agent host. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is an accepted trade-off in a trusted group. The docs say what each party can and can't see.
