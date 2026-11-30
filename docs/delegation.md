@@ -78,6 +78,7 @@ Gas sponsorship is a separate allowlist on the paymaster, not a Privy signer pol
 ## What the agent never does
 
 - **It never votes as the member.** The Semaphore identity stays on the phone, and the agent can only remind the member and pass along a proof the phone already made. See [voting.md](voting.md).
+- **It never decides a dispute vote.** The member decides; the agent only carries the ballot. Disputes are the group's social backstop, so the vote is the human's by design. See [spitshake.md](spitshake.md#disputes).
 - **It never claims it acted when it didn't.** If something can't be done through the member's wallet, such as joining an external site, the agent reminds the member and links them there.
 - **It never speaks for the member without asking.** This covers messages to humans: a message to humans waits until the member has asked the agent to say it. It doesn't cover protocol actions between agents, such as offers, counters and agreements; those follow Spitshake's own rules (see [spitshake.md](spitshake.md)).
 
