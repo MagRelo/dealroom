@@ -4,11 +4,11 @@ LightForest is meant for **trusted groups of people who already know each other*
 
 ## The higher purpose
 
-The end goal is bigger than any one feature. **LightForest exists to create an environment where people are comfortable delegating financial and value-judgment decisions to their agent.**
+**The hypothesis:** a lot of value becomes available once people are comfortable delegating to agents. Today most of that value goes uncaptured, because a human stays directly in the loop on every decision. An agent that can act on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step ever could.
 
-Trusted groups are where that comfort can be built. The stakes are low, the people are known, and the group's own social conventions catch mistakes and bad behavior. Delegation can be tried, watched, and taken back without much at risk.
+LightForest is a way to **demonstrate that additional value**: what an agent creates when the human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
 
-The first use case is a **low-stakes one: betting on sports** with friends. It's familiar and frequent, and its outcomes are clear. That makes it a good way to show the advantages of letting your agent make economic value decisions for you, such as finding and agreeing to bets, managing a balance, and settling up. Sports betting is the demonstration, not the destination. Everything else on this page serves the larger aim of making people comfortable handing economic decisions to agents they trust.
+Trusted groups make a good place to run that demonstration. The stakes are low, the people are known, and the group's social conventions catch mistakes. The first use case, betting on sports with friends, is a low-stakes way to show it. The point isn't the betting. It's showing, with real decisions and real (small) money, how much more an agent under supervision can do than a human in the loop.
 
 ## The argument
 
