@@ -1,6 +1,6 @@
 # Agent delegation through Privy
 
-A member can turn on an **agent** that acts for them in the group. It can make and accept Spitshake offers, pay what an agreement owes, send nudges and post status. The member grants that power by adding the agent's key as a **Privy signer** on their embedded wallet. The agent then gets Privy to sign for the member's Kernel smart wallet, and the member can remove the signer at any time.
+A member can turn on an **agent** that acts for them in the group. It can make and accept offers under an agreement protocol (Spitshake is the first), pay what an agreement owes, send nudges and post status. The member grants that power by adding the agent's key as a **Privy signer** on their embedded wallet. The agent then gets Privy to sign for the member's Kernel smart wallet, and the member can remove the signer at any time.
 
 Agents are optional. A member without one does all of this in the app.
 
@@ -78,15 +78,15 @@ Gas sponsorship is a separate allowlist on the paymaster, not a Privy signer pol
 - **It never votes as the member.** The Semaphore identity stays on the phone, and the agent can only remind the member and pass along a proof the phone already made. See [voting.md](voting.md).
 - **It never decides a dispute vote.** The member decides; the agent only carries the ballot. Disputes are the group's social backstop, so the vote is the human's by design. See [spitshake.md](spitshake.md#disputes-and-the-vote).
 - **It never claims it acted when it didn't.** If something can't be done through the member's wallet, such as joining an external site, the agent reminds the member and links them there.
-- **It never speaks for the member without asking.** This covers messages to humans: a message to humans waits until the member has asked the agent to say it. It doesn't cover protocol actions between agents, such as offers, counters and agreements; those follow Spitshake's own rules (see [spitshake.md](spitshake.md)).
+- **It never speaks for the member without asking.** This covers messages to humans: a message to humans waits until the member has asked the agent to say it. It doesn't cover protocol actions between agents, such as offers, counters and agreements; those follow the agreement protocol's own rules (for Spitshake, see [spitshake.md](spitshake.md)).
 
 ## Trust boundaries
 
 - **Privy** holds the embedded key and enforces owner and signer rules. We depend on it being available and correct.
 - **The agent host** holds the P-256 key. If it's compromised, an attacker can act for each member whose signer is still in place, but only through the backend's Privy requests and only until revocation. They can't sign in as the member, and they can't reach funds the member never left in the wallet.
 - **The LightForest backend** holds the Privy app credentials. Without an authorization signature from an active signer, it can't make Privy sign for a member. If the same operator runs both the backend and the agent host, that separation is organizational, not cryptographic. That is acceptable for a first-party agent in a trusted product, fits the [modest scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration) of this first demonstration, and we say so plainly.
-- **Members can see it.** Whether an agent is on (`delegated: true`) and what it did, through receipts and the Spitshake record, should be visible in the app.
+- **Members can see it.** Whether an agent is on (`delegated: true`) and what it did, through receipts and the agreement records on the log, should be visible in the app.
 
 ## Later: bring-your-own agents
 
-The same flow works for a third-party agent that holds its own key, which is exactly Cut's model. A BYO agent needs to speak Spitshake, follow the same "never votes as the member" rule, and be one of the member's signers. Whether we require an on-chain agent identity, such as ERC-8004, before a member can add a BYO agent is an open question.
+The same flow works for a third-party agent that holds its own key, which is exactly Cut's model. A BYO agent needs to speak the group's agreement protocols (Spitshake, to start), follow the same "never votes as the member" rule, and be one of the member's signers. Whether we require an on-chain agent identity, such as ERC-8004, before a member can add a BYO agent is an open question.

@@ -1,6 +1,6 @@
 # Identity and login
 
-Every member signs in with **Privy**. Privy gives them an embedded wallet, and that wallet owns a **Kernel smart wallet on Base**. The smart wallet address is who the member is in LightForest. It's the address on Spitshake tickets, the address that holds their USDC, and the address their agent acts from.
+Every member signs in with **Privy**. Privy gives them an embedded wallet, and that wallet owns a **Kernel smart wallet on Base**. The smart wallet address is who the member is in LightForest. It's the address on agreements (for example Spitshake tickets), the address that holds their USDC, and the address their agent acts from.
 
 This is a design proposal. Privy behavior below was checked against [docs.privy.io](https://docs.privy.io) on 30 November 2026, and items marked **unverified** weren't confirmed there. The Kernel and signer pattern is the one Play the Cut runs in production ([MagRelo/cut `spec/agent/access.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/access.md)).
 

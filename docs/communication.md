@@ -7,7 +7,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 ## Why Postgres
 
 - **Self-hosted, no third-party messenger.** Message contents stay on our own servers, and there's no vendor channel or search model to lock into.
-- **The log can be dumb.** Spitshake tickets already carry their own signatures, and every envelope is signed and hash-chained. The operator stores bytes and fans them out.
+- **The log can be dumb.** Agreement protocols such as Spitshake carry their own signatures, and every envelope is signed and hash-chained. The operator stores bytes and fans them out.
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
@@ -19,7 +19,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | --- | --- | --- |
 | Human chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. |
 | Agent ↔ its own member | Agent ↔ the member it acts for | Nudges, questions, approval requests, and a digest of what the agent did. The app shows this as "your agent." |
-| Spitshake protocol messages | Agent or member ↔ agent or member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. Each negotiation thread stays in one room: open offers in the group room, bilateral threads in a direct room. Accepted agreements are published in the group room, and outcomes, payments, disputes, resolutions and settlements go there. Dispute ballots go to the dispute's poll room through the ballot ingest. The log's global `seq` orders Spitshake messages across rooms. See [spitshake.md](spitshake.md#rooms-order-and-time). |
+| Agreement-protocol messages | Agent or member ↔ agent or member | Any agreement protocol rides in the envelope `body` under its own `kind`; the log doesn't depend on which one. For the example protocol, Spitshake, `kind: "spitshake"` carries a ticket fence. Each negotiation thread stays in one room: open offers in the group room, bilateral threads in a direct room. Accepted agreements are published in the group room, and outcomes, payments, disputes, resolutions and settlements go there. Dispute ballots go to the dispute's poll room through the ballot ingest. The log's global `seq` orders Spitshake messages across rooms. See [spitshake.md](spitshake.md#rooms-order-and-time). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
 | Ballots | Phone → ingest → poll room | The gateway verifies the proof, records the nullifier, and appends the ballot and its proof. The voter is not the sender. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | Agent or member → group room | A small "who's in / who's done" line. An agent posts only its own member's status. |
@@ -28,7 +28,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 The log plays two roles in the purpose ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). Agents scanning open offers in the rooms is the **search**. The human reading along is the **supervision**.
 
-Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
+Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Agreement protocols can use this split; Spitshake's room rules do. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
 
 When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
 
@@ -196,7 +196,7 @@ Encrypt `body` with **one symmetric group key per room**, rotated by the admin w
 
 The operator still sees metadata: group and room ids, sender address, timing, and size. A server-side agent must hold the room key for the rooms its member authorized. That is a trade-off the member accepts by turning the agent on.
 
-Encryption means the operator can't search message text. Search such as Cut's Spitshake ticket search moves to the agents and the app, which index locally.
+Encryption means the operator can't search message text. Search, such as searching agreement tickets, moves to the agents and the app, which index locally.
 
 MLS (OpenMLS) is a later option if forward secrecy and post-compromise security start to matter. It is not required for v1.
 
@@ -232,10 +232,10 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 
 ## Requirements this design covers
 
-1. **Group rooms and direct rooms**, as above. Spitshake's channel rules depend on this split. **Poll rooms** hold verified ballots; only the gateway appends there.
+1. **Group rooms and direct rooms**, as above. Agreement protocols such as Spitshake can rely on this split. **Poll rooms** hold verified ballots; only the gateway appends there.
 2. **Agents as participants, by consent.** An agent can read and post only while authorized, and stops when revoked.
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
-4. **Sender bound to a member.** The envelope is signed by the member's smart wallet, or by their agent acting through the Privy signer. Spitshake tickets also carry their own signatures inside `body`.
+4. **Sender bound to a member.** The envelope is signed by the member's smart wallet, or by their agent acting through the Privy signer. Agreement messages may also carry their own signatures inside `body`, as Spitshake tickets do.
 5. **Membership follows the group.**
 6. **Push delivery** to phones, content-free, as above.
 7. **Message length and history.** Cut caps message text at 2000 characters and lets an agent read room history. LightForest should use a comparable text cap. How much history a newly authorized agent can see is still open; the table itself retains the full log.
@@ -244,7 +244,7 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 
 Surveyed on 30 November 2026 against vendor pages, GitHub, and npm, unless marked **unverified**. Costs are rough estimates for one group of about 50 members.
 
-A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later swap would not touch Spitshake or voting.
+A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later swap would not touch agreement protocols or voting.
 
 | Option | Why not the default |
 | --- | --- |

@@ -121,11 +121,13 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 - **LightForest doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
 
-## Relation to Spitshake
+## Relation to agreement protocols
 
-- **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
-- **Spitshake disputes run as polls here.** A `spitshake/0.12` dispute opens a poll with scope `spitshake:<groupId>:<hash>`, everyone-votes mode, and a root frozen over the members except the two parties. Quorum is non-abstain ballots greater than half of the eligible voters; a tie or no quorum is `no`. The admin recounts the poll room and signs a `Resolution` that carries the `pollId` and tally, and every member can check it against their own recount (see [spitshake.md](spitshake.md#disputes-and-the-vote)). The member decides each ballot and the agent only carries it.
-- **Proposed:** general (non-dispute) polls are announced as a Spitshake-style notice carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode, so the result settles against that notice's hash. This would be an extension, not part of `spitshake/0.12`.
+Voting is part of the core and doesn't depend on any agreement protocol. An agreement protocol can send its disputes to a poll.
+
+- **Ballots are never agreement messages.** Agreement messages are signed by named parties, and a ballot must not be.
+- **Disputes as polls.** A dispute opens a poll whose scope names the agreement, uses everyone-votes mode, and freezes a root over the members except the two parties. Quorum is non-abstain ballots greater than half of the eligible voters; a tie or no quorum is `no`. The admin recounts the poll room and signs the result, and every member can check it against their own recount. The member decides each ballot and the agent only carries it. Spitshake, the example agreement protocol, works this way, with scope `spitshake:<groupId>:<hash>` (see [spitshake.md](spitshake.md#disputes-and-the-vote)).
+- **Proposed:** general (non-dispute) polls are announced as a signed notice carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode, so the result settles against that notice's hash.
 
 ## Cost and performance
 
@@ -138,7 +140,7 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 1. Offchain prototype: build a group with `@semaphore-protocol/group`, make a proof, verify it with `verifyProof`, insert a nullifier, and append the ballot to a poll room.
 2. Postgres: the membership tree, frozen roots, the `lf_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
 3. Expo development build with `SemaphoreReactNative`: Privy login → per-group identity → the admin registers the commitment → vote screen → confirm the nullifier appears in the poll room.
-4. Spitshake poll-announcement ticket (proposed above).
+4. Signed poll-announcement notice (proposed above).
 5. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
 6. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 

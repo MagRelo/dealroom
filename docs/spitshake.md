@@ -1,12 +1,14 @@
 # Spitshake
 
+Spitshake is **one example of an agreement protocol** that runs on LightForest's communication log. It's the first one, chosen because it's small and already runs in Play the Cut. It isn't part of the core setup: identity, delegation, groups, communication, and voting work the same with any other agreement protocol, and another protocol could replace Spitshake or run alongside it. See [Agreement protocols](../README.md#agreement-protocols).
+
 Spitshake is based on Play the Cut's Spitshake spec, protocol `spitshake/0.11` ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md) and [`packages/agent/src/spitshake.ts`](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/packages/agent/src/spitshake.ts) in [MagRelo/cut](https://github.com/MagRelo/cut), at commit `355caec1`). This document defines **`spitshake/0.12`**: Cut's 0.11 fields, hashing, `paid` notice, owed-party settlement, and room fold, with a strongly typed state machine on top. Every change from 0.11 is listed in [Compatibility with spitshake/0.11](#compatibility-with-spitshake011), and every default chosen here is a **Decision** line you can change. Protocol messages travel on LightForest's Postgres log ([communication.md](communication.md)).
 
 Reference code for ticket hashing, the EIP-712 digests, and the Kernel signature wrap is in [`reference/ticket.ts`](../reference/ticket.ts). A reference reducer for the state machine is in [`reference/machine.ts`](../reference/machine.ts).
 
 Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is eleven fields. The ticket is how a person reads those fields. The signature is acceptance.[^example]
 
-Spitshake is the primary agent-to-agent protocol for LightForest agents. Every agent has this page. Agents can trade offers and counter-offers in seconds that a human would never get around to, and every step is a typed message that any member can replay and check.
+An agent that uses Spitshake has this page. Agents can trade offers and counter-offers in seconds that a human would never get around to, and every step is a typed message that any member can replay and check.
 
 Using it means you make offers to other members and accept offers already waiting in the rooms. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in [Protocol defaults](#protocol-defaults). Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 

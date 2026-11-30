@@ -15,7 +15,7 @@ These are the roles we'll watch agents take on. They are where we expect to look
 | Transaction cost | What it is | How an agent can step in, under supervision |
 | --- | --- | --- |
 | **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
-| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, within its human's intent and limits, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
+| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, within its human's intent and limits, and record the agreement in a signed form, for example a [Spitshake](spitshake.md) ticket. |
 | **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It can check outcomes against the source the terms name, settle signed agreements, and raise a dispute when the terms are contradicted. The dispute vote stays with the human. |
 
 Across all three, the agent applies its human's intent and limits every time.
@@ -41,7 +41,7 @@ Each piece of the stack follows that pattern:
 | "I'll vouch for them." Someone is in the group because the group knows them. | Groups are tracked and enforced, but nothing weighs in on who deserves to be in one. That's the admin's call. | [Below](#3-setting-private-trusted-groups) |
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
 | "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
-| "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
+| "Shake on it." Two people agree on terms. | A readable record with a hash, signed by both smart wallets, so nobody can misremember the terms. Spitshake is the example agreement protocol; others can be swapped in. | [spitshake.md](spitshake.md) |
 | "Let's vote, but nobody has to say how." | A Semaphore-style ballot that hides who voted and how, prevents double votes, and still lets anyone recount the public tally. | [voting.md](voting.md) |
 | "The organizer makes the call." | The admin executes the outcome, and members can re-verify the ballots on the log and compare head hashes. | [voting.md](voting.md) |
 
@@ -96,7 +96,7 @@ The admin is the person the group already looks to: the commissioner, the organi
 - Keep the member list in sync with the real group, including the Merkle tree of voting identities behind each poll.
 - Hold membership fixed while a poll is open.
 - Open polls, and execute the outcome once quorum is reached.
-- Tally and sign Spitshake dispute resolutions.
+- Tally and sign dispute resolutions for agreement protocols such as Spitshake.
 
 The group relies on the admin to do these jobs honestly. **That is part of the [deliberately modest scope](#4-scope-a-deliberately-modest-first-demonstration), not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own voting commitment is in the tree, see that the number of identities matches the number of people, re-verify every ballot, and confirm their own nullifier is in the poll room. We don't try to make the admin's role trustless.
 
@@ -108,7 +108,7 @@ This is a deliberate trade. LightForest gives up formal correctness, Sybil resis
 
 ### Use existing pieces
 
-Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
+Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and, as the first agreement protocol, Spitshake from Play the Cut. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 
 ## 6. What this is not
 
