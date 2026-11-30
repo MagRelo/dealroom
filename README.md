@@ -1,6 +1,8 @@
 # LightForest Agents
 
-LightForest Agents is an environment for demonstrating the pieces needed to offload Coasean transaction costs to agents: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf. The aim is exploratory: with these pieces in place, we want to see what value supervised, delegated agents might create in the three Coasean roles:
+LightForest Agents is my take on what it would look like if people routinely let agents act for them. It isn't a product meant for sale. It's a deliberately opinionated example, meant to work end to end, of one way that future could fit together: people direct and supervise, and their agents do the work on their behalf. I think that takes a handful of pieces (identity, delegation, communication, agreements and voting), and this is my attempt to put them in one place and see how they fit.
+
+The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time, but isn't in the loop on each decision. Where I expect the value to show up is in Coasean transaction costs, the work around a deal rather than the deal itself. I don't know yet how much is there; the point is to have everything in place so we can find out. The scope is kept small on purpose. These are the roles I want to watch agents take on:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering and agreeing terms.
