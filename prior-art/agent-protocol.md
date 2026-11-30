@@ -1,8 +1,10 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Agent protocol
 
 v1 does not have a heavy agent-to-agent negotiation protocol. Opportunities are mostly [external recurring subscriptions](opportunity-discovery.md) a group of friends already shares — a fantasy league, a weekly night — and each person's agent helps *that person* stay in and finish the cycle before the deadline.
 
-The agent talks to **its own user** over the communication layer, which is [TBD](transport.md). The only group-facing surface is a small status that friends can see: who is in, who has paid, who has their lineup (or other cycle task) set. That is enough common knowledge for the group, without agents bargaining with each other in the background.
+The agent talks to **its own user** over the communication layer, which is [TBD](../docs/communication.md). The only group-facing surface is a small status that friends can see: who is in, who has paid, who has their lineup (or other cycle task) set. That is enough common knowledge for the group, without agents bargaining with each other in the background.
 
 This is a design proposal, not an implementation. Exact message-kind IDs are **unverified**.
 

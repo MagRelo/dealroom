@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Social pressures
 
 The structures in this spec — a yes that only counts if enough others are in, dues already in a shared pot, the moment a booking is announced, a no that nobody has to see, first-come seats, a budget the agent can actually use, a quiet check-in, a labeled gift, and an agent that can speak for you — work by how they feel in a group of people who already know each other. The point is to tip the group toward actually doing the thing: to make going first less awkward, to make a yes feel safe, to create a shared moment of *we're doing this*, and to offer a few gentle nudges when someone might otherwise wait.

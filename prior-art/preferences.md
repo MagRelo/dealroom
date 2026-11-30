@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Preferences and personality
 
 The first-party agent is fully **server-side** (an on-device agent was considered and declined for now). Each user still needs a personality and preferences that the agent respects, including how they want to handle a particular [recurring opportunity](opportunity-discovery.md) — auto-renew or re-confirm, a pick style for a fantasy league, a mute.

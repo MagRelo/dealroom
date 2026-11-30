@@ -1,85 +1,95 @@
 # LightForest Agents
 
-Spec for a mobile messenger where each person has a passkey smart wallet and a chat inbox. A first-party agent, if turned on, is trusted to act in that person's interest among friends. A one-time ERC-7715 grant gives it access to the wallet account; the available balance is the limit, and access is revocable at any time.
+LightForest Agents is a design spec for **private, trusted groups**: friends, teammates, a league, a neighborhood. Each member signs in with Privy and gets a smart wallet on Base. If a member wants one, an agent can act for them, under a delegation they grant through Privy and can revoke at any time. Members and agents talk on a generic communication channel, which is still TBD. They make agreements with **Spitshake** tickets, and the group makes anonymous decisions with **Semaphore** votes.
 
-This repository is documentation only. Compatibility and permission research began 12 November 2026. Preferences, mobile release, and the social-nudge framing are dated 13–14 November 2026. The spending-grant model (a trusted agent, a one-time ERC-7715 grant, as few restrictions as possible) was refocused on 14 November 2026. Opportunities were reframed the same day as dynamic recurring subscriptions, with the agent-to-agent protocol slimmed down. The communication layer is TBD. Do not treat this as an implementation.
+The group's admin is mostly a **social** role: someone the group already relies on. The cryptography is there to support the group's existing social conventions, not to replace them. See [design principles](docs/design-principles.md).
+
+This repository is **documentation only**. It is a design proposal, not an implementation. Anything not checked against a current source is marked **unverified**.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
-**Spitshake** is the primary agent-to-agent communication protocol. See [docs/spitshake.md](docs/spitshake.md). A reference implementation of ticket hashing and Kernel signature wrapping is in [reference/ticket.ts](reference/ticket.ts).
+## The five pieces
 
-## Product in one paragraph
+| Piece | Choice | Doc |
+| --- | --- | --- |
+| Login and identity | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
+| Agent delegation | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
+| Communication | A generic, transport-agnostic channel with group rooms and direct rooms. **TBD.** | [docs/communication.md](docs/communication.md) |
+| Agreements | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
+| Group decisions | **Semaphore v4 on Base**, with a `LightForestPolls` contract, a relayer, and admin execution. Who voted and how they voted stay hidden, and quorum is provable. | [docs/voting.md](docs/voting.md) |
 
-The app looks like a messenger. Your passkey wallet lives on the phone: it is the identity root for the chat inbox, on-chain actions, and agent authorization. **Communication layer: TBD** — see [docs/transport.md](docs/transport.md). Not every user needs an agent. Agentless users just have a chat inbox and handle things in the group themselves. Users who turn the agent on authorize a first-party LightForest agent to message on their behalf — explicitly, and revocably, with their passkey — and grant it a one-time [ERC-7715](docs/permissions.md) spending permission for a session account it holds, never the passkey. We trust it to act in the user's interest; the real limit is the available balance under that grant. In v1, an [opportunity](docs/opportunity-discovery.md) is mostly a **dynamic recurring subscription** a friend group already shares — for example a fantasy league on an external service. Each cycle has a deadline. The agent nudges its own user, joins or pays if the grant covers it and the service allows it, [suggests picks](docs/preferences.md) from their style, and confirms. The group chat sees who is in, paid, and set. If a fee is above the available balance, the cycle is still shown, labeled "above your budget — top up to stay in." When the agent cannot act on the external site, it reminds and deep-links; it does not pretend it acted. Heavier agent-to-agent negotiation, [assurance contracts](docs/assurance-contracts.md), and a [FROST subscription pool](docs/frost-subscription-pool.md) are later extensions, not the v1 loop.
+All of it rests on one principle: **this is made for trusted groups.** Group membership does the heavy lifting and is out of scope here. We prefer speed and UX over formal correctness and Sybil resistance. See [docs/design-principles.md](docs/design-principles.md).
 
-## Quick architecture
+## Architecture
 
 ```mermaid
 flowchart TB
-  T[Communication layer — TBD]
-
-  subgraph Phone["Phone app"]
-    UI[Chat, approvals, digest]
-    PK[Passkey smart wallet — identity root]
-    UI --- PK
+  subgraph Phone["Member's phone (Expo / React Native)"]
+    APP[App: chat, approvals, votes]
+    LOGIN[Privy login — passkey preferred]
+    SEM[Per-group Semaphore identity — stays on the phone]
+    APP --- LOGIN
+    APP --- SEM
   end
 
-  subgraph Node["Node agent — optional"]
-    AG[First-party LightForest agent]
-    SK[Session account — ERC-7715]
-    AG --- SK
+  subgraph Privy["Privy"]
+    EW[Embedded wallet — key in Privy's secure enclave]
+    SIG[Signers on that wallet: the agent's key]
   end
 
-  GRP[Friend group chat]
-  OPP[Recurring opportunity: deadline, external service]
-  PREF[User and opportunity preferences]
-  EXT[External service, e.g. fantasy league]
+  subgraph Base["Base"]
+    SW[Kernel smart wallet — the member's address]
+    POLLS[LightForestPolls]
+    SEMC[Semaphore v4 — shared deployment]
+  end
 
-  PK -->|authorizes once: agent messaging access + account access| AG
-  PK -->|authorizes once: account access| SK
-  Phone <--> T
-  Node <--> T
-  AG -->|nudges, pick suggestions, digest| UI
-  AG -->|profile, pick style, renew| PREF
-  AG -->|reads the group's cycles| OPP
-  AG -->|posts this member's status| GRP
-  Phone <--> GRP
-  GRP --- T
-  AG -->|pay or join only if the service allows it, under the grant| EXT
-  AG -->|otherwise: remind and deep-link| UI
-  OPP --- EXT
+  subgraph Agent["Agent host — optional, per member"]
+    AG[Agent]
+    AK[Agent's P-256 authorization key]
+    AG --- AK
+  end
+
+  CH[Generic communication channel — TBD: group rooms, direct rooms]
+  REL[Relayer — unauthenticated, submits ballots]
+
+  LOGIN --> EW
+  EW -->|owns| SW
+  APP -->|adds or removes signer| SIG
+  AK -.->|registered as| SIG
+  AG -->|signed request| EW
+  EW -->|signs user operations and Spitshake tickets| SW
+  APP <--> CH
+  AG <--> CH
+  SEM -->|ballot proof| REL
+  REL --> POLLS
+  POLLS -->|verifyProof| SEMC
+  ADM[Group admin]
+  POLLS -->|quorumReached| ADM
+  ADM -->|executes the outcome| OUT[Group action]
 ```
+
+- **The phone** handles login, approvals, chat, and voting. The member's Semaphore identity lives only on the phone.
+- **Privy** holds the embedded wallet key and signs only for the member, or for a signer the member has added.
+- **The agent** is optional. It runs on a server and holds its own P-256 authorization key, never the wallet's private key. Until the member removes it, that key lets the agent ask Privy to sign Spitshake tickets and transactions for the member's smart wallet. It never votes *as* the member.
+- **Base** hosts the smart wallets, the shared Semaphore deployment, and `LightForestPolls`.
+- **The communication channel** carries chat, agent messages, and Spitshake messages. It is TBD, and nothing in these docs depends on a particular transport.
 
 ## Docs
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/transport.md](docs/transport.md) | Communication layer: TBD |
-| [docs/compatibility.md](docs/compatibility.md) | Compatibility notes withdrawn until a communication layer is chosen |
-| [docs/architecture.md](docs/architecture.md) | Phone vs node, optional agent, first-party default, BYO later, LightForest, Base |
-| [docs/onboarding.md](docs/onboarding.md) | Referral-link signup, chat inbox, progressive permissions, land in the group |
-| [docs/permissions.md](docs/permissions.md) | One-time ERC-7715 grant, revocation, wallet-standard research |
-| [docs/spitshake.md](docs/spitshake.md) | Spitshake: the primary agent-to-agent communication protocol (tickets, signatures, settlement) |
-| [docs/agent-protocol.md](docs/agent-protocol.md) | Agent ↔ its user, plus a tiny group status surface |
-| [docs/opportunity-discovery.md](docs/opportunity-discovery.md) | Dynamic recurring subscriptions, the cycle loop, fantasy-league example, external-service limits |
-| [docs/preferences.md](docs/preferences.md) | User personality and preferences, pick style, auto-renew, budget-gated eligibility, feedback |
-| [docs/assurance-contracts.md](docs/assurance-contracts.md) | Threshold commitments, refunds, escrow |
-| [docs/frost-subscription-pool.md](docs/frost-subscription-pool.md) | FROST extension: equal subscriptions, quorum booking, excludable vs non-excludable kinds |
-| [docs/social-pressures.md](docs/social-pressures.md) | Social nudges in a friend group: tipping toward action, a safer yes, and what can go sideways |
-| [docs/mobile-release.md](docs/mobile-release.md) | Expo / React Native development, EAS builds, TestFlight and Play publishing |
-| [docs/open-questions.md](docs/open-questions.md) | Decisions still open, including unverified items |
-| [docs/design-principles.md](docs/design-principles.md) | Trusted groups: membership carries the trust (out of scope here); speed and UX over formal guarantees; cryptography augments social habits |
+| [docs/design-principles.md](docs/design-principles.md) | Trusted groups, membership does the heavy lifting, the social admin role, speed and UX over formal guarantees, and why cryptography augments social conventions |
+| [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
+| [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
+| [docs/communication.md](docs/communication.md) | The generic communication channel (TBD): rooms, message kinds, and requirements on whatever transport we pick |
+| [docs/spitshake.md](docs/spitshake.md) | Spitshake: tickets, hashing, signatures, settlement, and disputes |
+| [docs/voting.md](docs/voting.md) | Anonymous group voting with Semaphore v4 on Base |
+| [docs/open-questions.md](docs/open-questions.md) | Decisions still open, plus a checklist of unverified items |
+| [reference/](reference/) | `ticket.ts`: Spitshake ticket hashing and the Kernel signature wrap, copied from Play the Cut |
+| [prior-art/](prior-art/) | Earlier designs (ERC-7715 grants, recurring opportunities, preferences, assurance contracts, FROST pool, mobile release). These are **not the current design** |
 
-## Prior art / inspiration
+## Related repos
 
-[Chorus](https://synthesis.mandate.md/projects/chorus-020a) is a Synthesis hackathon project (1st place, Agents That Cooperate track) by **0x471_agentalpha's team**. The code lives at [trionlabs/chorus](https://github.com/trionlabs/chorus) (listed contributor: [0x471](https://github.com/0x471)). [Yaman Can](https://yamancan.com/work/chorus) has a public write-up and lists a product / protocol design role.
-
-Chorus has agents run the entire [FROST](https://www.rfc-editor.org/rfc/rfc9591.html) threshold-signing protocol (DKG, evaluation, signing ceremonies, on-chain execution) over an encrypted, consent-gated message transport. After a human signs an ERC-7710 delegation, no agent holds the full key, and the committee can only act inside that delegation. That idea — agents co-signing within a human grant, over a consent-gated message transport — is prior art for group pledges and shared accounts in this spec. If we adopted a similar ceremony, it would use whatever communication layer this project later chooses. See [docs/architecture.md](docs/architecture.md#prior-art--inspiration), [FROST vs mutual assurance contracts](docs/assurance-contracts.md#frost-vs-mutual-assurance-contracts), and the [subscription-pool extension](docs/frost-subscription-pool.md) (equal dues, a FROST quorum books from the pot; excludable vs non-excludable kinds).
-
-## Related work in this GitHub account
-
-- [MagRelo/ie](https://github.com/MagRelo/ie) — product monorepo for the LightForest / ReferralTree catalog and graph health service.
-- [MagRelo/referralTree](https://github.com/MagRelo/referralTree) — Solidity contracts for tree-based referral settlement.
-- [MagRelo/contestCatalyst](https://github.com/MagRelo/contestCatalyst) and [MagRelo/cut](https://github.com/MagRelo/cut) — Play the Cut / contest mechanics.
-
-A search of `ie` and `ie-landscape` on 12 November 2026 did not find the string "LightForest" in those repos; the live catalog UI has been branded LightForest ("Onchain system of record plus an opinionated graph health service"). This spec uses LightForest as the name of the approved-opportunity registry the agents read.
+- [MagRelo/cut](https://github.com/MagRelo/cut): Play the Cut. Spitshake comes from here, and so does the Privy signer pattern [delegation.md](docs/delegation.md) builds on.
+- [MagRelo/ie](https://github.com/MagRelo/ie) and [MagRelo/referralTree](https://github.com/MagRelo/referralTree): the LightForest catalog and graph-health service, and tree-based referral settlement. They are related, but not required by this spec.
+- Voting decision and measurements: [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3).

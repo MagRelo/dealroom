@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Mobile development and publishing
 
 Written for someone who has shipped web apps but not a native phone app. This is a process guide, not an implementation. Research date: 13 November 2026, rechecked on 14 November 2026. Fees, store rules, and Expo commands below were checked against official docs on those dates and are linked. Anything not confirmed is marked **unverified**.
@@ -10,7 +12,7 @@ The recommended stack is **Expo** on React Native. Day-to-day work feels close t
 - **Expo Router** for file-based routing, similar in spirit to Next.js. The official default `create-expo-app` template includes Expo CLI, Expo Router, and TypeScript ([create-expo-app](https://docs.expo.dev/more/create-expo/)).
 - Start a project with `npx create-expo-app@latest`. As of this writing, Expo's own page notes a **SDK 58 transition**: `create-expo-app@latest` without `--template` creates an SDK 57 project; use `--template default@sdk-58` if you want SDK 58. Recheck that page when you scaffold, because the default will move.
 
-Backend work in this product is unchanged: the first-party agent stays on our server, talking to its user once authorized (communication layer TBD; see [transport.md](transport.md)). This document is only about the phone app.
+Backend work in this product is unchanged: the first-party agent stays on our server, talking to its user once authorized (communication layer TBD; see [transport.md](../docs/communication.md)). This document is only about the phone app.
 
 ## Development loop
 

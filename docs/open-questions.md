@@ -1,0 +1,51 @@
+# Open questions
+
+These questions are about the current design. Questions from earlier designs are in [prior-art/open-questions.md](../prior-art/open-questions.md) and are **not** current.
+
+## Settled for now
+
+- The product is for **private, trusted groups**. Membership does the heavy lifting and is out of scope. The admin role is mainly social, and admin involvement is an accepted trade-off. See [design-principles.md](design-principles.md).
+- Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
+- Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
+- The communication channel is **TBD** and transport-agnostic. See [communication.md](communication.md).
+- **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
+- **Semaphore v4 on Base** for anonymous votes, with a `LightForestPolls` contract (`verifyProof` plus its own nullifiers), a relayer, and the admin executing outcomes. See [voting.md](voting.md) and [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3).
+
+## Still open: product
+
+- Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
+- Should the agent be suggested during signup, or stay off until the member asks?
+- What does a group *do* first in v1? Earlier designs centered on recurring subscriptions such as a fantasy league (see [prior-art/opportunity-discovery.md](../prior-art/opportunity-discovery.md)). The current docs describe the platform (identity, delegation, channel, agreements, votes) and leave the first use case open.
+
+## Still open: identity and delegation
+
+- One Privy signer per member's agent (recommended), or one shared first-party key?
+- Should signers be **time-bound** by default through a Privy policy, or have no policy at all, as the "trust the agent" stance suggests?
+- Revoking a single signer from Expo: the documented React and Expo call `removeSigners` removes all of them. Is there a per-signer call in Expo, or do we use REST? **Unverified.**
+- How Privy policies apply to a raw `secp256k1_sign` over a user-operation hash. **Unverified.**
+- Whether a new Privy Kernel smart wallet uses Kernel `0.3.1` with the ECDSA validator that Spitshake's wrap assumes. **Unverified.**
+- Whether we need ERC-8004 identity before members can add a bring-your-own agent.
+
+## Still open: communication
+
+- Which transport. What it must support is listed in [communication.md](communication.md).
+- Whether turning off an agent can revoke its Privy signer and its channel access in one step.
+- How much room history a newly authorized agent can see.
+- Message-kind names, and their plain-text fallbacks.
+
+## Still open: voting
+
+- The default disclosure mode for small groups: everyone votes, yes-only, or quorum-only reported by the admin.
+- Freeze membership during polls, or use a long `merkleTreeDuration`.
+- Whether poll announcements become a Spitshake ticket type (proposed), and whether Spitshake dispute votes should move to Semaphore later.
+- The relayer's funding, and its network-level privacy.
+
+## Unverified technical items (checklist)
+
+- Privy passkey login exposing the WebAuthn PRF extension, or reusing that passkey for PRF from our own code.
+- A `SemaphoreReactNative` proof verifying end to end on the deployed Base verifier.
+- Per-signer removal from the Expo SDK.
+- Privy policy behavior on raw hash signing.
+- The Kernel version and validator provisioned by Privy for a new app.
+- Whether Privy's older "delegated actions" API is still supported. We don't rely on it.
+- Apple and Google Associated Domains setup for passkeys on the LightForest domain.

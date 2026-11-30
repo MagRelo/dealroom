@@ -1,3 +1,5 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Permissions
 
 In this app we **trust the agent** to act in the user's interest among a small group of friends. We want as few restrictions as possible. The real limit is how much money the agent can reach, and that limit lives **outside this application**: the user decides how much to leave within reach — by funding the wallet, and by whatever amount they confirm in the wallet's own grant prompt — not by a policy screen we invent.
@@ -8,7 +10,7 @@ This is a design proposal, not an implementation. Research below was rechecked o
 
 ## Two keys, easy to confuse
 
-- **Messaging access** lets the agent read and send messages on the user's behalf, after the user authorizes it with their passkey. The communication layer is [TBD](transport.md). That is not a spending permission. It is created when the agent is turned on, and it is revocable.
+- **Messaging access** lets the agent read and send messages on the user's behalf, after the user authorizes it with their passkey. The communication layer is [TBD](../docs/communication.md). That is not a spending permission. It is created when the agent is turned on, and it is revocable.
 - The **session account** (sometimes called a session key or spender key) is what the agent uses to redeem the spending grant. The agent holds that key on the server. It never holds the passkey. In the usual ERC-7715 flow, this session account does not hold the user's funds; it acts on the user's wallet within the granted permission.
 
 A user can authorize messaging access and still grant no spend, or fund nothing. Their agent can negotiate and draft cards, but it cannot spend until a grant is in place and there is a balance. That is a funding and grant choice, not a second policy screen full of caps.

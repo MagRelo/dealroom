@@ -1,10 +1,12 @@
+> **Archived — not the current design.** Kept as prior art. See [prior-art/README.md](README.md) for why it was archived and [the main README](../README.md) for the current design.
+
 # Open questions
 
-Decisions already made in this revision are listed first so we do not reopen them casually. The communication layer is TBD; see [transport.md](transport.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
+Decisions already made in this revision are listed first so we do not reopen them casually. The communication layer is TBD; see [transport.md](../docs/communication.md). Wallet-grant research lives in [permissions.md](permissions.md). Preferences and personality live in [preferences.md](preferences.md). The social nudges those structures rely on live in [social-pressures.md](social-pressures.md). Mobile build and store publishing live in [mobile-release.md](mobile-release.md).
 
 ## Settled for this spec
 
-- The communication layer is **TBD**. See [transport.md](transport.md). This spec does not choose a messaging or transport protocol.
+- The communication layer is **TBD**. See [transport.md](../docs/communication.md). This spec does not choose a messaging or transport protocol.
 - Phone holds the passkey. Agent, if any, is a fully server-side process: passkey-authorized to message on the user's behalf, plus a session account that redeems an ERC-7715 spending grant. Phones are not the background runtime. An on-device agent was considered and declined for now.
 - Agents are optional. Agentless users handle each cycle in the group chat themselves.
 - v1 ships a first-party LightForest agent as the default agent. It talks to its own user and posts only a tiny group status (in/out, paid, lineup set). There is no heavy agent-to-agent negotiation in v1; see [agent-protocol.md](agent-protocol.md). A later bring-your-own agent should use the same user-facing messages, the same group status, and the same ERC-7715 grant shape. Spend is bounded by the grant and the available balance, which the user can revoke. ERC-8004 identity can wait until BYO is in scope.
@@ -35,7 +37,7 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: communication layer
 
-- The communication layer is TBD. Human chats, agent-to-user messages, group status, and push delivery all need one; this spec does not choose it. See [transport.md](transport.md).
+- The communication layer is TBD. Human chats, agent-to-user messages, group status, and push delivery all need one; this spec does not choose it. See [transport.md](../docs/communication.md).
 - Whether a newly authorized agent can see earlier history, or only forward-looking messages.
 - Exact LightForest message kinds and authority (`lightforest.app/…`) for cycle nudges, pick suggestions, and member status, and whether some approval requests can use official `walletSendCalls`.
 - On-device-only mode for users who refuse a server agent remains out of scope (declined for now; maybe later).

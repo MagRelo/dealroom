@@ -1,23 +1,56 @@
 # Design principles: trusted groups
 
-LightForest is meant for **trusted groups of people who already know each other**: friends, teammates, a neighborhood, a league. It is not built for open or anonymous communities, and these docs shouldn't be read as if it were.
+LightForest is meant for **trusted groups of people who already know each other**: friends, teammates, a neighborhood, a league. It isn't built for open or anonymous communities, and these docs shouldn't be read as if it were. Every other doc in this repo assumes the principles on this page.
+
+## The argument
+
+**Cryptography exists to augment existing social tendencies.**
+
+Trusted groups already have ways of deciding things, keeping promises, and handling disputes. They take a show of hands, shake on a bet, or ask the person everyone trusts to make the call. LightForest takes those habits and makes them easier, more private, or more durable. It doesn't try to replace them with machinery that would also work among strangers.
+
+Each piece of the stack follows that pattern:
+
+| Social habit | What the cryptography adds | Doc |
+| --- | --- | --- |
+| "I'll vouch for them." Someone is in the group because the group knows them. | Nothing. Membership stays social and is out of scope. | Below |
+| "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
+| "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
+| "Let's vote, but nobody has to say how." | A Semaphore ballot that hides who voted and how, prevents double votes, and still proves quorum. | [voting.md](voting.md) |
+| "The organizer makes the call." | The admin executes the outcome, and members can check it against an on-chain count. | [voting.md](voting.md) |
 
 ## Group membership does the heavy lifting
 
-Most of the trust in LightForest comes from **who is in the group**. Members know each other, someone they know vouched for them, and the group's admin is a person the group already relies on. That social layer covers things a system for strangers would have to prove cryptographically:
+Most of the trust in LightForest comes from **who is in the group**. Members know each other, someone they know vouched for them, and the admin is a person the group already relies on. That social layer covers things a system for strangers would have to prove cryptographically:
 
 - **Sybil resistance.** One person per member, because the group knows who its members are.
-- **An honest admin.** The admin manages membership and carries out group decisions. That is an intended role in a trusted group, not a weakness to engineer around.
+- **An honest admin.** The admin manages membership and carries out group decisions.
 - **Good-faith participation.** The general expectation that members aren't trying to game the group.
 
-**How group membership is established and managed is outside the scope of these docs.** The specs here assume a group already exists and its member list is right.
+**How group membership is established and managed is outside the scope of these docs.** The specs here assume a group already exists, its member list is right, and it has an admin.
+
+## The admin role is primarily social
+
+The admin is the person the group already looks to: the commissioner, the organizer, the one who books the table. LightForest gives that person a few concrete jobs:
+
+- Keep the member list in sync with the real group, including the Semaphore group behind each poll.
+- Hold membership fixed while a poll is open.
+- Open polls, and execute the outcome once quorum is reached.
+- Tally and sign Spitshake dispute resolutions.
+
+The group relies on the admin to do these jobs honestly. **That is an acceptable trade-off in a trusted group, not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own Semaphore commitment is in the tree, see that the number of identities matches the number of people, and check their ballot's nullifier on-chain. We don't try to make the admin's role trustless.
 
 ## Speed and UX over formal guarantees
 
 This is a deliberate trade. LightForest gives up formal correctness, Sybil resistance and similar guarantees in exchange for **speed and a simple experience**. That's acceptable because the groups are trusted and membership carries the trust. When a design choice comes down to "provably correct against a hostile member" versus "fast and simple for friends," we pick fast and simple, and write the trade-off down.
 
-Group voting is the first worked example: Semaphore v4 on Base, with the admin managing the group and carrying out the result. Its trade-offs are listed in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3).
+In practice that means:
 
-## Cryptography augments social habits
+- **Use existing pieces.** Use Privy for login and delegation, the shared Semaphore deployment for voting, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product.
+- **Use as few gates as possible.** A trusted agent acts under the delegation the member granted. The member's real limits are the balance they leave in reach and the ability to revoke. See [delegation.md](delegation.md).
+- **Write down each trade-off.** Every doc lists what it trades away, framed as a choice for trusted groups.
 
-**The cryptography exists to augment a group's existing social habits.** It supports how trusted groups already behave and doesn't replace social trust. For example, it lets people vote without being watched, or shows that enough people are in without a show of hands. It isn't there to make strangers trustworthy.
+## What this is not
+
+- It isn't a system for strangers, open DAOs, or anonymous communities.
+- It isn't a membership or identity-verification system.
+- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the relayer or agent host. The docs say what each party can and can't see.
