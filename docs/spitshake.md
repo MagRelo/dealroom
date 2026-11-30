@@ -468,7 +468,7 @@ These are the defaults this document picks. Each can be changed independently, e
 | Dispute ballots | Named DMs to the admin ([L271](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L271)) | Anonymous poll ballots on the log | Votes are recountable. |
 | Confirmation | Per ticket ([L9](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L9), [L178](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L178), [L185](https://github.com/MagRelo/cut/blob/355caec1e14bfe3c49099e3d140fddb114f267b7/spec/agent/spitshake.md#L185)) | Delegated by default; confirmation only on request, plus two safety guards | Agent behavior only; not on the wire. |
 
-0.11 tickets stay governed by their own tag and are not read by a 0.12 reducer. Applying these fixes to Cut's own 0.11 spec and code is tracked as a back-port issue on [MagRelo/cut](https://github.com/MagRelo/cut/issues).
+0.11 tickets stay governed by their own tag and are not read by a 0.12 reducer. Applying these fixes to Cut's own 0.11 spec and code is tracked in [MagRelo/cut#24](https://github.com/MagRelo/cut/issues/24).
 
 ## Checklist
 
