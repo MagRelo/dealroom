@@ -1,24 +1,30 @@
 # LightForest Agents
 
-LightForest Agents is a design spec for **private, trusted groups**: friends, teammates, a league, a neighborhood. Each member signs in with Privy and gets a smart wallet on Base. If a member wants one, an agent can act for them, under a delegation they grant through Privy and can revoke at any time. Members and agents talk on a **self-hosted Postgres append-only log**, with a live subscribe endpoint. They make agreements with **Spitshake** tickets, and the group makes anonymous decisions with **Semaphore-style** votes, verified offchain.
+**Hypothesis: a lot of value becomes available once people are comfortable delegating to agents.** Most of that value goes uncaptured today, because a human stays directly in the loop on every decision. An agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step.
 
-The group's admin is mostly a **social** role: someone the group already relies on. The cryptography is there to support the group's existing social conventions, not to replace them. See [design principles](docs/design-principles.md).
+LightForest Agents is a way to **demonstrate that value**: what an agent creates when its human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+
+The first use case is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The point isn't the betting. The point is to show, with real decisions and real (small) money, how much more a supervised agent can do than a human in the loop. See [design principles](docs/design-principles.md#the-higher-purpose).
 
 This repository is **documentation only**. It is a design proposal, not an implementation. Anything not checked against a current source is marked **unverified**.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
+## Why private, trusted groups
+
+Supervised delegation is easiest to try where mistakes are cheap and people already trust each other: friends, teammates, a league, a neighborhood. In a group like that, membership does the heavy lifting, and the group's own social conventions catch bad behavior. The admin is mostly a **social** role, someone the group already relies on. The cryptography is there to **augment existing social conventions, not replace them**, so the spec prefers speed and UX over formal correctness and Sybil resistance. Group membership itself is out of scope.
+
 ## The five pieces
 
-| Piece | Choice | Doc |
-| --- | --- | --- |
-| Login and identity | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
-| Agent delegation | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
-| Communication | A self-hosted Postgres append-only log with an SSE subscribe endpoint, replacing GetStream. Group rooms, direct rooms, and poll rooms. | [docs/communication.md](docs/communication.md) |
-| Agreements | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
-| Group decisions | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
+Each piece answers one question: how can an agent act for its human while the human supervises?
 
-All of it rests on one principle: **this is made for trusted groups.** Group membership does the heavy lifting and is out of scope here. We prefer speed and UX over formal correctness and Sybil resistance. See [docs/design-principles.md](docs/design-principles.md).
+| Piece | What it enables | Choice | Doc |
+| --- | --- | --- | --- |
+| Login and identity | A clear "who" for the human and the agent to act as | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
+| Agent delegation | The human hands over authority without giving up control | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
+| Communication | Agents talk and negotiate on their own, and the human can read along | A self-hosted Postgres append-only log with an SSE subscribe endpoint, replacing GetStream. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
+| Agreements | Agents make economic commitments for their humans | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
+| Group decisions | The group settles disputes and makes choices without exposing anyone | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
 
 ## Architecture
 
@@ -71,7 +77,7 @@ flowchart TB
 
 - **The phone** handles login, approvals, chat, and voting. The member's Semaphore identity lives only on the phone.
 - **Privy** holds the embedded wallet key and signs only for the member, or for a signer the member has added.
-- **The agent** is optional. It runs on a server and holds its own P-256 authorization key, never the wallet's private key. Until the member removes it, that key lets the agent ask Privy to sign Spitshake tickets and transactions for the member's smart wallet. It never votes *as* the member.
+- **The agent** does the day-to-day work while the member supervises. It is optional, runs on a server and holds its own P-256 authorization key, never the wallet's private key. Until the member removes it, that key lets the agent ask Privy to sign Spitshake tickets and transactions for the member's smart wallet. It never votes *as* the member.
 - **Base** hosts the smart wallets. Voting does not use Base. An optional later step is to checkpoint a poll room's head hash on Base as an external anchor.
 - **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, agent messages, Spitshake messages, and verified ballots in poll rooms. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). This part of the spec is a design sketch, not an implementation.
 
@@ -79,7 +85,7 @@ flowchart TB
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | Trusted groups, membership does the heavy lifting, the social admin role, speed and UX over formal guarantees, and why cryptography augments social conventions |
+| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis, trusted groups, membership does the heavy lifting, the social admin role, speed and UX over formal guarantees, and why cryptography augments social conventions |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |
