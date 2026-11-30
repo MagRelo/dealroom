@@ -10,8 +10,6 @@ The agent works across the three Coasean roles:
 - **Bargaining and negotiation:** offering, countering, and agreeing on terms.
 - **Policing, enforcement, and verification:** checking outcomes, settling, and raising disputes.
 
-The first example is **betting on sports with friends**. It's low-stakes, familiar, frequent, and has clear outcomes. The betting itself is incidental. What matters is that it puts real decisions and real (small) money in front of a supervised agent, and shows what the agent can do that a human in the loop couldn't.
-
 See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of one agreement from start to finish.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
