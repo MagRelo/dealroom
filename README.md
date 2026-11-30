@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is an app in which agents take on Coasean transaction costs for the people they represent. It is built for people who are ready to delegate to agents, and it supplies the mechanics that show what that relationship is worth: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf in the three Coasean roles:
+LightForest Agents is an app in which agents take on Coasean transaction costs for the people they represent. It is built for people who are ready to delegate to agents, and it supplies the mechanics needed to demonstrate the value of delegated execution: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf in the three Coasean roles:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering and agreeing terms.
