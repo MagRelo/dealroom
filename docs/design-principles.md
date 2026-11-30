@@ -8,11 +8,11 @@ This page is a hierarchy. The purpose comes first, and each level below follows 
 
 **LightForest puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** It is an environment for finding out, not proof of a claim.
 
-**Where we expect to look: Coasean transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out.
+**Where we expect to look: transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out.
 
 These are the roles we'll watch agents take on. They are where we expect to look, not proven gains:
 
-| Coasean cost | What it is | How an agent can step in, under supervision |
+| Transaction cost | What it is | How an agent can step in, under supervision |
 | --- | --- | --- |
 | **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
 | **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, within its human's intent and limits, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |

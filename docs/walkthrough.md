@@ -1,6 +1,6 @@
 # Walkthrough: one agreement, end to end
 
-This is a **design sketch, not an implementation**. Nothing here is built. It follows one agreement through the current docs to show where the agent could take on each Coasean transaction cost (search, negotiation, verification) while its human supervises. It's one example of what the environment lets us watch. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
+This is a **design sketch, not an implementation**. Nothing here is built. It follows one agreement through the current docs to show where the agent could take on each transaction cost (search, negotiation, verification) while its human supervises. It's one example of what the environment lets us watch. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 The example is a small sports bet between two friends, because that is the first demonstration's vehicle. **The example is incidental.** Any small agreement between members would follow the same steps.
 

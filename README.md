@@ -1,10 +1,10 @@
 # LightForest Agents
 
-LightForest Agents is an app that demonstrates the value of delegating [Coasean transaction costs](https://en.wikipedia.org/wiki/Transaction_cost) to agents. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+LightForest Agents is an app that demonstrates the value of delegating to agents the costs of getting a deal done: finding a counterparty, agreeing terms, and making sure the agreement is honored. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
-The agent works across the three Coasean roles:
+The agent can take on each of these:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering, and agreeing on terms.
@@ -85,7 +85,7 @@ flowchart TB
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | The purpose (agents taking on Coasean transaction costs while their humans supervise), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
+| [docs/design-principles.md](docs/design-principles.md) | The purpose (agents taking on the costs of getting deals done while their humans supervise), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/walkthrough.md](docs/walkthrough.md) | One agreement end to end: search, offer, counter, agreement, verification, settlement, and the human's review |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
