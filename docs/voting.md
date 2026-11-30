@@ -44,7 +44,7 @@ One contract is the Semaphore admin for every LightForest group. That way no hum
 
 ### The relayer
 
-A ballot sent from the member's own smart wallet would name them, so ballots go through a relayer. It is a public, unauthenticated endpoint. It checks proofs off-chain first (about 12 ms), then submits them from a funded account. It can batch ballots and submit them in random order at the deadline, so nobody can watch a live tally. The relayer can drop a ballot, but it can't change one, and members can check that their own nullifier landed on-chain. Like any server, it sees source IP addresses. Hiding those (for example with Oblivious HTTP or Tor) hasn't been evaluated.
+A ballot sent from the member's own smart wallet would name them, so ballots go through a relayer. It is a public, unauthenticated endpoint on the LightForest gateway, on a **separate route** from the communication log, and it must log nothing that links a ballot to a session. Ballots never go on the log (see [communication.md](communication.md#the-relayer)). It checks proofs off-chain first (about 12 ms), then submits them from a funded account. It can batch ballots and submit them in random order at the deadline, so nobody can watch a live tally. The relayer can drop a ballot, but it can't change one, and members can check that their own nullifier landed on-chain. Like any server, it sees source IP addresses. Hiding those (for example with Oblivious HTTP or Tor) hasn't been evaluated.
 
 ### The voting identity
 

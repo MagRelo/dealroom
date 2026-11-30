@@ -7,7 +7,7 @@ These questions are about the current design. Questions from earlier designs are
 - The product is for **private, trusted groups**. Membership does the heavy lifting and is out of scope. The admin role is mainly social, and admin involvement is an accepted trade-off. See [design-principles.md](design-principles.md).
 - Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
-- The communication channel is **TBD** and transport-agnostic. See [communication.md](communication.md).
+- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint, replacing GetStream. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
 - **Semaphore v4 on Base** for anonymous votes, with a `LightForestPolls` contract (`verifyProof` plus its own nullifiers), a relayer, and the admin executing outcomes. See [voting.md](voting.md) and [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3).
 
@@ -28,10 +28,12 @@ These questions are about the current design. Questions from earlier designs are
 
 ## Still open: communication
 
-- Which transport. What it must support is listed in [communication.md](communication.md).
+The log itself is decided, in [communication.md](communication.md). Still open:
+
 - Whether turning off an agent can revoke its Privy signer and its channel access in one step.
 - How much room history a newly authorized agent can see.
 - Message-kind names, and their plain-text fallbacks.
+- Cut product rules that need a LightForest equivalent (`409 delegate_required`, the daily user-facing message cap, the 2000-character text cap). See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 
 ## Still open: voting
 
@@ -49,3 +51,4 @@ These questions are about the current design. Questions from earlier designs are
 - The Kernel version and validator provisioned by Privy for a new app.
 - Whether Privy's older "delegated actions" API is still supported. We don't rely on it.
 - Apple and Google Associated Domains setup for passkeys on the LightForest domain.
+- The exact Kernel-wrapped calling convention for signing communication envelopes through a Privy signer. See [communication.md](communication.md#unverified).
