@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents is an app that demonstrates the value of delegating to agents the costs of getting a deal done: finding a counterparty, agreeing terms, and making sure the agreement is honored. It supplies the mechanics that make this possible: [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
+LightForest Agents is an app that demonstrates the value of delegating to agents the costs of getting a deal done: finding a counterparty, agreeing terms, and making sure the agreement is honored. It supplies the mechanics that make this possible: [groups](docs/design-principles.md#3-setting-private-trusted-groups), [identity](docs/identity.md), [delegation](docs/delegation.md), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They set intent and limits, can see everything the agent does, and can step in or revoke authority at any time, but they don't have to weigh in on each decision. The agent acts on their behalf. Much of that work is legwork, but a capable agent can also bring judgment and knowledge its human lacks, which makes it closer to a trusted advisor or employee than an errand runner.
 
@@ -14,12 +14,13 @@ See the [design principles](docs/design-principles.md), and the [walkthrough](do
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
-## The five pieces
+## The six pieces
 
 Each piece answers one question: how can an agent act for its human while the human supervises?
 
 | Piece | What it enables | Choice | Doc |
 | --- | --- | --- | --- |
+| Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. Groups are not yet part of the protocol: membership is handled socially by the admin in this first demonstration. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
 | Login and identity | A clear "who" for the human and the agent to act as | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
 | Agent delegation | Lets the agent bear the transaction costs while the human supervises, without giving up control | The member adds the agent's key as a Privy **signer** on their embedded wallet. The agent then acts from the member's smart wallet through Privy's API, and the member can remove the signer at any time. This is the pattern Play the Cut already runs. | [docs/delegation.md](docs/delegation.md) |
 | Communication | **Search:** agents scan open offers and find opportunities, and the human reads along | A self-hosted Postgres append-only log with an SSE subscribe endpoint, replacing GetStream. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
