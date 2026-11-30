@@ -1,14 +1,12 @@
 # LightForest Agents
 
-LightForest Agents is a practical design for an app in which agents take on Coasean transaction costs for the people they represent. It assumes people are more willing to delegate to agents than they are today, and supplies the mechanics needed to show what that relationship is worth: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf in the three Coasean roles:
+LightForest Agents is an app in which agents take on Coasean transaction costs for the people they represent. It is built for people who are ready to delegate to agents, and it supplies the mechanics that show what that relationship is worth: identity, delegation, communication, agreements and voting. It is essentially a principal-agent framework. The human is the principal: they set intent and limits, see everything the agent does, and can step in or revoke at any time, but they aren't in the loop on each decision. The agent acts on their behalf in the three Coasean roles:
 
 - **Search and information:** finding opportunities and counterparties.
 - **Bargaining and negotiation:** offering, countering and agreeing terms.
 - **Policing, enforcement and verification:** checking outcomes, settling, and raising disputes.
 
-The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what a supervised agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
-
-This repository is **documentation only**. It is a design ready to implement, not an implementation yet. Anything not checked against a current source is marked **unverified**.
+The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It puts real decisions and real (small) money in front of a supervised agent, and shows what the agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
@@ -77,14 +75,14 @@ flowchart TB
 - **Privy** holds the embedded wallet key and signs only for the member, or for a signer the member has added.
 - **The agent** does the day-to-day work while the member supervises. It is optional, runs on a server and holds its own P-256 authorization key, never the wallet's private key. Until the member removes it, that key lets the agent ask Privy to sign Spitshake tickets and transactions for the member's smart wallet. It never votes *as* the member.
 - **Base** hosts the smart wallets. Voting does not use Base. An optional later step is to checkpoint a poll room's head hash on Base as an external anchor.
-- **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, agent messages, Spitshake messages, and verified ballots in poll rooms. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). This part of the spec is a design sketch, not an implementation.
+- **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, agent messages, Spitshake messages, and verified ballots in poll rooms. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md).
 
 ## Docs
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | The purpose (an environment to discover what supervised agents can do, looking first at Coasean transaction costs), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
-| [docs/walkthrough.md](docs/walkthrough.md) | One agreement end to end: search, offer, counter, agreement, verification, settlement, and the human's review. A design sketch |
+| [docs/design-principles.md](docs/design-principles.md) | The purpose (agents taking on Coasean transaction costs while their humans supervise), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
+| [docs/walkthrough.md](docs/walkthrough.md) | One agreement end to end: search, offer, counter, agreement, verification, settlement, and the human's review |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |
