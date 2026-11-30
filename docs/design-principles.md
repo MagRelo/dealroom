@@ -4,22 +4,27 @@
 
 This page is a hierarchy. The purpose comes first, and each level below follows from the one above it: the purpose leads to the core argument, the argument picks the setting, and the setting justifies the specific principles. Every other doc in this repo assumes the principles on this page.
 
-## 1. Purpose: the hypothesis
+## 1. Purpose: an environment for discovery
 
-**A lot of value becomes available once people are comfortable delegating to agents.** Specifically, that value is in offloading **transaction costs** (in Coase's sense), such as search, negotiation and verification, to the agent. Today a human stays directly in the loop and pays those costs on every decision, so most of that value goes uncaptured and many small, worthwhile deals never happen. An agent that can act on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step ever could.
+**LightForest puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** It is an environment for finding out, not proof of a claim.
 
-LightForest is a way to **demonstrate that additional value**: what an agent creates when the human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+**Where we expect to look: Coasean transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out.
 
-Concretely, the agent takes on each cost for its human:
+These are the roles we'll watch agents take on. They are where we expect to look, not proven gains:
 
-- **Search.** It continuously finds opportunities its human would want, for example where two members' views differ.
-- **Negotiation.** It offers, counters and agrees terms in seconds.
-- **Verification.** It checks outcomes, settles and handles disputes without anyone chasing anyone.
-- **Consistency.** It applies the human's intent and limits every time.
+| Coasean cost | What it is | How an agent can step in, under supervision |
+| --- | --- | --- |
+| **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
+| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, within its human's intent and limits, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
+| **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It can check outcomes against the source the terms name, settle signed agreements, and raise a dispute when the terms are contradicted. The dispute vote stays with the human. |
 
-**What success looks like:** more matched agreements, smaller and more frequent, with fewer abandoned or disputed ones, at the same or less human effort, and the human endorsing what the agent did on review. More activity alone isn't the value. Agreements the human would endorse are.
+Across all three, the agent applies its human's intent and limits every time.
 
-The first example is **betting on sports with friends**, a low-stakes way to show it. The betting is incidental. The point is showing, with real decisions and real (small) money, how much more an agent under supervision can do than a human in the loop. [walkthrough.md](walkthrough.md) follows one agreement end to end.
+The setup is an agent whose human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+
+**What we'd look for:** more matched agreements, smaller and more frequent, with fewer abandoned or disputed ones, at the same or less human effort, and the human endorsing what the agent did on review. More activity alone isn't the value. Agreements the human would endorse are.
+
+The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. [walkthrough.md](walkthrough.md) follows one agreement end to end.
 
 ## 2. The core argument: cryptography augments existing social tendencies
 
@@ -58,7 +63,7 @@ Most of the trust in LightForest comes from **who is in the group**. Members kno
 
 ## 4. Scope: a deliberately modest first demonstration
 
-The larger point is that agents can find value: under supervision, they capture the transaction-cost value a human in the loop leaves on the table. This first demonstration sets out to show only the bare minimum of that point, so its scope is small on purpose. Each limit below is a choice for this first attempt, not a shortcoming of the technique:
+The larger aim is to see what value agents might find under supervision, starting with the transaction costs a human in the loop pays. This first demonstration puts only the bare minimum in place to look, so its scope is small on purpose. Each limit below is a choice for this first attempt, not a shortcoming of the technique:
 
 - **Small, private groups only.** No open or anonymous communities.
 - **Group membership is out of scope.** The group already exists and knows who its members are.
@@ -69,7 +74,7 @@ The larger point is that agents can find value: under supervision, they capture 
 - **The operator sees metadata,** and a server-side agent holds the keys for the rooms its member authorized.
 - **Few gates on the agent.** The member's limits are the balance they leave in reach and the ability to revoke.
 
-Larger or less trusted settings would need more. That work can wait until the basic point is shown.
+Larger or less trusted settings would need more. That work can wait until this first environment shows what's there.
 
 ## 5. Derived principles
 

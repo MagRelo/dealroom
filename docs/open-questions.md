@@ -13,14 +13,14 @@ These questions are about the current design. Questions from earlier designs are
 - **The remaining Spitshake ask-the-user rules.** Disputes move to standing intent: the agent raises one on its own when an outcome contradicts the agreed terms, and confirms first only if the member asked for that ([spitshake.md](spitshake.md#disputes)). Address confirmation before paying a wallet outside the member list stays, as a safety guard against sending money somewhere unexpected. An agreement with only one signature still waits for the loser's member to confirm amount and destination, because there's no signed agreement to act under ([spitshake.md](spitshake.md#settlement)).
 - **Every group has an admin.** The admin's id is always known from the group, so agents never need to ask for it.
 - **Dispute votes stay human.** The member decides each dispute ballot and the agent only carries it. Disputes are the group's social backstop; this is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes).
-- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis) and [walkthrough.md](walkthrough.md).
+- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md). The on-chain direction in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded.
 
 ## Still open: product
 
 - Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
 - Should the agent be suggested during signup, or stay off until the member asks?
-- What exactly do we expect the agent to do in the first demonstration, and how do we measure that it captured value? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
+- What exactly do we expect the agent to do in the first demonstration, and what would we look for to see what value it created? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
 
 ## Still open: identity and delegation
 

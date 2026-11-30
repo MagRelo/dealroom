@@ -10,7 +10,7 @@ This replaces the earlier ERC-7715 spending-grant design, now archived in [prior
 
 ## What you're delegating
 
-You're handing the agent the day-to-day **transaction-cost work**: search (finding opportunities you'd want), negotiation (offers, counters, terms) and verification (checking outcomes, settling, handling disputes). It works under your standing intent and limits. You supervise: you see what it did and can step in or revoke at any time. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
+You're handing the agent the day-to-day **transaction-cost work**: search (finding opportunities you'd want), negotiation (offers, counters, terms) and verification (checking outcomes, settling, handling disputes). It works under your standing intent and limits. You supervise: you see what it did and can step in or revoke at any time. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 Delegation is the assumed model. The agent doesn't ask you ticket by ticket. Confirmation exists only as a last resort you request (see below).
 

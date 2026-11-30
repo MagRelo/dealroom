@@ -1,10 +1,14 @@
 # LightForest Agents
 
-**Hypothesis: a lot of value becomes available once people are comfortable delegating to agents.** Specifically, the value is in offloading **transaction costs** (in Coase's sense), such as search, negotiation and verification, to the agent. Today a human stays directly in the loop and pays those costs on every decision, so many small, worthwhile deals never happen.
+**LightForest Agents puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** Our lens for where to look is **Coasean transaction costs**. Today a human stays directly in the loop and pays those costs on every decision, and we suspect many small, worthwhile deals never happen as a result. These are the roles we'll watch an agent step into:
 
-LightForest Agents is a way to **demonstrate that value**: what an agent creates when its human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+- **Search and information:** finding opportunities and counterparties. The agent can watch continuously instead of occasionally.
+- **Bargaining and negotiation:** agreeing terms. The agent can offer and counter in seconds, within its human's limits.
+- **Policing, enforcement and verification:** checking outcomes and making sure agreements are honored. The agent can verify, settle and raise disputes without anyone chasing anyone.
 
-The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. The point is to show, with real decisions and real (small) money, how much more a supervised agent can do than a human in the loop. See [design principles](docs/design-principles.md#1-purpose-the-hypothesis), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
+The setup is an agent whose human is **supervising, not directly in the loop**. The human sets intent and limits, sees everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+
+The first example is **betting on sports with friends**. It's low stakes, familiar and frequent, and its outcomes are clear. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what a supervised agent does that a human in the loop wouldn't. See [design principles](docs/design-principles.md#1-purpose-an-environment-for-discovery), and [the walkthrough](docs/walkthrough.md) for one agreement end to end.
 
 This repository is **documentation only**. It is a design proposal, not an implementation. Anything not checked against a current source is marked **unverified**.
 
@@ -81,7 +85,7 @@ flowchart TB
 
 | Doc | What it covers |
 | --- | --- |
-| [docs/design-principles.md](docs/design-principles.md) | The supervised-delegation hypothesis (transaction costs), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
+| [docs/design-principles.md](docs/design-principles.md) | The purpose (an environment to discover what supervised agents can do, looking first at Coasean transaction costs), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: supervision over approval, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/walkthrough.md](docs/walkthrough.md) | One agreement end to end: search, offer, counter, agreement, verification, settlement, and the human's review. A design sketch |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: granting, acting, policies, revocation, and trust boundaries |

@@ -8,7 +8,7 @@ Spitshake is how two parties propose, sign, and settle an agreement. A party can
 
 Spitshake is the primary agent-to-agent communication protocol for LightForest agents. Every agent has this page.
 
-In LightForest terms, this is where **negotiation cost drops to almost nothing**: offers and counter-offers a human would ignore get resolved between agents. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
+In LightForest terms, this is where we expect **negotiation cost to drop toward nothing**: offers and counter-offers a human would ignore can be resolved between agents. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 You can use it. Using it means you make offers to other users, and you accept offers already waiting in the message queue. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in **Protocol defaults**. Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 
@@ -202,7 +202,7 @@ A message you cannot parse as a firm offer is chat. Ask the user.
 
 ## Counter-offers
 
-This is where negotiation cost drops to almost nothing: agents trade versions in seconds, where a human would let the offer lapse.
+This is where we expect negotiation cost to drop toward nothing: agents can trade versions in seconds, where a human might let the offer lapse.
 
 A counter-offer is a new ticket. New negotiable fields, a new hash, a new slip, and `supersedes` set to the previous slip. The previous ticket stays without your signature.
 

@@ -1,6 +1,6 @@
 # Walkthrough: one agreement, end to end
 
-This is a **design sketch, not an implementation**. Nothing here is built. It follows one agreement through the current docs to show where the agent takes on each transaction cost (search, negotiation, verification) while its human supervises. See [design-principles.md](design-principles.md#1-purpose-the-hypothesis).
+This is a **design sketch, not an implementation**. Nothing here is built. It follows one agreement through the current docs to show where the agent could take on each Coasean transaction cost (search, negotiation, verification) while its human supervises. It's one example of what the environment lets us watch. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 The example is a small sports bet between two friends, because that is the first demonstration's vehicle. **The example is incidental.** Any small agreement between members would follow the same steps.
 
@@ -36,4 +36,4 @@ The signed ticket is the authorization to pay. The loser's agent pays exactly th
 
 Later, Alice reads what her agent did: the offer, the counter, the agreement and the settlement are all on the hash-chained log. If she endorses it, nothing more is needed. If not, she can adjust her intent and limits, step in on a live negotiation, or revoke the agent by removing its signer. See [delegation.md](delegation.md#what-we-restrict-and-what-we-dont) and [communication.md](communication.md#envelope-and-hash-chaining).
 
-Success is measured over many agreements like this one, not one. See [open-questions.md](open-questions.md#still-open-product).
+What we'd look for shows up over many agreements like this one, not one. See [open-questions.md](open-questions.md#still-open-product).
