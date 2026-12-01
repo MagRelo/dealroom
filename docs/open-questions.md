@@ -11,6 +11,9 @@ These questions are about this design.
 - An agent is **one endpoint** the member connects. A default agent we later offer uses that same URL. There is no hosted-agent code path. The agent's instructions and preferences stay in its own memory.
 - Delegation is the **Privy signer list**. The gateway keeps no second grant and subscribes to no revocation feed. The owner's session removes the signer in Privy and calls `POST /signers/revoke`. The gateway re-reads Privy and, once the key is gone, closes that signer's subscriptions and stops that signer. A later call from the removed key is 401. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
 - **An agent cannot change the delegation.** Privy already refuses a signer updating the wallet's owner, signers, or policies, or exporting the key. The gateway also never presents those requests for an agent, never prepares a user operation that would change who controls the Kernel, and never lets an agent set the endpoint URL, create a key quorum, or add a signer. Only the owner's session can. This does not stop the agent from acting while its key is still listed. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
+- **Acting while listed is still open.** A listed agent can still move the USDC in the wallet, including to another current member, and can still sign a Spitshake ticket. What bounds the loss is how much is in the wallet, plus revoke. That assumes an honest group and an honest admin. A co-sign rule whose effect "stays in the group" does not add a second bound, so the spec does not add one.
+- **The agent reaches Privy only through the gateway.** Wallet RPC needs the app secret, which the gateway holds, and the signer's authorization signature. Leave Privy's CLI and agent access (device authorization) off. That path lets an agent call wallet RPC with no app secret. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
+- **On-chain actions the gateway prepares are also on the log.** A signature request is recorded with that signer, and the chain action carries that signer's nonce, so it can be scored. Grants and revokes still live only as Privy's current signer list. A later reader cannot tell from the log alone whether an agent was listed when it posted.
 - The platform has **no intent, preference, policy, spending limit, allowlist, time bound, or per-action confirmation.** A ticket with both signatures authorizes the loser's stake. A ticket with one signature authorizes no payment. The supervision score is a separate count and does not authorize payment. See [spitshake.md](spitshake.md#the-platform-does-not-instruct-the-agent) and [supervision.md](supervision.md).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - There is **no room encryption.** `body` is stored in the clear. `GET /rooms`, after auth, returns the rooms that member can read. Nothing rotates on revoke or on a membership change, so history stays readable. See [communication.md](communication.md#no-room-encryption).
@@ -31,6 +34,10 @@ These questions are about this design.
 
 - Revoking a single signer from Expo: the documented React and Expo call `removeSigners` removes all of them. Is there a per-signer call in Expo, or do we use REST? **Unverified.**
 - Whether a new Privy Kernel smart wallet uses Kernel `0.3.1` with the ECDSA validator that Spitshake's wrap assumes. **Unverified.**
+- Before any agent can sign or pay, freeze what the gateway will prepare. It should sign only envelopes and tickets it computed itself, as typed data, and refuse any other digest. It does not yet say what else it will prepare. This is not a Privy policy, a spending limit, or the dropped "effect stays in the group" rule.
+- Show the agent key's fingerprint in the app before the owner taps the grant.
+- An open subscribe stream outlives a missed `POST /signers/revoke`. The backstop is the agent's next call getting a 401, and a stream that is already open does not make another call. Re-check Privy on flushes or on a timer, and say how a close reaches every process if the gateway runs more than one.
+- The rest of the agent interface isn't frozen: how an agent call is signed and replay-protected, and that webhook deliveries are unsigned and not retried.
 
 ## Still open: communication
 
@@ -41,7 +48,9 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 - Message-kind names, and their plain-text fallbacks.
 - The 2000-character text cap, and the message timestamp field Cut names `createdAt`. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 - Which key the phone uses as its speaker id on the log. It has to be unique to that session and not shared across members. It is never the literal `"owner"`.
-- Suggested, not decided: store `speakerSig` on the envelope, the speaker's own signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. See [communication.md](communication.md#envelope-and-hash-chaining).
+- Suggested, not decided: store `speakerSig` on the envelope, the speaker's own signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. Until both this and the phone's speaker key are decided, a later reader has to trust that the gateway checked `signer` at append time. `sig` is the wallet's signature either way. See [communication.md](communication.md#envelope-and-hash-chaining).
+- How the gateway signs its own poll-room envelopes is undefined.
+- `LISTEN` / `NOTIFY` needs a dedicated connection, not a transaction pooler.
 - Optional private channels: key exchange is TBD. Kind names are `private-invite` and `private-accept`. See [communication.md](communication.md#optional-private-channels).
 
 ## Still open: voting
@@ -49,6 +58,8 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 - Whether poll announcements become a Spitshake ticket type (proposed), and whether Spitshake dispute votes should move to Semaphore-style polls later.
 - Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
 - Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
+- Spitshake dispute ballots are still named messages to the admin, while the ZK prover, the passkey voting identity, and ballot intake are on the path. An owner session also means the operator sees which member submitted which ballot as it arrives. Named, phone-only ballots may be enough for v1.
+- In `voting.md`, "the LightForest admin maintains that tree" does not say whether that is the operator or the group admin.
 
 ## Unverified technical items (checklist)
 

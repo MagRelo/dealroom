@@ -69,7 +69,9 @@ An agent can act as the member. It cannot change who can. That covers the Privy 
 
 **The gateway record.** An agent call cannot create a key quorum, store or replace the endpoint URL, or connect another agent. `POST /signers/revoke` is the owner's session.
 
-This does not stop a rogue agent from acting as the member while Privy still lists its key. Revoke is still the only gate on that. See [What the platform does not add](#what-the-platform-does-not-add).
+This does not stop a rogue agent from acting as the member while Privy still lists its key. It can still move the USDC in the wallet and still sign a ticket. What bounds the loss is how much is in the wallet, plus revoke. That assumes an honest group and an honest admin. See [What the platform does not add](#what-the-platform-does-not-add).
+
+The agent reaches Privy only because the gateway holds the app secret. Leave Privy's CLI and agent access (device authorization) off. That path lets an agent call wallet RPC with no app secret ([agent authorization](https://docs.privy.io/agent-wallets/agent-authorization)).
 
 **An agent key is listed on at most one member.** Before the gateway creates the key quorum, it checks that this public key is not already a signer on any other member's wallet. If it is, the gateway refuses. The member adds that quorum only after that check. This is what keeps each `signer` chain on the log unique across members. See [communication.md](communication.md#envelope-and-hash-chaining).
 
