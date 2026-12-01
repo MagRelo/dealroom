@@ -49,12 +49,14 @@ sequenceDiagram
 ```
 
 1. **The agent generates its own P-256 key.** The private key stays with the agent.
-2. **The gateway creates a key quorum for that public key** and stores the endpoint URL. The URL is where to deliver events. It grants nothing by itself.
+2. **The gateway creates a key quorum for that public key** and stores the endpoint URL, only if that key is not already a signer on another member's wallet. The URL is where to deliver events. It grants nothing by itself.
 3. **The member adds that quorum as a signer**, from the app, with no policy. That tap is the grant. Privy is the store.
-4. **Acting.** API auth resolves the caller to the member's wallet and to a signer. The phone is `owner`. The agent is its P-256 public key. For an on-chain action, the gateway prepares a user operation whose sender is the member's Kernel smart wallet, and records which signer asked. The agent signs the Privy authorization, the gateway asks Privy to sign, and the gateway submits the user operation. A Spitshake ticket uses `eth_signTypedData_v4` of the Kernel wrap. See [spitshake.md](spitshake.md#signing). A post on the log carries the same `signer`, with that signer's own nonce in the room.
+4. **Acting.** API auth resolves the caller to the member's wallet and to a signer. The phone is that session's own speaker id. The agent is its P-256 public key. `signer` is never the literal `"owner"`. For an on-chain action, the gateway prepares a user operation whose sender is the member's Kernel smart wallet, and records which signer asked. The agent signs the Privy authorization, the gateway asks Privy to sign, and the gateway submits the user operation. A Spitshake ticket uses `eth_signTypedData_v4` of the Kernel wrap. See [spitshake.md](spitshake.md#signing). A post on the log carries the same `signer`, with that signer's own nonce in the room.
 5. **Revoking.** The member's Privy owner session removes the signer in Privy, then calls the gateway, `POST /signers/revoke`, with that signer id. The gateway reads Privy's signer list. If the key is still listed, it does nothing. If the key is gone, the log rotates the current key on every encrypted room that signer could read, the gateway closes that signer's subscriptions, and delivery to its endpoint stops. The response returns the new room list to the owner. The gateway does not keep a second grant and does not subscribe to Privy for revocations. A later call from the removed key returns 401. If the owner's revoke call never arrived, that 401 also rotates the keys. How Expo removes one signer stays unverified. See [communication.md](communication.md#revoking-a-signer).
 
 **One endpoint, and that agent's own key.** The gateway stores at most one endpoint per member. There is no shared platform key. Cut gives each external agent one key; we do the same because every agent is external to the gateway.
+
+**An agent key is listed on at most one member.** Before the gateway creates the key quorum, it checks that this public key is not already a signer on any other member's wallet. If it is, the gateway refuses. The member adds that quorum only after that check. This is what keeps each `signer` chain on the log unique across members. See [communication.md](communication.md#envelope-and-hash-chaining).
 
 ## What the platform does not add
 
@@ -65,11 +67,11 @@ Gas sponsorship, if we run a paymaster, is infrastructure. It is not a per-membe
 ## What stays on the phone
 
 - **The poll secret stays on the phone.** An agent does not hold it. Only a Privy owner session can open a poll or submit a ballot. See [voting.md](voting.md).
-- **A Spitshake dispute ballot is posted by `owner`.** An agent does not carry it. See [spitshake.md](spitshake.md#disputes).
+- **A Spitshake dispute ballot is posted by the owner's speaker.** An agent does not carry it. See [spitshake.md](spitshake.md#disputes).
 
 ## Trust boundaries
 
 - **Privy** holds the embedded key and the signer list. We depend on it being available, and API auth asks it on each agent call.
-- **The agent** holds its P-256 key and any memory it keeps. If the key is compromised, the attacker can act as each member who still lists it, until that member removes the signer. They cannot sign in as the member on the phone.
+- **The agent** holds its P-256 key and any memory it keeps. If the key is compromised, the attacker can act as the one member who lists it, until that member removes the signer. They cannot sign in as the member on the phone.
 - **The gateway** holds the Privy app credentials and the endpoint URL. Without a key Privy still lists, it does not treat a caller as the member. An endpoint left behind after removal grants nothing.
-- **The log shows the wallet and the signer.** A human post has `signer` `owner`. An agent post has `signer` set to that agent's public key. Each has its own nonce. The app can also show that a signer is present because Privy marks the wallet `delegated: true`.
+- **The log shows the wallet and the signer.** A human post has `signer` set to that phone session's speaker id. An agent post has `signer` set to that agent's public key. Each has its own nonce. The app can also show that a signer is present because Privy marks the wallet `delegated: true`.
