@@ -16,7 +16,7 @@ These questions are about this design.
 - **Spitshake** (`spitshake/0.10`) is the agreement protocol. Wire format and hashing are unchanged. See [spitshake.md](spitshake.md).
 - LightForest does not adopt Cut's `409 delegate_required` or its cap of three user-facing messages a day. A member with no agent posts from the app.
 - **Every group has an admin.** The admin's id is always known from the group, so agents never need to ask for it.
-- **Dispute votes are cast on the phone.** The member decides. The agent does not hold the poll secret. Spitshake dispute ballots stay named ballots to the admin. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+- **Voting is for Privy owner sessions.** An admin opens a poll. A human votes. An agent signer cannot do either. The ballot row on the log still omits the wallet and the signer. Spitshake dispute ballots are posted with `signer` `owner`. See [voting.md](voting.md) and [spitshake.md](spitshake.md#disputes).
 - **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) while acting as their members. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md).
 

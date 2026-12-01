@@ -1,6 +1,8 @@
 # Anonymous group voting
 
-A group can vote so that **nobody knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** then carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
+A group can vote so that **nobody knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** opens the poll and carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
+
+**Voting is for humans.** An admin opens a poll from their Privy owner session. A member votes from their own Privy owner session, on the phone. An agent signer cannot open a poll, cannot hold the voting secret, and cannot submit a ballot.
 
 **Design: Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
 
@@ -27,15 +29,16 @@ We do **not** use Semaphore's shared Base contracts, Semaphore-run relayers, Sem
 ```
 Phone (per-group Semaphore identity, never leaves the phone)
   └─ makes proof(message = vote, scope = poll id), natively
-       └─ POST to an unauthenticated ballot ingest on our gateway
+       └─ POST to ballot ingest, with the owner's Privy session
             ├─ verifyProof (offchain, e.g. @semaphore-protocol/proof)
             ├─ insert nullifier into Postgres, unique (poll_id, nullifier)
             └─ append the ballot and its proof to the poll's room on the log
                  (no session info)
 Any member can re-verify every proof against the frozen root,
 recount, and check that no nullifier repeats.
-The admin executes the result.
-An agent does not hold the identity secret. The vote is made on the phone.
+The admin, from a Privy owner session, opens the poll and executes the result.
+Only a Privy owner session on the phone makes a proof and submits it.
+An agent signer cannot.
 ```
 
 ### The group
@@ -57,7 +60,7 @@ The proof binds the vote, so the gateway cannot change it.
 
 ### The gateway
 
-The phone sends the ballot to an **unauthenticated ingest** on the LightForest gateway, on a **separate route** from ordinary authenticated appends, so the request is not tied to a Privy session. The gateway must log nothing that links a ballot to a session, an IP address, or any other request metadata. Like any server, it still *sees* source IPs at the moment of the request. Hiding those (for example with Oblivious HTTP or Tor) hasn't been evaluated and is not required for this design.
+The phone sends the ballot to ingest on a **separate route** from ordinary appends. The caller must present a Privy owner access token. An agent signer is rejected. The gateway checks the session and does not write it, the wallet, or the signer onto the ballot. It must also log nothing else that links a ballot to a session, an IP address, or other request metadata. Like any server, it still *sees* the request as it arrives. Hiding source IPs (for example with Oblivious HTTP or Tor) hasn't been evaluated and is not required for this design.
 
 The ingest then:
 
@@ -94,7 +97,7 @@ A public tally is fine. Anonymity covers who voted and how, not the count.
 
 Each member has **one Semaphore identity per group**, made and kept on their phone. One per group matters, because the same commitment in two groups' public trees would link a person's memberships. How it's derived under Privy login is covered in [identity.md](identity.md#the-voting-identity-stays-on-the-phone). Preferred is a passkey PRF, with a random identity in secure storage as the fallback. If a member loses it, the admin rotates their commitment in the Postgres tree (for example `Group.updateMember`). Past ballots stay counted and can't be linked to the new identity.
 
-**The agent never holds this secret.** If it did, whoever runs that agent could compute the member's nullifier and match it to their ballot. The vote is made on the phone. The gateway still sees one member on every other call. See [architecture](../spec/architecture.md).
+**The agent never holds this secret, and never votes.** If it did, whoever runs that agent could compute the member's nullifier and match it to their ballot. Opening a poll and casting a ballot both require the human's Privy owner session. An agent key is rejected. See [architecture](../spec/architecture.md).
 
 ## Disclosure modes for small groups
 
@@ -124,7 +127,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 
 - **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
 - **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
-- **Spitshake disputes are unchanged.** In `spitshake/0.10`, eligible members send named ballots to the admin in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The member decides each dispute ballot and the agent only carries it, the same human-decides rule as here. Running dispute votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
+- **Spitshake dispute ballots stay named messages to the admin.** In `spitshake/0.10`, eligible members send them in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The owner posts that ballot from their Privy session. An agent does not. Running those votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
 
 ## Cost and performance
 

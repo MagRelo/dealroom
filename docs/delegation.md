@@ -64,8 +64,8 @@ Gas sponsorship, if we run a paymaster, is infrastructure. It is not a per-membe
 
 ## What stays on the phone
 
-- **The poll secret stays on the phone.** An agent does not hold it and does not cast the member's vote. See [voting.md](voting.md).
-- **A Spitshake dispute vote is cast on the phone.** The member decides. See [spitshake.md](spitshake.md#disputes).
+- **The poll secret stays on the phone.** An agent does not hold it. Only a Privy owner session can open a poll or submit a ballot. See [voting.md](voting.md).
+- **A Spitshake dispute ballot is posted by `owner`.** An agent does not carry it. See [spitshake.md](spitshake.md#disputes).
 
 ## Trust boundaries
 

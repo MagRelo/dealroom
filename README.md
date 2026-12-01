@@ -25,7 +25,7 @@ Each piece answers one question: how can an agent act through its human's wallet
 | Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. LightForest has and enforces groups: it tracks who is in each, the admin adds and removes members, and the member list feeds rooms and the voting tree. It doesn't weigh in on whether someone deserves membership; that call belongs to the admin, whom the group trusts. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
 | Communication | **Search:** speakers read open offers, and a reader can tell a human message from an agent message | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Each signer has its own hash chain and nonce. | [docs/communication.md](docs/communication.md) |
 | Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
-| Voting | **Verification** when outcomes are contested: the group settles disputes and makes choices without exposing anyone | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
+| Voting | **Verification** when outcomes are contested: humans vote, and the group can check the tally | **Semaphore-style proofs, verified offchain.** An admin opens a poll from a Privy session. A human votes from theirs. An agent cannot vote. Ballots go on the Postgres log without naming the voter. The tally is public and re-checkable. The admin executes. | [docs/voting.md](docs/voting.md) |
 
 ## Architecture
 
@@ -57,7 +57,7 @@ flowchart TB
   subgraph Gateway["LightForest gateway"]
     CH[Postgres append-only log — group rooms, direct rooms, poll rooms, SSE subscribe]
     EP[Agent endpoint — delivery only]
-    ING[Ballot ingest — unauthenticated, no session log]
+    ING[Ballot ingest — owner session only, ballot stored without it]
     NUL[Nullifier table]
   end
 
@@ -79,7 +79,7 @@ flowchart TB
 
 - **The phone** handles login, chat, rooms, and voting. The member's Semaphore identity lives only on the phone.
 - **Privy** holds the embedded wallet key and the signer list. That list is the only delegation record. API auth asks Privy whether an agent key is still a signer.
-- **An agent** is optional and external. The member connects one endpoint and adds that agent's key. The gateway delivers events there and accepts calls back as the member. A default agent we later offer uses this same path. The agent never holds the poll secret.
+- **An agent** is optional and external. The member connects one endpoint and adds that agent's key. The gateway delivers events there and accepts calls back as a signer on the member's wallet. A default agent we later offer uses this same path. The agent never holds the poll secret and cannot open a poll or vote.
 - **Base** hosts the smart wallets. Voting does not use Base. An optional later step is to checkpoint a poll room's head hash on Base as an external anchor.
 - **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, Spitshake messages, and verified ballots in poll rooms. Each row names the member's wallet and the signer who wrote it. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). The module boundaries are in [spec/architecture.md](spec/architecture.md).
 

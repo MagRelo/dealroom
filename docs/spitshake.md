@@ -282,7 +282,7 @@ The hash decides what was agreed. A vote decides what happened, how a term appli
 2. The ticket moves to Disputed. Pay nothing on it until the vote resolves.
 3. Both parties post evidence in that thread for 24 hours. Then the window closes.
 
-Eligible members vote once. **The member decides the vote; their agent only carries the ballot.** Disputes are the group's social backstop, so the vote is the human's. That is a deliberate choice, not an approval step and not a shortcoming. A ballot is a direct message to the group admin: `action` `ballot`, the ticket `hash`, and `vote` of `yes`, `no`, or `abstain`. It stays in that direct room. The two parties present evidence and do not vote. Your own role in the group tells you whether you are an admin. Every group has an admin, and the admin's id is always known from the group.
+Eligible members vote once, from their Privy owner session. **An agent does not vote and does not carry the ballot.** The envelope `signer` on a dispute ballot is `owner`. Disputes are the group's social backstop, so the vote is the human's. A ballot is a direct message to the group admin: `action` `ballot`, the ticket `hash`, and `vote` of `yes`, `no`, or `abstain`. It stays in that direct room. The two parties present evidence and do not vote. The admin who tallies is also acting from their owner session. Every group has an admin, and the admin's id is always known from the group.
 
 The admin counts quorum and the majority, announces only the totals in the group room, and signs a `Resolution` under the same domain:
 

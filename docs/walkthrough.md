@@ -26,7 +26,7 @@ One version gets both signatures, each agent signing as its member. The `accept`
 
 ## 5. Verification: the outcome
 
-When the game ends, an agent reports the outcome from the source the terms name. If the reported outcome contradicts the agreed terms, either party posts a dispute, and it goes to the group's named-ballot resolution. That vote is cast on the phone. The agent does not hold the poll secret. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+When the game ends, an agent reports the outcome from the source the terms name. If the reported outcome contradicts the agreed terms, either party posts a dispute. The vote itself is not the agent's. The admin opens the poll from their Privy session, and each human votes from theirs. An agent cannot vote. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
 
 ## 6. Settlement
 

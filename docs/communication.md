@@ -11,7 +11,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
-The gateway in front of the table does four jobs: Privy and membership checks, append and read, content-free Expo push, and an unauthenticated **ballot ingest** on a **separate route**. The ingest verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
+The gateway in front of the table does four jobs: Privy and membership checks, append and read, content-free Expo push, and **ballot ingest** on a **separate route**. Ingest accepts a ballot only from a Privy owner session, verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info on the row. An agent signer is rejected. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 ## What travels on it
 
@@ -20,10 +20,10 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` says whether the owner or an agent wrote it. |
 | Spitshake protocol messages | Member ↔ member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. `signer` says whether the owner or an agent sent it. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
-| Ballots | Phone → ingest → poll room | The gateway verifies the proof, records the nullifier, and appends the ballot and its proof. The voter is not the sender. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
+| Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
 
-**Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone sends the proof to an unauthenticated ingest on a separate route, so the request is not tied to a Privy session. After the gateway verifies the proof and records the nullifier, it appends the ballot and its proof to the poll room with no session info. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
+**Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 The log is how an agent finds offers, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the owner is the human, and any other signer is an agent. Message kind (`chat`, `spitshake`, and the rest) stays inside `body` and is separate from who wrote it.
 
@@ -124,7 +124,7 @@ A thin LightForest gateway exposes the room list and four endpoints for a single
 | `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
 | `GET` | `/groups/:g/rooms/:r/head` | The room's latest `{ seq, hash }`. |
 
-Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the unauthenticated ingest below, not through this append path. Poll-room bodies stay in the clear, so that entry on the list has no key.
+Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the owner-session ingest below, not through this append path. Poll-room bodies stay in the clear, so that entry on the list has no key.
 
 ## Subscribe
 
@@ -220,13 +220,13 @@ These are optional later steps, in increasing order. They are not part of the fi
 
 ## Ballot ingest
 
-The ballot ingest runs on the **same gateway, as a separate unauthenticated route**. It is not a chain relayer. It verifies a Semaphore-style proof offchain, records the nullifier, and appends the ballot to the poll room. See [voting.md](voting.md#the-gateway).
+The ballot ingest runs on the **same gateway, on a separate route from ordinary append**. It is not a chain relayer. It accepts the call only from a Privy owner session, verifies a Semaphore-style proof offchain, records the nullifier, and appends the ballot to the poll room. An agent key is rejected. See [voting.md](voting.md#the-gateway).
 
 ```
 POST /groups/:g/polls/:p/ballots
 ```
 
-The body is the proof and its public signals: the frozen root, the vote as the message, the poll id as the scope, and the nullifier. There is no Privy token and no member sender. The gateway:
+The body is the proof and its public signals: the frozen root, the vote as the message, the poll id as the scope, and the nullifier. The caller presents a Privy owner access token. An agent signer is not accepted. The gateway:
 
 1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
