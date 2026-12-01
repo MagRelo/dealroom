@@ -6,7 +6,7 @@ The example is a small sports bet between two friends, because that is the first
 
 ## Before it starts: the grant
 
-Alice connects an agent endpoint and adds its key as a Privy signer on her wallet, with no policy. She leaves a small USDC balance in the wallet. What the agent is supposed to do lives in that agent's own memory. See [delegation.md](delegation.md).
+Alice connects an agent endpoint and adds its key as a Privy signer on her wallet, with no Privy policy. She leaves a small USDC balance in the wallet. The gateway will co-sign only a request whose effect stays inside the group, for example a USDC approve together with a matching send to a group member. What the agent is supposed to do lives in that agent's own memory. See [delegation.md](delegation.md).
 
 ## 1. Search: the agent notices an opportunity
 

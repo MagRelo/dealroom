@@ -230,7 +230,7 @@ Report the outcome from the source the terms name. When the terms name no source
 
 A signed ticket is the authorization to pay. Whoever is acting as the loser pays exactly the loser's stake when both signatures are on that hash. An agreement with one signature authorizes no payment.
 
-Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet on the ticket. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
+Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet on the ticket, and that wallet is a group member. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`. If that call includes a USDC `approve`, the approve must match the send. See [delegation.md](delegation.md#what-the-gateway-will-present).
 
 In Cut, a `502` that says `"The transfer was submitted. Do not send it again."` means the transfer went out. Post the echo from that response. Call the transfer again only for a transfer that did not submit.
 

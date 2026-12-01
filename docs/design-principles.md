@@ -72,7 +72,7 @@ The larger aim is to see what value agents might find under supervision, startin
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
 - **The tally is public inside the group.** In a very small group, members may be able to assume who voted how from that tally. See [voting.md](voting.md#the-tally).
 - **The operator can read every body.** There is no room encryption. Transport is TLS. API auth and membership decide who can read a room. `GET /rooms` returns the rooms that member can read.
-- **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. The supervision score is a count, not a policy. Privy's signer list is the delegation store. See [supervision.md](supervision.md).
+- **No platform policy.** LightForest does not keep intent, preferences, spending limits, or per-action confirmation, and it does not attach a Privy policy. The supervision score is a count, not a policy. Privy's signer list is the delegation store. The gateway will co-sign only a request whose effect stays inside the group. That uses the member list. It is not a policy on the agent. See [supervision.md](supervision.md) and [delegation.md](delegation.md#what-the-gateway-will-present).
 
 Larger or less trusted settings would need more. That work can wait until this first environment shows what's there.
 
@@ -82,7 +82,7 @@ Each principle below follows from a level above: the agent acting as the member 
 
 ### The agent acts as the member
 
-The wallet is the member. The phone owner and each agent key are speakers on that wallet. The platform does not insert an approval step, an intent record, or a limit. The log records which speaker wrote each message, and each speaker has its own nonce. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
+The wallet is the member. The phone owner and each agent key are speakers on that wallet. The platform does not insert an approval step, an intent record, or a limit. The gateway will still only co-sign a request whose effect stays inside the group. The log records which speaker wrote each message, and each speaker has its own nonce. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 
 - **Privy is the delegation store.** The member adds the agent's key as a signer. The owner's session removes it in Privy and tells the gateway, which closes that signer's subscriptions and stops that signer. A later call from a key Privy no longer lists returns 401. See [delegation.md](delegation.md).
 - **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md) and [spitshake.md](spitshake.md#disputes).
