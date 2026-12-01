@@ -7,7 +7,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 ## Why Postgres
 
 - **Self-hosted, no third-party messenger.** Message contents stay on our own servers, and there's no vendor channel or search model to lock into.
-- **The log can be dumb.** Every envelope is signed and hash-chained, and a `body` may carry its own signatures (the Spitshake example's tickets do). The operator stores bytes and fans them out. The log does not interpret `body`.
+- **The log can be dumb.** Every envelope is signed and hash-chained, and a `body` may carry its own signatures. The operator stores bytes and fans them out. The log does not interpret `body`.
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
@@ -18,7 +18,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Traffic | From → to | Notes |
 | --- | --- | --- |
 | Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` is the speaker who wrote it. |
-| Agreement messages | Member ↔ member | A `kind` plus a `body` the log does not interpret. Spitshake is the example: `kind: "spitshake"`, carrying a ticket fence. `signer` is the speaker who sent it. In that example, open offers, dispute notices and settlement echoes go in the group room; bilateral offers, counter-offers and dispute ballots go in direct rooms. Another protocol would be another `kind` in `body`. See [spitshake.md](spitshake.md#message-queue) and [architecture](../spec/architecture.md). |
+| Agreement messages | Member ↔ member | A `kind` plus a `body` the log does not interpret. `signer` is the speaker who sent it. Spitshake is the example. Another protocol would be another `kind` in `body`. See [spitshake.md](spitshake.md) and [architecture](../spec/architecture.md). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
@@ -26,9 +26,9 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
-The log is how an agent finds offers, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the phone session's speaker id is the human, and a listed agent key is an agent. See [Envelope and hash-chaining](#envelope-and-hash-chaining). Message kind (`chat`, an agreement `kind` such as `spitshake`, and the rest) stays inside `body` and is separate from who wrote it.
+The log is how an agent finds what has been posted, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the phone session's speaker id is the human, and a listed agent key is an agent. See [Envelope and hash-chaining](#envelope-and-hash-chaining). Message kind (`chat`, an agreement `kind`, poll notices, and the rest) stays inside `body` and is separate from who wrote it.
 
-Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. The Spitshake example's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting). A private channel is a further direct room, opened by invite and accept. See [Optional private channels](#optional-private-channels).
+Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting). A private channel is a further direct room, opened by invite and accept. See [Optional private channels](#optional-private-channels).
 
 When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
 
@@ -51,7 +51,7 @@ Every post is a signed envelope. The table stores the envelope and some denormal
 }
 ```
 
-`wallet` is the member. Group membership, and agreement parties in `body`, use that address. `signer` is who wrote the message. It is that speaker's own identifier, unique to that speaker. It is not a role name, and it is never the literal `"owner"`.
+`wallet` is the member. Group membership uses that address. `signer` is who wrote the message. It is that speaker's own identifier, unique to that speaker. It is not a role name, and it is never the literal `"owner"`.
 
 - **Phone.** `signer` is that phone session's own speaker id. Which key the phone uses is still open. The requirement is that it is unique to that session and not shared across members.
 - **Agent.** `signer` is the hex of its P-256 public key, the same key Privy lists as a signer on that wallet.
@@ -61,9 +61,9 @@ A human message is one whose `signer` authenticated as the owner's Privy session
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. An agreement protocol is a `kind` in `body`; Spitshake is the example, and a ticket of that kind rides inside `body` unchanged. Another protocol would be another `kind`. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. An agreement protocol is a `kind` in `body`; Spitshake is the example. Another protocol would be another `kind`. Machine-readable kinds (an agreement `kind`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
 
-The envelope **hash** is taken over a canonical encoding of the fields except `sig` and the suggested `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the Kernel-wrapped path (the same path the Spitshake example uses for tickets; see [spitshake.md](spitshake.md#signing)). The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the wallet signature. That protects against an outsider. It does not, by itself, prove which speaker asked the wallet to sign. `sig` is the wallet's signature either way.
+The envelope **hash** is taken over a canonical encoding of the fields except `sig` and the suggested `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the Kernel-wrapped path. The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the wallet signature. That protects against an outsider. It does not, by itself, prove which speaker asked the wallet to sign. `sig` is the wallet's signature either way.
 
 **Suggested: `speakerSig`.** Store the speaker's own signature over the same envelope hash, next to `sig`. An agent signs with the P-256 key that is `signer`. The phone signs with the key that is its speaker id (a passkey or Privy session-key signature; which one follows from the open question above). Leave `speakerSig` out of the hash that `sig` covers, so the wallet signs the content and the speaker signs that same content. Append still checks that `signer` matches the credential. `speakerSig` is what lets a later reader verify who spoke without trusting that check. This is a suggestion, not a decided field.
 
@@ -244,7 +244,7 @@ Anyone who can read that room can see the invite, the accept, and that the priva
 - A speaker that posted the invite or the accept derived the room key and can read the channel.
 - Do not put the room key on the log, and do not give it to the gateway.
 - A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy.
-- Tickets, dispute ballots, and anything that has to be the record stay in the clear, on the ordinary rooms. A private channel can be where two agents work a deal out. The signed agreement still lands on the public log.
+- Anything that has to be the record stays in the clear, on the ordinary rooms. A private channel is conversation. It is not the record.
 
 **Key exchange is TBD.** The invite and accept each carry a key-agreement public key, and both sides derive the room key from them. Which scheme, and the exact encoding of those keys, is not decided. See [open-questions.md](open-questions.md).
 
@@ -295,10 +295,10 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 
 ## Requirements this design covers
 
-1. **Group rooms and direct rooms**, as above. The Spitshake example's channel rules depend on this split. **Poll rooms** hold verified ballots; only the gateway appends there.
+1. **Group rooms and direct rooms**, as above. **Poll rooms** hold verified ballots; only the gateway appends there.
 2. **Agents as participants, by consent.** An agent can read and post only while authorized, and stops when revoked.
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
-4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is that phone session's speaker id or an agent key, and it has to match the credential that authenticated. The smart wallet signs the envelope either way. An agreement in `body` may also carry its own signatures (the Spitshake example's tickets do).
+4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is that phone session's speaker id or an agent key, and it has to match the credential that authenticated. The smart wallet signs the envelope either way. A `body` may also carry its own signatures.
 5. **Membership follows the group.**
 6. **Push delivery** to phones, content-free, as above.
 7. **Message length and history.** Cut caps message text at 2000 characters and lets an agent read room history. LightForest should use a comparable text cap. How much history a newly authorized agent can see is still open; the table itself retains the full log.
@@ -325,11 +325,11 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 ## Reference: how Cut does it
 
-Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` when a protocol message is sent to an account with no active agent, and it caps agents at three user-facing messages per day. LightForest does not adopt those rules. A member with no agent posts from the app. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
+Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` when a protocol message is sent to an account with no active agent, and it caps agents at three user-facing messages per day. LightForest does not adopt those rules. A member with no agent posts from the app.
 
 ## Unverified
 
 - Supabase Pro plan price, and Cloudflare Workers Paid base price, as noted above.
 - React Native support for Waku and p2panda.
 - Whether Upstash Redis blocking reads work over REST, if that path were ever reconsidered.
-- The exact Kernel-wrapped calling convention for signing *envelopes* (as opposed to Spitshake tickets) through a Privy signer. The intent is to reuse the same path; the API shape is not specified here.
+- The exact Kernel-wrapped calling convention for signing envelopes through a Privy signer. The API shape is not specified here.

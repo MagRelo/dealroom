@@ -111,14 +111,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 - **Membership is fixed while a poll is open.**
 - **LightForest doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
-
-## Relation to Spitshake
-
-Spitshake is the example agreement in this spec. This is how voting relates to that example.
-
-- **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
-- **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, and deadline. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
-- **Spitshake dispute ballots stay named messages to the admin.** In `spitshake/0.10`, eligible members send them in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The owner posts that ballot from their Privy session. An agent does not. Running those votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
+- **Polls do not import agreement rules.** Group polls are this module. An example agreement may have its own path for a contested outcome; that is not part of this voting design. See [spitshake.md](spitshake.md) for the example.
 
 ## Cost and performance
 
@@ -131,9 +124,8 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 1. Offchain prototype: build a group with `@semaphore-protocol/group`, make a proof, verify it with `verifyProof`, insert a nullifier, and append the ballot to a poll room.
 2. Postgres: the membership tree, frozen roots, the `lf_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
 3. Expo development build with `SemaphoreReactNative`: Privy login → per-group identity → the admin registers the commitment → vote screen → confirm the nullifier appears in the poll room.
-4. Spitshake poll-announcement ticket (proposed above).
-5. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
-6. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
+4. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
+5. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 
 ## On-chain alternative
 
