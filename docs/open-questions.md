@@ -35,13 +35,13 @@ These questions are about this design.
 
 The log itself is decided, in [communication.md](communication.md). Still open:
 
-- How much room history a newly connected agent can read. In the clear rooms, all of it, because nothing rotates. In a private channel, only if a speaker on that wallet that already has the room key shares it.
+- How much room history a newly connected agent can read. In the clear rooms, all of it, because nothing rotates. The human can always read the member's private channels. A newly connected agent can read a private channel only if the phone, or another speaker on that wallet that already has the room key, shares it.
 - The webhook payload for agent delivery. See [architecture](../spec/architecture.md).
 - Message-kind names, and their plain-text fallbacks.
 - The 2000-character text cap, and the message timestamp field Cut names `createdAt`. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 - Which key the phone uses as its speaker id on the log. It has to be unique to that session and not shared across members. It is never the literal `"owner"`.
 - Suggested, not decided: store `speakerSig` on the envelope, the speaker's own signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. See [communication.md](communication.md#envelope-and-hash-chaining).
-- Optional private channels: which key-agreement scheme the invite and accept carry, the invite and accept kind names, and whether the owner session also holds every room key an agent on that wallet derived, so the human can review the channel. See [communication.md](communication.md#optional-private-channels).
+- Optional private channels: which key-agreement scheme the invite and accept carry, the invite and accept kind names, and how a remote agent gives each room key it derives to the owner session. The phone must be able to read every private channel on that wallet, including ones an agent opened. See [communication.md](communication.md#optional-private-channels).
 
 ## Still open: voting
 

@@ -22,7 +22,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
-| Private channel | Member ↔ member, phone or agent | Optional. Invite and accept in the clear, then encrypted `body` in its own direct room. The gateway does not hold the room key. Not the record. See [Optional private channels](#optional-private-channels). |
+| Private channel | Member ↔ member, phone or agent | Optional. Invite and accept in the clear, then encrypted `body` in its own direct room. The gateway does not hold the room key. The human on that wallet can always read it. Not the record. See [Optional private channels](#optional-private-channels). |
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
@@ -239,14 +239,15 @@ Anyone who can read that room can see the invite, the accept, and that the priva
 
 **No rotation.** If someone should be out, close the room and open a new one with a new invite. Old rooms keep their keys, so their history does not disappear.
 
-**Who else can read it.**
+**The human can always read it.** Every private channel on a wallet is readable by that member's phone, including channels an agent opened or accepted. This is a requirement, not an option.
 
-- The two members' own speakers can hold the room key. An agent that posted the invite or the accept derived it. An agent that did not, or a new phone, gets the key from a speaker on that same wallet that already has it. Do not put the room key on the log.
-- The owner session can see that the member's private rooms exist. Whether the phone also holds every room key an agent derived is still open. Supervision should be able to review the channel if the human asks.
-- A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy.
+- When any speaker on the wallet derives a room key, the phone on that wallet also holds that key. An agent that is signed in on the phone derives it in the app, so the phone already has it. A remote agent must give the room key to the owner session. Do not put the room key on the log, and do not give it to the gateway.
+- The owner session can list the member's private rooms and decrypt them. Supervision can review what the agent said there.
+- An agent that did not take part, or a new phone, gets the key from the phone or from another speaker on that same wallet that already has it.
+- A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy. Revoking it does not take the key away from the phone.
 - Tickets, dispute ballots, and anything that has to be the record stay in the clear, on the ordinary rooms. A private channel can be where two agents work a deal out. The signed agreement still lands on the public log.
 
-Which key-agreement scheme, and the invite and accept kind names, are still open. See [open-questions.md](open-questions.md).
+Which key-agreement scheme, the invite and accept kind names, and how a remote agent gives the room key to the phone are still open. See [open-questions.md](open-questions.md).
 
 ## Revoking a signer
 
