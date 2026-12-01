@@ -10,7 +10,7 @@ Nothing here is implemented. The design rationale stays in [docs/](../docs/).
 
 TypeScript. Shared rules sit in a pure library.
 
-- `protocol/` has no I/O. Envelope hash-chain checks. Ballot public signals, without proving or verifying. Agreement rules for a given `kind` in `body`. Spitshake (`spitshake/0.10`) is the example module in this spec, from [docs/spitshake.md](../docs/spitshake.md) and [reference/ticket.ts](../reference/ticket.ts). Another protocol would be another module behind the same seam.
+- `protocol/` has no I/O. Envelope hash-chain checks. Ballot public signals, without proving or verifying. It has no agreement, negotiation, or settlement rules. An example of a `kind` that can ride in `body` is [docs/spitshake.md](../docs/spitshake.md); that page is not this library.
 - `app/` is the Expo client. Privy session, Kernel address, connecting or removing an agent endpoint, rooms, and poll proofs.
 - `gateway/` is the HTTP API and Postgres. Groups, the log, polls, prepared signatures, the member's agent endpoint, and the supervision score. Every authenticated call is for one member.
 
@@ -60,7 +60,7 @@ The wallet's balance is whatever the chain says. This system does not add a poli
 
 ## Agent endpoint
 
-The gateway stores at most one endpoint per member. The endpoint is where to POST that member's events. It is not an actor. Groups, the log, polls, and agreement verification do not branch on whether an endpoint is set.
+The gateway stores at most one endpoint per member. The endpoint is where to POST that member's events. It is not an actor. Groups, the log, and polls do not branch on whether an endpoint is set.
 
 - **No endpoint.** Only the phone session acts as the member.
 - **An endpoint.** The gateway POSTs events to that URL. The service there, including a default one we run, calls back as the member.
@@ -78,8 +78,8 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 - **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, and subscribe. There is no room encryption, and `body` is stored in the clear, except in an optional private channel. Each envelope has `wallet` and `signer`, and the hash chain is per signer per room. `GET /rooms`, after API auth, returns the rooms that wallet can read. The phone and any agent use that same call. Nothing rotates when membership changes or when the owner revokes a signer, so a newly connected phone or agent can read history. The log checks the signature, that `signer` matches the credential, and that `wallet` is a member. It does not interpret `body`. Two members, phone or agent, can open an optional private channel by posting an invite and an accept in the clear, then encrypting `body` in its own direct room. The gateway does not hold that room key. Only the speakers who hold it can read the channel. A private channel is not the record. See [docs/communication.md](../docs/communication.md#optional-private-channels).
 
 - **Signatures.** The owner, or a key Privy still lists, asks the gateway to prepare a payload. The request is marked with that signer. The gateway asks Privy to sign for the wallet. The chain transaction is still sent by the wallet. For an agent signer, the gateway does not prepare a user operation that would change the Kernel's owner, validators, or session keys, and it does not present a Privy request that would change the wallet's owner, signers, or policies, or export or delete it. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md#the-agent-cannot-change-the-delegation).
-- **Agreements**, as pure functions in `protocol`. An agreement protocol is a `kind` plus a `body` the log does not interpret. Readers of that kind derive state from the log. The log is the record. Whoever is acting as the member applies the module for that kind. The log, auth, rooms, revoke, and the speaker split do not change when the agreement protocol does. Spitshake is the example in this spec. Another protocol would be another `kind` in `body`. See [docs/spitshake.md](../docs/spitshake.md).
-- **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer with no wallet or signer on the row. Polls do not import agreement rules. See [docs/voting.md](../docs/voting.md).
+- **Body.** The log does not interpret `body`. Nothing in the app, the gateway, or `protocol/` is an agreement, negotiation, or settlement module. A `kind` that happens to be an agreement is someone else's rules, riding in `body`. Spitshake is the example of that, on its own page. See [docs/spitshake.md](../docs/spitshake.md).
+- **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer with no wallet or signer on the row. Polls do not import anything from `body`. See [docs/voting.md](../docs/voting.md).
 - **Scores**, on the gateway. The owner's session records member, time, and score, plus the signer nonce when the human scored one action. There is no payload, and there is no supervision module. The phone sends the feedback words to the agent endpoint the member connected. The gateway does not see those words and does not read the score when it authorizes, delivers, or prepares a signature. See [docs/supervision.md](../docs/supervision.md).
 
 ## Seams
@@ -88,11 +88,11 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 - **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
 - **Act through the wallet.** Append, read, subscribe, and head, plus a request to prepare a signature. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
 - **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
-- **Prepare a signature.** The member asks the gateway to prepare a signature or user operation that the envelope's protocol asks for. What that is depends on the `kind` in `body`. The platform does not define a payment call of its own. An example of what a `kind` may ask for is in [docs/spitshake.md](../docs/spitshake.md).
+- **Prepare a signature.** The member asks the gateway to prepare a signature or user operation. The gateway does not read `body` to decide what that is, and it does not define a payment call. See [docs/delegation.md](../docs/delegation.md).
 
 ## A member and an agent
 
-Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and posts envelopes as that member, it may ask the gateway to prepare a signature, the agent summarizes, the member scores, and the member can revoke. With no endpoint, the member makes those calls from the app. A group poll is the polls module on its own. [docs/walkthrough.md](../docs/walkthrough.md) follows this path. An agreement in `body` is a separate example; see [docs/spitshake.md](../docs/spitshake.md).
+Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and posts envelopes as that member, it may ask the gateway to prepare a signature, the agent summarizes, the member scores, and the member can revoke. With no endpoint, the member makes those calls from the app. A group poll is the polls module on its own. [docs/walkthrough.md](../docs/walkthrough.md) follows this path.
 
 ## Left open
 

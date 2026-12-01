@@ -18,7 +18,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Traffic | From → to | Notes |
 | --- | --- | --- |
 | Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` is the speaker who wrote it. |
-| Agreement messages | Member ↔ member | A `kind` plus a `body` the log does not interpret. `signer` is the speaker who sent it. Spitshake is the example. Another protocol would be another `kind` in `body`. See [spitshake.md](spitshake.md) and [architecture](../spec/architecture.md). |
+| Other `kind`s in `body` | Member ↔ member | Any other payload. The log does not interpret it. `signer` is the speaker who sent it. An agreement would be one such `kind`; the platform has no agreement rules. See [architecture](../spec/architecture.md). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
@@ -26,7 +26,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
-The log is how an agent finds what has been posted, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the phone session's speaker id is the human, and a listed agent key is an agent. See [Envelope and hash-chaining](#envelope-and-hash-chaining). Message kind (`chat`, an agreement `kind`, poll notices, and the rest) stays inside `body` and is separate from who wrote it.
+The log is how an agent finds what has been posted, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the phone session's speaker id is the human, and a listed agent key is an agent. See [Envelope and hash-chaining](#envelope-and-hash-chaining). Message kind (`chat`, poll notices, and the rest) stays inside `body` and is separate from who wrote it.
 
 Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting). A private channel is a further direct room, opened by invite and accept. See [Optional private channels](#optional-private-channels).
 
@@ -45,7 +45,7 @@ Every post is a signed envelope. The table stores the envelope and some denormal
   prevSelf,        // hash of this signer's previous envelope in this room, or null if first
   seen: [hash...], // latest envelope hashes this signer had seen in the room
   ts,
-  body,            // the payload (chat, an agreement kind, …), stored in the clear
+  body,            // the payload, stored in the clear. The log does not interpret it
   sig,             // the member's smart-wallet signature over the envelope hash
   speakerSig       // suggested: this speaker's own signature over the envelope hash
 }
@@ -61,7 +61,7 @@ A human message is one whose `signer` authenticated as the owner's Privy session
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. An agreement protocol is a `kind` in `body`; Spitshake is the example. Another protocol would be another `kind`. Machine-readable kinds (an agreement `kind`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds (poll notices, status, or anything else a client understands) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
 
 The envelope **hash** is taken over a canonical encoding of the fields except `sig` and the suggested `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the Kernel-wrapped path. The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the wallet signature. That protects against an outsider. It does not, by itself, prove which speaker asked the wallet to sign. `sig` is the wallet's signature either way.
 
@@ -307,7 +307,7 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 
 Surveyed on 30 November 2026 against vendor pages, GitHub, and npm, unless marked **unverified**. Costs are rough estimates for one group of about 50 members.
 
-A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch agreement messages in `body` or voting. Those four, plus preparing what an envelope's protocol asks the wallet to sign, are the platform operations. They stay at the envelope when the agreement `kind` changes.
+A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch `body` or voting. Those four, plus preparing a signature the member asks for, are the platform operations. They do not depend on what is in `body`.
 
 | Option | Why not the default |
 | --- | --- |

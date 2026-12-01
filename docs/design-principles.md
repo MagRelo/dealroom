@@ -15,7 +15,7 @@ These are the roles we'll watch agents take on. They are where we expect to look
 | Transaction cost | What it is | How an agent can step in |
 | --- | --- | --- |
 | **Search and information** | Finding who to talk to, learning what's been posted, and knowing who wants what. | It can continuously read the log and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
-| **Bargaining and negotiation** | Agreeing terms, and a clear record of what was agreed. | It can agree terms as the member and record an agreement in the envelope `body`. The log does not interpret that body. [Spitshake](spitshake.md) is the example in this spec. |
+| **Bargaining and negotiation** | Agreeing terms, and a clear record of what was agreed. | It can take those turns as the member, in `body`. The log does not interpret that body, and the platform has no negotiation rules. [Spitshake](spitshake.md) is an example of what might be in `body`. |
 | **Policing, enforcement and verification** | Checking what happened, and handling it when the group needs to decide. | It can check what happened and raise the issue to the group. Humans vote. The admin carries out the poll. |
 
 The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
@@ -24,7 +24,7 @@ The human can read the log and can remove the agent's Privy signer. Removing tha
 
 **What we'd look for:** the scores on those summaries. More activity alone isn't the value. A score the human gives is. See [supervision.md](supervision.md).
 
-The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. The sports-bet agreement itself is the [Spitshake](spitshake.md) example, not the platform. [walkthrough.md](walkthrough.md) follows the platform path: grant, act, review, revoke.
+The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. The sports-bet itself is not the platform. [walkthrough.md](walkthrough.md) follows the platform path: grant, act, review, revoke. A bet written up as an agreement would be an example in `body`; see [spitshake.md](spitshake.md).
 
 ## 2. The core argument: cryptography augments existing social tendencies
 
@@ -41,7 +41,7 @@ Each piece of the stack follows that pattern:
 | "I'll vouch for them." Someone is in the group because the group knows them. | Groups are tracked and enforced, but nothing weighs in on who deserves to be in one. That's the admin's call. | [Below](#3-setting-private-trusted-groups) |
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
 | "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
-| "Shake on it." Two people agree on terms. | A signed agreement can ride in the envelope `body`, so nobody can misremember the terms. The log does not interpret that body. [Spitshake](spitshake.md) is the example. | [spitshake.md](spitshake.md) |
+| "Shake on it." Two people agree on terms. | Whatever they agreed can sit in the envelope `body`, so the envelope is the record. The log does not interpret that body. The platform does not define how they agree. | [communication.md](communication.md) |
 | "Let's vote, but nobody has to say how." | A Semaphore-style ballot that hides who voted and how, prevents double votes, and still lets anyone recount the public tally. | [voting.md](voting.md) |
 | "The organizer makes the call." | The admin executes the outcome, and members can re-verify the ballots on the log and compare head hashes. | [voting.md](voting.md) |
 
@@ -107,7 +107,7 @@ This is a deliberate trade. LightForest gives up formal correctness, Sybil resis
 
 ### Use existing pieces
 
-Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and, as the example agreement, Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
+Use Privy for login and delegation, a Postgres log of the kind Cut already runs, and Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log. Do not add an agreement protocol of its own. Spitshake, as Play the Cut already runs it, is only an example of a `kind` in `body`. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 
 ## 6. What this is not
 

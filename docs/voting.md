@@ -111,7 +111,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 - **Membership is fixed while a poll is open.**
 - **LightForest doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
-- **Polls do not import agreement rules.** Group polls are this module. An example agreement may have its own path for a contested outcome; that is not part of this voting design. See [spitshake.md](spitshake.md) for the example.
+- **Polls do not import anything from `body`.** Group polls are this module.
 
 ## Cost and performance
 
