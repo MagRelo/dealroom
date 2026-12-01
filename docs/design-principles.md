@@ -82,7 +82,7 @@ Each principle below follows from a level above: the agent acting as the member 
 
 ### The agent acts as the member
 
-The gateway has one actor, the member. A phone session and an agent key are two ways to prove that member. The platform does not insert an approval step, an intent record, or a limit. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
+The wallet is the member. The phone owner and each agent key are speakers on that wallet. The platform does not insert an approval step, an intent record, or a limit. The log records which speaker wrote each message, and each speaker has its own nonce. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 
 - **Privy is the delegation store.** The member adds the agent's key as a signer. API auth asks Privy, on each call, whether that key is still listed. A failed check rejects the call, stops delivery, and rotates the room keys that agent held.
 - **Dispute votes stay on the phone.** The poll secret never leaves the phone, so an agent cannot cast the member's vote. The member decides. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).

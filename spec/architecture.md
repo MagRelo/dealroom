@@ -1,8 +1,8 @@
 # Architecture
 
-One new system: an Expo app and a gateway. The gateway's actor is the member. A phone session and an agent key are two proofs of that same member. The gateway does not keep a second identity, and it does not store or enforce intent, preferences, policies, or limits.
+One new system: an Expo app and a gateway. The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store or enforce intent, preferences, policies, or limits.
 
-An agent is an endpoint the member connects. The gateway delivers events to that URL and accepts calls back as the member. A default agent we later offer is registered the same way. It is not a separate driver or code path. No endpoint means the member acts only from the app. Instructions and preferences belong to the agent. The platform does not read them.
+An agent is an endpoint the member connects. The gateway delivers events to that URL, and the agent calls back as a signer on the member's wallet. A default agent we later offer is registered the same way. It is not a separate driver or code path. No endpoint means only the owner acts, from the app. Instructions and preferences belong to the agent. The platform does not read them.
 
 Nothing here is implemented. The design rationale stays in [docs/](../docs/).
 
@@ -48,9 +48,9 @@ flowchart TB
 
 ## One actor
 
-Authentication ends at a member id. A Privy access token from the phone, and a P-256 signature from a key the member has added as a signer, are two proofs of that same member. Handlers, the log, and the signature preparer see the member. They do not see an agent id, a role, or a policy.
+Authentication resolves a wallet and a signer. A Privy access token is the owner of that wallet. A P-256 signature is an agent key Privy lists on it. Both speakers share the wallet. Handlers authorize the wallet. They also see which signer asked. They do not see a role or a policy.
 
-The envelope sender is the member's smart wallet. A post from the phone and a post from an agent are the same kind of row.
+The envelope carries both. `wallet` is the member's smart wallet. `signer` is `owner` or the agent's public key. Each signer has its own `signerSeq` in each room. A reader filters human messages from agent messages on `signer`.
 
 There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it.
 
@@ -73,11 +73,10 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 
 ## What each module owns
 
-- **Session**, in the app. Privy login and the Kernel address. That address is the member id. See [docs/identity.md](../docs/identity.md).
-- **Groups**, on the gateway. Group id, admin id, member list. The admin adds and removes addresses. The module does not decide who deserves to be in.
-- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, subscribe. The body is ciphertext. The gateway checks that the sender is the authenticated member and that the hash chain holds. It does not interpret tickets or ballots. See [docs/communication.md](../docs/communication.md).
-- **Room keys**, kept by the gateway, one current key per room. `GET /rooms`, after API auth, returns the rooms that member can read, and each encrypted room includes its current key. The phone and any agent use that same call. Keys rotate when membership changes, and again when an agent key fails auth, so a copy already held cannot read what is written next.
-- **Signatures.** The member's phone, or a key Privy still lists, asks the gateway to prepare a payload. The gateway asks Privy to sign for that member's wallet. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md).
+- **Session**, in the app. Privy login and the Kernel address. That address is the member id. It does not hold room keys. See [docs/identity.md](../docs/identity.md).
+- **Groups**, on the gateway. Group id, admin id, member list. The admin adds and removes addresses. The module does not decide who deserves to be in, and it does not hold room keys. The log asks it who is a member when deciding which rooms to return.
+- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, subscribe, and the current key for each encrypted room. The body is ciphertext. Each envelope has `wallet` and `signer`, and the hash chain is per signer per room. `GET /rooms`, after API auth, returns the rooms that wallet can read, and each encrypted room includes its current key. The phone and any agent use that same call. Keys rotate when membership changes, and again when an agent key fails auth, so a copy already held cannot read what is written next. The log checks the signature, that `signer` matches the credential, and that `wallet` is a member. It does not interpret tickets or ballots. See [docs/communication.md](../docs/communication.md).
+- **Signatures.** The owner, or a key Privy still lists, asks the gateway to prepare a payload. The request is marked with that signer. The gateway asks Privy to sign for the wallet. The chain transaction is still sent by the wallet. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md).
 - **Agreements**, as pure functions in `protocol`. Whoever is acting as the member applies them. State is derived from log messages. The log is the record. See [docs/spitshake.md](../docs/spitshake.md).
 - **Polls**, on the gateway, with the secret and the prover on the phone. Ingest is an unauthenticated route. It verifies a proof, records the nullifier, and appends to the poll room as the gateway writer. Polls do not import agreement rules. Spitshake disputes stay the named ballots in [docs/spitshake.md](../docs/spitshake.md). The vote is the member's, made on the phone. An agent does not hold the poll secret. See [docs/voting.md](../docs/voting.md).
 
@@ -85,7 +84,7 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 
 - **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. This is the only place a dropped signer is noticed.
 - **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
-- **Act as the member.** Append, read, and sign. Handlers see the member auth already resolved.
+- **Act through the wallet.** Append, read, and sign. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
 - **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
 - **Pay.** The member asks the gateway to prepare one transfer of the loser's stake to the winner. The payment call itself is still open. See [docs/spitshake.md](../docs/spitshake.md#settlement).
 

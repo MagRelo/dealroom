@@ -17,15 +17,15 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 | Traffic | From → to | Notes |
 | --- | --- | --- |
-| Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. The phone or an agent may send them. The envelope sender is the member. |
-| Spitshake protocol messages | Member ↔ member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. The phone or an agent may send them. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
+| Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` says whether the owner or an agent wrote it. |
+| Spitshake protocol messages | Member ↔ member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. `signer` says whether the owner or an agent sent it. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
 | Ballots | Phone → ingest → poll room | The gateway verifies the proof, records the nullifier, and appends the ballot and its proof. The voter is not the sender. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
-| Member status | Agent or member → group room | A small "who's in / who's done" line. An agent posts only its own member's status. |
+| Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone sends the proof to an unauthenticated ingest on a separate route, so the request is not tied to a Privy session. After the gateway verifies the proof and records the nullifier, it appends the ballot and its proof to the poll room with no session info. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
-The log is how an agent finds offers, and how the member reads what was done as them ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)).
+The log is how an agent finds offers, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the owner is the human, and any other signer is an agent. Message kind (`chat`, `spitshake`, and the rest) stays inside `body` and is separate from who wrote it.
 
 Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
 
@@ -33,31 +33,34 @@ When a poll opens, the gateway also has a **poll room** (for example `poll:<poll
 
 ## Envelope and hash-chaining
 
-Every post is a signed envelope. The table stores the envelope and some denormalized fields used for validation and cursors. In a poll room the sender is a well-known gateway identity, not a member; see [Ballot ingest](#ballot-ingest).
+Every post is a signed envelope. The table stores the envelope and some denormalized fields used for validation and cursors. In a poll room the writer is a well-known gateway identity, not a member; see [Ballot ingest](#ballot-ingest).
 
 ```
 {
   v, groupId, room,
-  sender,          // smart wallet address, or the gateway in a poll room
-  senderSeq,       // this sender's next sequence number in this room
-  prevSelf,        // hash of this sender's previous envelope, or null if first
-  seen: [hash...], // latest envelope hashes this sender had seen in the room
+  wallet,          // member's smart wallet; absent when the gateway writes a poll room
+  signer,          // "owner" for the phone session, or the agent's P-256 public key
+  signerSeq,       // this signer's next sequence number in this room
+  prevSelf,        // hash of this signer's previous envelope in this room, or null if first
+  seen: [hash...], // latest envelope hashes this signer had seen in the room
   ts,
   body,            // ciphertext of the payload (chat, spitshake ticket, …)
   sig
 }
 ```
 
-`body` holds the message payload, encrypted (see [Encryption](#encryption)). A Spitshake ticket rides inside `body` unchanged. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md).
+`wallet` is the member. Group membership, ticket parties, and payment use that address. `signer` is who wrote the message. The phone session uses the fixed id `owner`. An agent uses the hex of its P-256 public key, the same key Privy lists as a signer. A human message is `signer = "owner"`. An agent message is any other `signer`.
 
-The envelope **hash** is taken over a canonical encoding of the fields except `sig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the sender's smart wallet, using the same Kernel-wrapped path as Spitshake tickets (see [spitshake.md](spitshake.md#signing)). An agent posting for its member signs the same way, through the Privy signer.
+`body` holds the message payload, encrypted (see [Encryption](#encryption)). A Spitshake ticket rides inside `body` unchanged. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
 
-`senderSeq` and `prevSelf` make a **per-sender, per-room hash chain**, so a client subscribed to one room can check the chain without seeing other rooms. The unique constraint below matches that:
+The envelope **hash** is taken over a canonical encoding of the fields except `sig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the same Kernel-wrapped path as Spitshake tickets (see [spitshake.md](spitshake.md#signing)). The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the signature.
 
-- A gap in `senderSeq`, or a `prevSelf` that doesn't match the sender's previous hash, means something was withheld or tampered with.
-- Two envelopes with the same `senderSeq` from the same sender mean the sender equivocated.
+`signerSeq` and `prevSelf` make a **per-signer, per-room hash chain**. The owner and an agent in the same room each have their own nonce. One can post while the other is quiet, and neither chain has a gap because of the other. The unique constraint below matches that:
 
-`seen` is a small causal DAG (in the spirit of Matrix `prev_events` or Autobase). It lists the latest envelope hashes the sender had seen in the room:
+- A gap in `signerSeq`, or a `prevSelf` that doesn't match that signer's previous hash, means something was withheld or tampered with.
+- Two envelopes with the same `signerSeq` from the same signer in the same room mean that signer equivocated.
+
+`seen` is a small causal DAG (in the spirit of Matrix `prev_events` or Autobase). It lists the latest envelope hashes this signer had seen in the room:
 
 - If a referenced hash never arrives, the operator is withholding a message.
 - Clients order by the causal DAG and use the operator's `seq` only as a tiebreak, so operator reordering can't change meaning.
@@ -73,13 +76,14 @@ create table lf_messages (
   seq        bigserial primary key,
   group_id   text not null,
   room       text not null,
-  sender     text not null,          -- smart wallet address
-  sender_seq bigint not null,
-  prev_hash  bytea,                  -- hash of this sender's previous envelope
+  wallet     text,                   -- member smart wallet; null for a gateway poll write
+  signer     text not null,          -- "owner", an agent P-256 public key, or the gateway
+  signer_seq bigint not null,
+  prev_hash  bytea,                  -- hash of this signer's previous envelope in this room
   hash       bytea not null unique,  -- hash of the envelope (except sig)
   envelope   jsonb not null,         -- the signed envelope
   created_at timestamptz default now(),
-  unique (group_id, room, sender, sender_seq)
+  unique (group_id, room, signer, signer_seq)
 );
 create index on lf_messages (group_id, room, seq);
 
@@ -165,22 +169,23 @@ SSE's `Last-Event-ID` header handles reconnects. The 25-second comment ping keep
 
 ## Auth and membership
 
-Auth ends at a member id. Handlers, the log, and delivery see that member. See [architecture](../spec/architecture.md).
+Auth resolves a wallet and a signer. The wallet is the member. The signer is the speaker: `owner` for a phone session, or the agent's P-256 public key. Handlers authorize the wallet and record the signer. See [architecture](../spec/architecture.md).
 
-- **Phone.** The `auth` step checks a Privy access token (see [identity.md](identity.md)).
+- **Phone.** The `auth` step checks a Privy access token (see [identity.md](identity.md)). That session's signer id is `owner`.
 - **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, auth fails. That failure rejects the call, stops delivery to the endpoint, and rotates the room keys that agent held. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
-- **Membership.** The authenticated smart wallet must be on the group's member list. The envelope sender is that wallet whether the call came from the phone or from an agent.
+- **Membership.** The wallet must be on the group's member list. The agent is not a second member. It speaks for that wallet.
 
 ## Append validation
 
 `POST /groups/:g/rooms/:r/messages` accepts a signed envelope and checks, in order:
 
-1. The envelope `sig` is valid for `sender`.
-2. `sender` is the authenticated member, and that member is in the group.
-3. `sender_seq` is exactly one more than that sender's previous sequence number in this room (or `1` if this is their first message in the room).
-4. `prev_hash` / `prevSelf` matches the hash of that previous envelope (or is null if this is the first).
+1. The envelope `sig` is valid for `wallet`.
+2. `signer` is the credential that just authenticated, and `wallet` is the wallet that credential controls. A phone session can only set `signer` to `owner`. An agent key can only set `signer` to its own public key.
+3. `wallet` is a member of the group.
+4. `signerSeq` is exactly one more than that signer's previous sequence number in this room (or `1` if this is their first message in this room).
+5. `prevSelf` matches the hash of that previous envelope (or is null if this is the first).
 
-The table's `unique (group_id, room, sender, sender_seq)` constraint rejects a duplicate sequence number from the same sender in the same room. A unique `hash` rejects a replay of the same envelope. Failed checks return an error; they do not insert a row.
+The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a duplicate sequence number from the same signer in the same room. A unique `hash` rejects a replay of the same envelope. Failed checks return an error; they do not insert a row.
 
 ## Push
 
@@ -194,11 +199,13 @@ The log itself does not do mobile push. A worker on the same `NOTIFY` stream sen
 
 ## Encryption
 
-Encrypt `body` with **one symmetric key per room**. Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload. The gateway keeps the current key for each room and returns it from `GET /rooms` to a caller who authenticates as a member of that room. See [architecture](../spec/architecture.md).
+Room keys belong to the log. A key is how a caller reads a room, so it sits with the envelopes, not with the login session and not with the group record. The group record only says who is a member. The log uses that list to decide which rooms `GET /rooms` returns.
+
+Encrypt `body` with **one symmetric key per room**. Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload. The log keeps the current key for each room and returns it from `GET /rooms` to a caller who authenticates as a member of that room. See [architecture](../spec/architecture.md).
 
 Keys rotate when the admin changes membership, and again when an agent key fails API auth. A copy already held then cannot read what is written next. The phone or the agent fetches the new key with the same `GET /rooms` call, if it can still authenticate.
 
-The operator sees metadata: group and room ids, sender address, timing, and size. The gateway also holds the current room keys, so the operator can decrypt. That follows from serving the keys on `GET /rooms`.
+The operator sees metadata: group and room ids, wallet, signer, timing, and size. The gateway also holds the current room keys, so the operator can decrypt. That follows from serving the keys on `GET /rooms`.
 
 MLS (OpenMLS) is a later option if forward secrecy and post-compromise security start to matter. It is not required for v1.
 
@@ -224,7 +231,7 @@ The body is the proof and its public signals: the frozen root, the vote as the m
 1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
 3. Inserts `(poll_id, nullifier)` into `lf_nullifiers`. The primary key rejects a double vote.
-4. Appends a signed envelope to the poll room (`poll:<pollId>`). The `sender` is a well-known gateway identity, not a member. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `senderSeq` and `prevSelf` form one hash chain for the room.
+4. Appends a signed envelope to the poll room (`poll:<pollId>`). There is no member `wallet`. The `signer` is a well-known gateway identity, not a member. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
 
 It returns `{ seq, hash }` so the voter can later confirm their nullifier is in the log. Failed checks return an error and do not insert a row.
 
@@ -237,7 +244,7 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 1. **Group rooms and direct rooms**, as above. Spitshake's channel rules depend on this split. **Poll rooms** hold verified ballots; only the gateway appends there.
 2. **Agents as participants, by consent.** An agent can read and post only while authorized, and stops when revoked.
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
-4. **Sender bound to a member.** The envelope is signed by the member's smart wallet, or by their agent acting through the Privy signer. Spitshake tickets also carry their own signatures inside `body`.
+4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is the owner or an agent key, and it has to match the credential that authenticated. The smart wallet signs the envelope either way. Spitshake tickets also carry their own signatures inside `body`.
 5. **Membership follows the group.**
 6. **Push delivery** to phones, content-free, as above.
 7. **Message length and history.** Cut caps message text at 2000 characters and lets an agent read room history. LightForest should use a comparable text cap. How much history a newly authorized agent can see is still open; the table itself retains the full log.

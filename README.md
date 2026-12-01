@@ -16,14 +16,14 @@ See the [design principles](docs/design-principles.md), and the [walkthrough](do
 
 ## The six pieces
 
-Each piece answers one question: how can an agent act as its human? The gateway sees one actor, the member.
+Each piece answers one question: how can an agent act through its human's wallet? The wallet is the member. The phone and the agent are separate speakers on it, each with its own nonce.
 
 | Piece | What it enables | Choice | Doc |
 | --- | --- | --- | --- |
-| Login and identity | A clear "who" for the human and the agent to act as | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base, and that smart wallet address is the member's identity in the group. | [docs/identity.md](docs/identity.md) |
+| Login and identity | A clear "who" for the wallet, and a separate speaker for each signer | Privy login (passkey preferred). A Privy embedded wallet owns a Kernel smart wallet on Base. That smart wallet is the member. The phone speaks as `owner`. An agent speaks as its own P-256 public key. | [docs/identity.md](docs/identity.md) |
 | Agent delegation | Lets an agent act as the member | The member adds that agent's key as a Privy **signer**. Privy is the only delegation store. API auth checks the signer on each call. Removing it removes delivery, reads, signatures, and room keys. Any agent, including one we later offer, uses this same path. | [docs/delegation.md](docs/delegation.md) |
 | Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. LightForest has and enforces groups: it tracks who is in each, the admin adds and removes members, and the member list feeds rooms and the voting tree. It doesn't weigh in on whether someone deserves membership; that call belongs to the admin, whom the group trusts. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
-| Communication | **Search:** whoever is acting as the member reads open offers, and the human can read the same log | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Signed, hash-chained envelopes make the history auditable. | [docs/communication.md](docs/communication.md) |
+| Communication | **Search:** speakers read open offers, and a reader can tell a human message from an agent message | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Each signer has its own hash chain and nonce. | [docs/communication.md](docs/communication.md) |
 | Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
 | Voting | **Verification** when outcomes are contested: the group settles disputes and makes choices without exposing anyone | **Semaphore-style proofs, verified offchain.** Ballots go on the Postgres log. Who voted and how stay hidden; the tally is public and re-checkable. The admin executes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts or other infrastructure. | [docs/voting.md](docs/voting.md) |
 
@@ -81,7 +81,7 @@ flowchart TB
 - **Privy** holds the embedded wallet key and the signer list. That list is the only delegation record. API auth asks Privy whether an agent key is still a signer.
 - **An agent** is optional and external. The member connects one endpoint and adds that agent's key. The gateway delivers events there and accepts calls back as the member. A default agent we later offer uses this same path. The agent never holds the poll secret.
 - **Base** hosts the smart wallets. Voting does not use Base. An optional later step is to checkpoint a poll room's head hash on Base as an external anchor.
-- **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, Spitshake messages, and verified ballots in poll rooms. The sender on every row is the member. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). The module boundaries are in [spec/architecture.md](spec/architecture.md).
+- **The communication channel** is a self-hosted Postgres append-only log behind a thin LightForest gateway, with a live SSE subscribe endpoint. It carries chat, Spitshake messages, and verified ballots in poll rooms. Each row names the member's wallet and the signer who wrote it. Signed envelopes make the log dumb storage. See [communication.md](docs/communication.md). The module boundaries are in [spec/architecture.md](spec/architecture.md).
 
 ## Docs
 
