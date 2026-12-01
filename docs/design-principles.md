@@ -16,7 +16,7 @@ These are the roles we'll watch agents take on. They are where we expect to look
 | --- | --- | --- |
 | **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
 | **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
-| **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It can check outcomes against the source the terms name, settle signed agreements, and raise a dispute when the terms are contradicted. The dispute vote stays with the human. |
+| **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It checks the outcome against the source the terms name, pays what the signed agreement requires from the member's wallet, receives what it pays the member, and raises a dispute when the terms are contradicted. The dispute vote stays with the human. |
 
 The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
 

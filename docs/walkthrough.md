@@ -30,7 +30,7 @@ When the game ends, an agent reports the outcome from the source the terms name.
 
 ## 6. Settlement
 
-The signed ticket is the authorization to pay. Whoever is acting as the loser pays exactly the loser's stake from the member's smart wallet and posts a `settle` echo in the group room, which closes the ticket. Nobody has to chase anybody. See [spitshake.md](spitshake.md#settlement).
+The signed ticket is the authorization to pay. Alice's agent pays what the ticket requires from her wallet, and Bob's agent receives it. The paying agent posts a `settle` echo in the group room, which closes the ticket. See [spitshake.md](spitshake.md#settlement).
 
 ## 7. The member reads the log
 

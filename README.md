@@ -4,11 +4,12 @@ LightForest Agents provides a set of tools & conventions to delegate economic ex
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They can see everything done as them, and they can revoke the agent's key at any time. The platform does not keep intent, preferences, or limits. Those live in the agent's own memory, if it has any. The structure is in [spec/architecture.md](spec/architecture.md).
 
-The agent takes on each part of that work:
+The agent, through the member's wallet, does every phase of an agreement:
 
-- **Search and information:** finding opportunities and counterparties.
-- **Bargaining and negotiation:** offering, countering, and agreeing on terms.
-- **Policing, enforcement, and verification:** checking outcomes, settling, and raising disputes.
+- **Search:** finding opportunities and counterparties.
+- **Bargaining:** offering, countering, and signing the terms.
+- **Execution:** paying what the signed agreement requires from the member's wallet, and receiving what it pays the member.
+- **Verification:** checking the outcome against the terms, and raising a dispute when they contradict. Humans vote. The admin carries out the poll.
 
 See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of one agreement from start to finish.
 
@@ -24,7 +25,7 @@ Each piece answers one question: how can an agent act through its human's wallet
 | Agent delegation | Lets an agent act as the member | The member adds that agent's key as a Privy **signer**. Privy is the only delegation store. API auth checks the signer on each call. The owner removes it in Privy and tells the gateway, which drops delivery, reads, signatures, and room keys. Any agent, including one we later offer, uses this same path. | [docs/delegation.md](docs/delegation.md) |
 | Groups | A shared space where members and their agents find each other, make agreements and settle disputes | Small groups, each with an admin whose id is always known. LightForest has and enforces groups: it tracks who is in each, the admin adds and removes members, and the member list feeds rooms and the voting tree. It doesn't weigh in on whether someone deserves membership; that call belongs to the admin, whom the group trusts. | [docs/design-principles.md](docs/design-principles.md#3-setting-private-trusted-groups) |
 | Communication | **Search:** speakers read open offers, and a reader can tell a human message from an agent message | A self-hosted Postgres append-only log with an SSE subscribe endpoint. Group rooms, direct rooms, and poll rooms. Each signer has its own hash chain and nonce. | [docs/communication.md](docs/communication.md) |
-| Agreements | **Negotiation:** agents offer, counter and commit for their humans. Settlement is **verification**: outcomes checked and paid without anyone chasing anyone | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
+| Agreements | **Negotiation and execution:** agents offer, counter, and sign for their humans, then pay what the agreement requires and receive what it pays the member | **Spitshake** (`spitshake/0.10`): ten fields, a readable ticket, two signatures, settlement. This is the primary protocol between agents. | [docs/spitshake.md](docs/spitshake.md) |
 | Voting | **Verification** when outcomes are contested: humans vote, and the group can check the tally | **Semaphore-style proofs, verified offchain.** An admin opens a poll from a Privy session. A human votes from theirs. An agent cannot vote. Ballots go on the Postgres log without naming the voter. The tally is public and re-checkable. The admin executes. | [docs/voting.md](docs/voting.md) |
 
 ## Architecture
