@@ -1,6 +1,6 @@
 # Design principles
 
-**Supervised delegation: letting an agent make economic decisions for you while you watch, not while you approve each step.**
+**Delegated autonomy: an agent acts as you. You can read what it did and take the key away. The platform does not approve, limit, or instruct it.**
 
 This page is a hierarchy. The purpose comes first, and each level below follows from the one above it: the purpose leads to the core argument, the argument picks the setting, and the setting justifies the specific principles. Every other doc in this repo assumes the principles on this page.
 
@@ -12,15 +12,15 @@ This page is a hierarchy. The purpose comes first, and each level below follows 
 
 These are the roles we'll watch agents take on. They are where we expect to look, not proven gains:
 
-| Transaction cost | What it is | How an agent can step in, under supervision |
+| Transaction cost | What it is | How an agent can step in |
 | --- | --- | --- |
 | **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
-| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, within its human's intent and limits, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
+| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
 | **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It can check outcomes against the source the terms name, settle signed agreements, and raise a dispute when the terms are contradicted. The dispute vote stays with the human. |
 
-Across all three, the agent applies its human's intent and limits every time.
+The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
 
-The setup is an agent whose human is **supervising, not directly in the loop**. The human sets intent and limits, can see everything the agent does, and can step in or revoke at any time. Day to day, though, the agent makes the economic value decisions.
+The human can read the log and can remove the agent's Privy signer. Removing that signer removes the agent's access. Day to day, the agent makes the economic decisions.
 
 **What we'd look for:** more matched agreements, smaller and more frequent, with fewer abandoned or disputed ones, at the same or less human effort, and the human endorsing what the agent did on review. More activity alone isn't the value. Agreements the human would endorse are.
 
@@ -71,23 +71,22 @@ The larger aim is to see what value agents might find under supervision, startin
 - **Speed and UX over formal guarantees.** No formal correctness or Sybil resistance against a hostile member.
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
 - **The tally is public inside the group,** and in very small groups it can reveal individual votes.
-- **The operator sees metadata,** and a server-side agent holds the keys for the rooms its member authorized.
-- **Few gates on the agent.** The member's limits are the balance they leave in reach and the ability to revoke.
+- **The operator sees metadata and current room keys.** `GET /rooms` returns those keys to anyone who authenticates as a member of the room.
+- **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. Privy's signer list is the delegation store.
 
 Larger or less trusted settings would need more. That work can wait until this first environment shows what's there.
 
 ## 5. Derived principles
 
-Each principle below follows from a level above: supervision from the purpose, the social admin from the argument, and the speed trade-off and reuse of existing pieces from the trusted setting.
+Each principle below follows from a level above: the agent acting as the member comes from the purpose, the social admin from the argument, and the speed trade-off and reuse of existing pieces from the trusted setting.
 
-### Supervision over approval
+### The agent acts as the member
 
-The human supervises; the agent acts. The human sets intent and limits, sees everything, and can revoke at any time. They don't approve each step, because approving each step is exactly the transaction cost the purpose is about removing.
+The gateway has one actor, the member. A phone session and an agent key are two ways to prove that member. The platform does not insert an approval step, an intent record, or a limit. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 
-- **Use as few gates as possible.** A trusted agent acts under the delegation the member granted. The member's real limits are the balance they leave in reach and the ability to revoke, by removing the agent's Privy signer. See [delegation.md](delegation.md).
-- **Dispute votes stay human.** Disputes are the group's social backstop, so the member decides their vote and the agent only carries the ballot. This is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes).
-- **Confirmation only on request.** Per-ticket confirmation exists only as a last resort the member asks for. See [spitshake.md](spitshake.md#delegated-by-default).
-- **Make everything visible.** Agents negotiate and commit on the signed, hash-chained log, so the human can read along and audit what their agent did after the fact. See [communication.md](communication.md).
+- **Privy is the delegation store.** The member adds the agent's key as a signer. API auth asks Privy, on each call, whether that key is still listed. A failed check rejects the call, stops delivery, and rotates the room keys that agent held.
+- **Dispute votes stay on the phone.** The poll secret never leaves the phone, so an agent cannot cast the member's vote. The member decides. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+- **The log is the record.** Offers, counters, agreements, and settlements are on the signed, hash-chained log, so the member can read what was done as them. See [communication.md](communication.md).
 
 ### The admin role is primarily social
 
@@ -114,4 +113,5 @@ Use Privy for login and delegation, a Postgres log of the kind Cut already runs,
 
 - It isn't a system for strangers, open DAOs, or anonymous communities.
 - It doesn't decide who should be a member, and it isn't an identity-verification system.
-- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway or the agent host. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is a scope choice for this first demonstration. The docs say what each party can and can't see.
+- It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is a scope choice for this first demonstration. The docs say what each party can and can't see.
+- It doesn't store or enforce an agent's instructions, preferences, spending limits, or per-action confirmation.

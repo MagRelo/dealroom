@@ -31,7 +31,7 @@ LightForest uses Privy as its authentication provider. Privy groups its login me
 ## What a member is, and isn't
 
 - A member is **a smart wallet the group admin has added to the group**. Membership is part of the system, but deciding who belongs is left to the admin. See [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
-- A member may or may not have an **agent**. Members without one do everything in the app themselves.
+- A member may or may not have an **agent endpoint**. With none, they do everything in the app. With one, that agent acts as the same member. The gateway does not keep a second identity for the agent. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 - A member has a **separate Semaphore identity for each group** for voting. It is deliberately *not* linked to the smart wallet. The commitment is what the admin puts in the group's Merkle tree in Postgres. See [voting.md](voting.md) and the section below.
 
 ## The voting identity stays on the phone
@@ -46,4 +46,4 @@ Voting needs a second, unlinkable identity. If it could be derived from anything
 
 - Privy holds the embedded wallet key in its enclave. LightForest's servers never see it. We rely on Privy's availability and its enforcement of owner and signer rules.
 - Anyone who can sign in as the member can use their wallet. That's why passkey or MFA comes first.
-- The agent host can act for a member only while that member keeps the agent's signer in place. See [delegation.md](delegation.md).
+- An agent key can act as the member only while Privy lists it as a signer. The gateway learns that in API auth, not from a record of its own. See [delegation.md](delegation.md).

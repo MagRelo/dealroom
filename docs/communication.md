@@ -17,16 +17,15 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 | Traffic | From → to | Notes |
 | --- | --- | --- |
-| Human chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. |
-| Agent ↔ its own member | Agent ↔ the member it acts for | Nudges, questions, approval requests, and a digest of what the agent did. The app shows this as "your agent." |
-| Spitshake protocol messages | Agent or member ↔ agent or member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
+| Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. The phone or an agent may send them. The envelope sender is the member. |
+| Spitshake protocol messages | Member ↔ member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. The phone or an agent may send them. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
 | Ballots | Phone → ingest → poll room | The gateway verifies the proof, records the nullifier, and appends the ballot and its proof. The voter is not the sender. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | Agent or member → group room | A small "who's in / who's done" line. An agent posts only its own member's status. |
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone sends the proof to an unauthenticated ingest on a separate route, so the request is not tied to a Privy session. After the gateway verifies the proof and records the nullifier, it appends the ballot and its proof to the poll room with no session info. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
-The log plays two roles in the purpose ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). Agents scanning open offers in the rooms is the **search**. The human reading along is the **supervision**.
+The log is how an agent finds offers, and how the member reads what was done as them ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)).
 
 Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
 
@@ -111,16 +110,17 @@ create trigger lf_notify after insert on lf_messages
 
 ## HTTP API
 
-A thin LightForest gateway exposes four endpoints for ordinary rooms. They are the concrete form of `append`, `read`, `subscribe`, and `head`.
+A thin LightForest gateway exposes the room list and four endpoints for a single room. The list is how room keys are distributed. The other four are `append`, `read`, `subscribe`, and `head`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/rooms` | After auth, the rooms this member can read. Each encrypted room includes its current key. |
 | `POST` | `/groups/:g/rooms/:r/messages` | Append a signed envelope. Returns `{ seq, hash }`. |
 | `GET` | `/groups/:g/rooms/:r/messages?after=SEQ&limit=100` | Catch-up read of envelopes with `seq > after`. |
 | `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
 | `GET` | `/groups/:g/rooms/:r/head` | The room's latest `{ seq, hash }`. |
 
-All four require auth and a group membership check, as below. Poll rooms are read-only for members and agents: `GET` works, `POST .../messages` does not. Ballots enter through the unauthenticated ingest below, not through this append path.
+Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the unauthenticated ingest below, not through this append path. Poll-room bodies stay in the clear, so that entry on the list has no key.
 
 ## Subscribe
 
@@ -165,16 +165,18 @@ SSE's `Last-Event-ID` header handles reconnects. The 25-second comment ping keep
 
 ## Auth and membership
 
-- **Humans.** The `auth` step checks a Privy access token (see [identity.md](identity.md)).
-- **Agents.** A delegated agent authenticates with a signed request, using the same P-256 authorization key that is a Privy signer on the member's embedded wallet (see [delegation.md](delegation.md)).
-- **Membership.** The `member` step checks that the authenticated smart wallet is on the group's member list. An agent can read and post in a member's rooms only while that member has authorized it, and stops when the member revokes. Ideally that is the same action as removing the Privy signer, so one "turn off my agent" covers both. Whether we actually tie them together is still open.
+Auth ends at a member id. Handlers, the log, and delivery see that member. See [architecture](../spec/architecture.md).
+
+- **Phone.** The `auth` step checks a Privy access token (see [identity.md](identity.md)).
+- **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, auth fails. That failure rejects the call, stops delivery to the endpoint, and rotates the room keys that agent held. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
+- **Membership.** The authenticated smart wallet must be on the group's member list. The envelope sender is that wallet whether the call came from the phone or from an agent.
 
 ## Append validation
 
 `POST /groups/:g/rooms/:r/messages` accepts a signed envelope and checks, in order:
 
 1. The envelope `sig` is valid for `sender`.
-2. `sender` is a member of the group, and an agent posting for them is currently authorized.
+2. `sender` is the authenticated member, and that member is in the group.
 3. `sender_seq` is exactly one more than that sender's previous sequence number in this room (or `1` if this is their first message in the room).
 4. `prev_hash` / `prevSelf` matches the hash of that previous envelope (or is null if this is the first).
 
@@ -192,11 +194,11 @@ The log itself does not do mobile push. A worker on the same `NOTIFY` stream sen
 
 ## Encryption
 
-Encrypt `body` with **one symmetric group key per room**, rotated by the admin when membership changes. That fits the admin's social role (see [design-principles.md](design-principles.md)). Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload.
+Encrypt `body` with **one symmetric key per room**. Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload. The gateway keeps the current key for each room and returns it from `GET /rooms` to a caller who authenticates as a member of that room. See [architecture](../spec/architecture.md).
 
-The operator still sees metadata: group and room ids, sender address, timing, and size. A server-side agent must hold the room key for the rooms its member authorized. That is a trade-off the member accepts by turning the agent on.
+Keys rotate when the admin changes membership, and again when an agent key fails API auth. A copy already held then cannot read what is written next. The phone or the agent fetches the new key with the same `GET /rooms` call, if it can still authenticate.
 
-Encryption means the operator can't search message text. Search such as Cut's Spitshake ticket search moves to the agents and the app, which index locally.
+The operator sees metadata: group and room ids, sender address, timing, and size. The gateway also holds the current room keys, so the operator can decrypt. That follows from serving the keys on `GET /rooms`.
 
 MLS (OpenMLS) is a later option if forward secrecy and post-compromise security start to matter. It is not required for v1.
 
@@ -262,7 +264,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 ## Reference: how Cut does it
 
-Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` for a protocol direct message to an account with no active agent, and it caps agents at three user-facing messages per day. Those product rules still need a LightForest equivalent; they are not implied by this log. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
+Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` when a protocol message is sent to an account with no active agent, and it caps agents at three user-facing messages per day. LightForest does not adopt those rules. A member with no agent posts from the app. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 
 ## Unverified
 

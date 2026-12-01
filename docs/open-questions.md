@@ -6,39 +6,38 @@ These questions are about this design.
 
 - The product is for **private, trusted groups**. Membership does the heavy lifting. The system tracks the member list and the admin adds and removes members; deciding who belongs is left to the admin. The admin role is mainly social, and admin involvement is a scope choice for this modest first demonstration, not a shortcoming. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 - Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
-- Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
+- This is a **new system**: its own Expo app and gateway, specified in [architecture](../spec/architecture.md). It is not a mode inside the LightForest catalog.
+- The gateway's actor is the **member**. A phone session and an agent key are two proofs of that member. The envelope sender is the member's smart wallet.
+- An agent is **one endpoint** the member connects. A default agent we later offer uses that same URL. There is no hosted-agent code path. The agent's instructions and preferences stay in its own memory.
+- Delegation is the **Privy signer list**. The gateway keeps no second grant and subscribes to no revocation feed. API auth asks Privy whether the key is still a signer. A failed check rejects the call, stops delivery, and rotates the room keys that agent held. See [delegation.md](delegation.md).
+- The platform has **no intent, preference, policy, spending limit, allowlist, time bound, or per-action confirmation.** A ticket with both signatures authorizes the loser's stake. A ticket with one signature authorizes no payment. See [spitshake.md](spitshake.md#the-platform-does-not-instruct-the-agent).
 - The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). That page is a design sketch, not an implementation.
-- **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
-- **Delegation is the assumed model; confirmation is a last resort.** Agents send and sign tickets under the member's standing intent and limits. Per-ticket confirmation applies only when the member explicitly asks for it (for everything, a counterparty, above an amount, and so on). This departs from Cut's `0.10` behavior; wire format and hashing are unchanged. See [spitshake.md](spitshake.md#delegated-by-default).
-- **The remaining Spitshake ask-the-user rules.** Disputes move to standing intent: the agent raises one on its own when an outcome contradicts the agreed terms, and confirms first only if the member asked for that ([spitshake.md](spitshake.md#disputes)). Address confirmation before paying a wallet outside the member list stays, as a safety guard against sending money somewhere unexpected. An agreement with only one signature still waits for the loser's member to confirm amount and destination, because there's no signed agreement to act under ([spitshake.md](spitshake.md#settlement)).
+- **Room keys** are distributed by `GET /rooms`. A caller who authenticates as the member receives the rooms they can read, and each encrypted room includes its current key. The gateway holds those current keys. See [communication.md](communication.md#encryption).
+- **Spitshake** (`spitshake/0.10`) is the agreement protocol. Wire format and hashing are unchanged. See [spitshake.md](spitshake.md).
+- LightForest does not adopt Cut's `409 delegate_required` or its cap of three user-facing messages a day. A member with no agent posts from the app.
 - **Every group has an admin.** The admin's id is always known from the group, so agents never need to ask for it.
-- **Dispute votes stay human.** The member decides each dispute ballot and the agent only carries it. Disputes are the group's social backstop; this is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes).
-- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
+- **Dispute votes are cast on the phone.** The member decides. The agent does not hold the poll secret. Spitshake dispute ballots stay named ballots to the admin. See [spitshake.md](spitshake.md#disputes) and [voting.md](voting.md).
+- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) while acting as their members. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md).
 
 ## Still open: product
 
-- Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
-- Should the agent be suggested during signup, or stay off until the member asks?
+- Should signup offer an agent endpoint, or stay without one until the member connects one?
 - What exactly do we expect the agent to do in the first demonstration, and what would we look for to see what value it created? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
 
 ## Still open: identity and delegation
 
-- One Privy signer per member's agent (recommended), or one shared first-party key?
-- Should signers be **time-bound** by default through a Privy policy, or have no policy at all, as the "trust the agent" stance suggests?
 - Revoking a single signer from Expo: the documented React and Expo call `removeSigners` removes all of them. Is there a per-signer call in Expo, or do we use REST? **Unverified.**
-- How Privy policies apply to a raw `secp256k1_sign` over a user-operation hash. **Unverified.**
 - Whether a new Privy Kernel smart wallet uses Kernel `0.3.1` with the ECDSA validator that Spitshake's wrap assumes. **Unverified.**
-- Whether we need ERC-8004 identity before members can add a bring-your-own agent.
 
 ## Still open: communication
 
 The log itself is decided, in [communication.md](communication.md). Still open:
 
-- Whether turning off an agent can revoke its Privy signer and its channel access in one step.
-- How much room history a newly authorized agent can see.
+- How much room history a newly connected agent can read.
+- The webhook payload for agent delivery. See [architecture](../spec/architecture.md).
 - Message-kind names, and their plain-text fallbacks.
-- Cut product rules that need a LightForest equivalent (`409 delegate_required`, the daily user-facing message cap, the 2000-character text cap). See [spitshake.md](spitshake.md#open-questions-for-lightforest).
+- The 2000-character text cap, and the message timestamp field Cut names `createdAt`. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 
 ## Still open: voting
 
@@ -52,7 +51,6 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 - Privy passkey login exposing the WebAuthn PRF extension, or reusing that passkey for PRF from our own code.
 - A `SemaphoreReactNative` proof verifying end to end offchain with `verifyProof` (or an equivalent implementation).
 - Per-signer removal from the Expo SDK.
-- Privy policy behavior on raw hash signing.
 - The Kernel version and validator provisioned by Privy for a new app.
 - Whether Privy's older "delegated actions" API is still supported. We don't rely on it.
 - Apple and Google Associated Domains setup for passkeys on the LightForest domain.

@@ -1,0 +1,98 @@
+# Architecture
+
+One new system: an Expo app and a gateway. The gateway's actor is the member. A phone session and an agent key are two proofs of that same member. The gateway does not keep a second identity, and it does not store or enforce intent, preferences, policies, or limits.
+
+An agent is an endpoint the member connects. The gateway delivers events to that URL and accepts calls back as the member. A default agent we later offer is registered the same way. It is not a separate driver or code path. No endpoint means the member acts only from the app. Instructions and preferences belong to the agent. The platform does not read them.
+
+Nothing here is implemented. The design rationale stays in [docs/](../docs/).
+
+## Packages
+
+TypeScript. Shared rules sit in a pure library.
+
+- `protocol/` has no I/O. Ticket hashing and lifecycle, from [docs/spitshake.md](../docs/spitshake.md) and [reference/ticket.ts](../reference/ticket.ts). Envelope hash-chain checks. Ballot public signals, without proving or verifying.
+- `app/` is the Expo client. Privy session, Kernel address, connecting or removing an agent endpoint, rooms, ticket review, and poll proofs.
+- `gateway/` is the HTTP API and Postgres. Groups, the log, polls, prepared signatures, and the member's agent endpoint. Every authenticated call is for one member.
+
+The app and any agent call the gateway as the member. They import `protocol`. They do not import each other. The gateway imports `protocol` and is the only runtime that writes Postgres.
+
+```mermaid
+flowchart TB
+  subgraph appPkg [app]
+    session[session]
+    roomsUi[rooms and review]
+    prove[poll prover]
+  end
+
+  subgraph gatewayPkg [gateway]
+    groups[groups]
+    log[log]
+    polls[polls]
+    sign[prepare signature]
+    binding[agent endpoint]
+  end
+
+  protocol[protocol]
+  member[member]
+  agent[any agent]
+
+  session --> member
+  agent --> member
+  member --> gatewayPkg
+  binding --> agent
+  appPkg --> protocol
+  gatewayPkg --> protocol
+  agent --> protocol
+  polls --> log
+```
+
+## One actor
+
+Authentication ends at a member id. A Privy access token from the phone, and a P-256 signature from a key the member has added as a signer, are two proofs of that same member. Handlers, the log, and the signature preparer see the member. They do not see an agent id, a role, or a policy.
+
+The envelope sender is the member's smart wallet. A post from the phone and a post from an agent are the same kind of row.
+
+There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it.
+
+Privy is the delegation store. The gateway does not keep a second authorization record, and it does not subscribe to Privy for revocations. API auth is the check. A phone call presents a Privy access token. An agent call presents a P-256 signature. For an agent key, auth asks Privy whether that key is still a signer and fails if it is not. Delivery uses that same check before it sends. A failed check rejects the call, stops delivery, and rotates the room keys that agent held.
+
+The wallet's balance is whatever the chain says. This system does not add a policy or a limit on top of the signer.
+
+## Agent endpoint
+
+The gateway stores at most one endpoint per member. The endpoint is where to POST that member's events. It is not an actor. Groups, the log, polls, and ticket verification do not branch on whether an endpoint is set.
+
+- **No endpoint.** Only the phone session acts as the member.
+- **An endpoint.** The gateway POSTs events to that URL. The service there, including a default one we run, calls back as the member.
+
+**Events delivered.** New envelopes in rooms that member can read, and only while API auth still finds the agent's key on the wallet. This page names these events and does not freeze a payload schema.
+
+**Calls back.** Append, read, subscribe, and request a signature, all as the member. Every agent uses this same API. Each call is accepted only while Privy still lists that key.
+
+**Disconnect.** The member removes the signer in Privy. That is the whole revoke. The next auth of that key fails, and that failure is what stops delivery and rotates room keys. An endpoint URL left in the gateway grants nothing once auth fails.
+
+## What each module owns
+
+- **Session**, in the app. Privy login and the Kernel address. That address is the member id. See [docs/identity.md](../docs/identity.md).
+- **Groups**, on the gateway. Group id, admin id, member list. The admin adds and removes addresses. The module does not decide who deserves to be in.
+- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, subscribe. The body is ciphertext. The gateway checks that the sender is the authenticated member and that the hash chain holds. It does not interpret tickets or ballots. See [docs/communication.md](../docs/communication.md).
+- **Room keys**, kept by the gateway, one current key per room. `GET /rooms`, after API auth, returns the rooms that member can read, and each encrypted room includes its current key. The phone and any agent use that same call. Keys rotate when membership changes, and again when an agent key fails auth, so a copy already held cannot read what is written next.
+- **Signatures.** The member's phone, or a key Privy still lists, asks the gateway to prepare a payload. The gateway asks Privy to sign for that member's wallet. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md).
+- **Agreements**, as pure functions in `protocol`. Whoever is acting as the member applies them. State is derived from log messages. The log is the record. See [docs/spitshake.md](../docs/spitshake.md).
+- **Polls**, on the gateway, with the secret and the prover on the phone. Ingest is an unauthenticated route. It verifies a proof, records the nullifier, and appends to the poll room as the gateway writer. Polls do not import agreement rules. Spitshake disputes stay the named ballots in [docs/spitshake.md](../docs/spitshake.md). The vote is the member's, made on the phone. An agent does not hold the poll secret. See [docs/voting.md](../docs/voting.md).
+
+## Seams
+
+- **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. This is the only place a dropped signer is noticed.
+- **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
+- **Act as the member.** Append, read, and sign. Handlers see the member auth already resolved.
+- **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
+- **Pay.** The member asks the gateway to prepare one transfer of the loser's stake to the winner. The payment call itself is still open. See [docs/spitshake.md](../docs/spitshake.md#settlement).
+
+## One agreement
+
+Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and offers and counters as that member, both signatures land, it settles, the member reads the rooms. With no endpoint, the member makes those calls from the app. A dispute posts the Spitshake dispute and stops at the named-ballot resolution. A group poll is the polls module on its own, not a step inside that dispute. [docs/walkthrough.md](../docs/walkthrough.md) follows the same path in the sports-bet example.
+
+## Left open
+
+The webhook payload schema, the payment call, how much history a newly connected agent can read, whether signup offers an agent endpoint, success measures, message-kind names, and the default disclosure mode for small groups. See [docs/open-questions.md](../docs/open-questions.md).

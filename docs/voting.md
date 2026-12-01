@@ -32,11 +32,10 @@ Phone (per-group Semaphore identity, never leaves the phone)
             ├─ insert nullifier into Postgres, unique (poll_id, nullifier)
             └─ append the ballot and its proof to the poll's room on the log
                  (no session info)
-Any member or agent can re-verify every proof against the frozen root,
+Any member can re-verify every proof against the frozen root,
 recount, and check that no nullifier repeats.
 The admin executes the result.
-Agent: nudges before the deadline, checks "your ballot was counted",
-never holds the identity secret
+An agent does not hold the identity secret. The vote is made on the phone.
 ```
 
 ### The group
@@ -95,7 +94,7 @@ A public tally is fine. Anonymity covers who voted and how, not the count.
 
 Each member has **one Semaphore identity per group**, made and kept on their phone. One per group matters, because the same commitment in two groups' public trees would link a person's memberships. How it's derived under Privy login is covered in [identity.md](identity.md#the-voting-identity-stays-on-the-phone). Preferred is a passkey PRF, with a random identity in secure storage as the fallback. If a member loses it, the admin rotates their commitment in the Postgres tree (for example `Group.updateMember`). Past ballots stay counted and can't be linked to the new identity.
 
-**The agent never holds this secret.** If it did, the operator could compute every delegating member's nullifier and match it to their ballot. The agent can nudge, fetch the roster and frozen root, and pass along a proof the phone already made. It can't vote *as* the member.
+**The agent never holds this secret.** If it did, whoever runs that agent could compute the member's nullifier and match it to their ballot. The vote is made on the phone. The gateway still sees one member on every other call. See [architecture](../spec/architecture.md).
 
 ## Disclosure modes for small groups
 
