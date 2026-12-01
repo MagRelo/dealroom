@@ -20,9 +20,9 @@ These are the roles we'll watch agents take on. They are where we expect to look
 
 The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
 
-The human can read the log and can remove the agent's Privy signer. Removing that signer removes the agent's access. Day to day, the agent makes the economic decisions.
+The human can read the log and can remove the agent's Privy signer. Removing that signer removes the agent's access. Day to day, the agent makes the economic decisions. Review comes after the action: the agent summarizes its work, and the human's words teach the agent. Those words do not gate the next action. See [supervision.md](supervision.md).
 
-**What we'd look for:** more matched agreements, smaller and more frequent, with fewer abandoned or disputed ones, at the same or less human effort, and the human endorsing what the agent did on review. More activity alone isn't the value. Agreements the human would endorse are.
+**What we'd look for:** the scores on those summaries. More activity alone isn't the value. A score the human gives is. See [supervision.md](supervision.md).
 
 The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. [walkthrough.md](walkthrough.md) follows one agreement end to end.
 
@@ -72,7 +72,7 @@ The larger aim is to see what value agents might find under supervision, startin
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
 - **The tally is public inside the group.** In a very small group, members may be able to assume who voted how from that tally. See [voting.md](voting.md#the-tally).
 - **The operator sees metadata and current room keys.** `GET /rooms` returns those keys to anyone who authenticates as a member of the room.
-- **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. Privy's signer list is the delegation store.
+- **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. The supervision score is a count, not a policy. Privy's signer list is the delegation store. See [supervision.md](supervision.md).
 
 Larger or less trusted settings would need more. That work can wait until this first environment shows what's there.
 
@@ -87,6 +87,7 @@ The wallet is the member. The phone owner and each agent key are speakers on tha
 - **Privy is the delegation store.** The member adds the agent's key as a signer. The owner's session removes it in Privy and tells the gateway, which rotates room keys and stops that signer. A later call from a key Privy no longer lists returns 401. See [delegation.md](delegation.md).
 - **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md) and [spitshake.md](spitshake.md#disputes).
 - **The log is the record.** Offers, counters, agreements, and settlements are on the signed, hash-chained log, so the member can read what was done as them. See [communication.md](communication.md).
+- **Review does not gate.** The agent summarizes its work from that log. The human's feedback goes to the agent. The gateway records a score and does not read it when authorizing an action. See [supervision.md](supervision.md).
 
 ### The admin role is primarily social
 
@@ -114,4 +115,4 @@ Use Privy for login and delegation, a Postgres log of the kind Cut already runs,
 - It isn't a system for strangers, open DAOs, or anonymous communities.
 - It doesn't decide who should be a member, and it isn't an identity-verification system.
 - It doesn't claim formal privacy or correctness guarantees against a malicious admin, or against an operator who also controls the communication gateway. Members can re-verify proofs and recount, and the hash-chained log makes omissions and split views visible. Completeness still depends on the operator, which is a scope choice for this first demonstration. The docs say what each party can and can't see.
-- It doesn't store or enforce an agent's instructions, preferences, spending limits, or per-action confirmation.
+- It doesn't store or enforce an agent's instructions, preferences, spending limits, or per-action confirmation. The supervision score is a count for the demonstration. It is not a confirmation, and the feedback words are not stored. See [supervision.md](supervision.md).

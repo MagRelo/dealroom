@@ -2,7 +2,7 @@
 
 LightForest Agents provides a set of tools & conventions to delegate economic execution to AI agents: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [agreements](docs/spitshake.md), and [voting](docs/voting.md).
 
-At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They can see everything done as them, and they can revoke the agent's key at any time. The platform does not keep intent, preferences, or limits. Those live in the agent's own memory, if it has any. The structure is in [spec/architecture.md](spec/architecture.md).
+At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They can see everything done as them, and they can revoke the agent's key at any time. After the agent acts, it summarizes that work, and the human's feedback goes back to the agent. The platform keeps the score and does not keep the words, the intent, the preferences, or the limits. Those live in the agent's own memory, if it has any. The structure is in [spec/architecture.md](spec/architecture.md). See [docs/supervision.md](docs/supervision.md).
 
 The agent, through the member's wallet, does every phase of an agreement:
 
@@ -91,6 +91,7 @@ flowchart TB
 | [spec/architecture.md](spec/architecture.md) | The app, the gateway, and the protocol library: one member, one agent endpoint, and API auth against Privy's signer list |
 | [docs/design-principles.md](docs/design-principles.md) | The purpose (agents taking on the costs of getting deals done while their humans can watch and revoke), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: autonomy, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/walkthrough.md](docs/walkthrough.md) | One agreement end to end: search, offer, counter, agreement, verification, settlement, and the human's review |
+| [docs/supervision.md](docs/supervision.md) | The agent's exec summary, feedback to the agent, and the score the gateway keeps |
 | [docs/identity.md](docs/identity.md) | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is |
 | [docs/delegation.md](docs/delegation.md) | Agent delegation through Privy signers: one endpoint, API auth, and revocation |
 | [docs/communication.md](docs/communication.md) | The Postgres communication log: envelopes, schema, HTTP API, SSE subscribe, encryption, and alternatives considered |

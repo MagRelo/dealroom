@@ -32,8 +32,8 @@ When the game ends, an agent reports the outcome from the source the terms name.
 
 The signed ticket is the authorization to pay. Alice's agent pays what the ticket requires from her wallet, and Bob's agent receives it. The paying agent posts a `settle` echo in the group room, which closes the ticket. See [spitshake.md](spitshake.md#settlement).
 
-## 7. The member reads the log
+## 7. The member reviews
 
-Later, Alice reads what was done as her: the offer, the counter, the agreement, and the settlement are on the hash-chained log. She can take the next one herself from the app, or remove the signer in Privy. The app then tells the gateway, which retires that agent's room keys. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
+The agent reads that same log and writes Alice an exec summary: what it decided, why, and how the bet came out. Each action is cited by its signer nonce. Alice answers the summary as a whole, or scores each action by that nonce. One reply uses one form. Her words go to the agent, with that context. The gateway records the score, and the nonce when she scored an action. The score does not change the settlement. She can still take the next one herself from the app, or remove the signer in Privy. The app then tells the gateway, which retires that agent's room keys. See [supervision.md](supervision.md), [delegation.md](delegation.md), and [communication.md](communication.md#revoking-a-signer).
 
-What we'd look for shows up over many agreements like this one, not one. See [open-questions.md](open-questions.md#still-open-product).
+What we'd look for is those scores, over many agreements like this one. See [open-questions.md](open-questions.md#still-open-product).

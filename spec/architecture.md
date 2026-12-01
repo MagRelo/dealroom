@@ -1,6 +1,6 @@
 # Architecture
 
-One new system: an Expo app and a gateway. The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store or enforce intent, preferences, policies, or limits.
+One new system: an Expo app and a gateway. The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store or enforce intent, preferences, policies, or limits. It does store the supervision score, and it does not read that score back into an action.
 
 An agent is an endpoint the member connects. The gateway delivers events to that URL, and the agent calls back as a signer on the member's wallet. A default agent we later offer is registered the same way. It is not a separate driver or code path. No endpoint means only the owner acts, from the app. Instructions and preferences belong to the agent. The platform does not read them.
 
@@ -12,7 +12,7 @@ TypeScript. Shared rules sit in a pure library.
 
 - `protocol/` has no I/O. Ticket hashing and lifecycle, from [docs/spitshake.md](../docs/spitshake.md) and [reference/ticket.ts](../reference/ticket.ts). Envelope hash-chain checks. Ballot public signals, without proving or verifying.
 - `app/` is the Expo client. Privy session, Kernel address, connecting or removing an agent endpoint, rooms, ticket review, and poll proofs.
-- `gateway/` is the HTTP API and Postgres. Groups, the log, polls, prepared signatures, and the member's agent endpoint. Every authenticated call is for one member.
+- `gateway/` is the HTTP API and Postgres. Groups, the log, polls, prepared signatures, the member's agent endpoint, and the supervision score. Every authenticated call is for one member.
 
 The app and any agent call the gateway as the member. They import `protocol`. They do not import each other. The gateway imports `protocol` and is the only runtime that writes Postgres.
 
@@ -52,7 +52,7 @@ Authentication resolves a wallet and a signer. A Privy access token is the owner
 
 The envelope carries both. `wallet` is the member's smart wallet. `signer` is `owner` or the agent's public key. Each signer has its own `signerSeq` in each room. A reader filters human messages from agent messages on `signer`.
 
-There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it.
+There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it. The one record it adds is the supervision score, which it does not read back. See [docs/supervision.md](../docs/supervision.md).
 
 Privy is the delegation store. The gateway does not keep a second authorization record, and it does not subscribe to Privy for revocations. The owner's session removes a signer in Privy and then calls `POST /signers/revoke`. The gateway reads Privy's list. Once the key is gone, it rotates room keys, closes that signer's subscriptions, and stops delivery. API auth is the check on every later call. A phone call presents a Privy access token. An agent call presents a P-256 signature. For an agent key, auth asks Privy whether that key is still a signer. A missing key returns 401. If the owner's revoke call never arrived, that 401 also rotates the room keys that agent held.
 
@@ -79,6 +79,7 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 - **Signatures.** The owner, or a key Privy still lists, asks the gateway to prepare a payload. The request is marked with that signer. The gateway asks Privy to sign for the wallet. The chain transaction is still sent by the wallet. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md).
 - **Agreements**, as pure functions in `protocol`. Whoever is acting as the member applies them. State is derived from log messages. The log is the record. See [docs/spitshake.md](../docs/spitshake.md).
 - **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer with no wallet or signer on the row. Polls do not import agreement rules. A Spitshake dispute ballot is also posted by `owner`, not by an agent. See [docs/voting.md](../docs/voting.md) and [docs/spitshake.md](../docs/spitshake.md#disputes).
+- **Scores**, on the gateway. The owner's session records member, time, and score, plus the signer nonce when the human scored one action. There is no payload, and there is no supervision module. The phone sends the feedback words to the agent endpoint the member connected. The gateway does not see those words and does not read the score when it authorizes, delivers, or pays. See [docs/supervision.md](../docs/supervision.md).
 
 ## Seams
 
@@ -90,8 +91,8 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 
 ## One agreement
 
-Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and offers and counters as that member, both signatures land, it settles, the member reads the rooms. With no endpoint, the member makes those calls from the app. A dispute posts the Spitshake dispute and stops at the named-ballot resolution. A group poll is the polls module on its own, not a step inside that dispute. [docs/walkthrough.md](../docs/walkthrough.md) follows the same path in the sports-bet example.
+Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and offers and counters as that member, both signatures land, it settles, the agent summarizes, the member scores, and the member reads the rooms. With no endpoint, the member makes those calls from the app. A dispute posts the Spitshake dispute and stops at the named-ballot resolution. A group poll is the polls module on its own, not a step inside that dispute. [docs/walkthrough.md](../docs/walkthrough.md) follows the same path in the sports-bet example.
 
 ## Left open
 
-The webhook payload schema, the payment call, how much history a newly connected agent can read, whether signup offers an agent endpoint, success measures, and message-kind names. See [docs/open-questions.md](../docs/open-questions.md).
+The webhook payload schema, the payment call, how much history a newly connected agent can read, whether signup offers an agent endpoint, what the agent should do in the demonstration, and message-kind names. The demonstration's instrument is the supervision score. See [docs/open-questions.md](../docs/open-questions.md).
