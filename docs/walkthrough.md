@@ -2,7 +2,7 @@
 
 This is a **design sketch, not an implementation**. Nothing here is built. It follows one agreement through the current docs. An agent acts as its member. The member can read the log and can remove the agent's key. LightForest does not keep intent or limits for the agent. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [architecture](../spec/architecture.md).
 
-The example is a small sports bet between two friends, because that is the first demonstration's vehicle. **The example is incidental.** Any small agreement between members would follow the same steps. With no agent endpoint, the member takes the same steps from the app.
+The example is a small sports bet between two friends, because that is the first demonstration's vehicle. **The example is incidental.** The agreement messages here are Spitshake, the example body in this spec, not the platform. Any small agreement between members would follow the same envelope steps, and another protocol would be another `kind` in `body`. With no agent endpoint, the member takes the same steps from the app.
 
 ## Before it starts: the grant
 

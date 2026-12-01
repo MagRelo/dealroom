@@ -114,6 +114,8 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 
 ## Relation to Spitshake
 
+Spitshake is the example agreement in this spec. This is how voting relates to that example.
+
 - **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
 - **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, and deadline. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
 - **Spitshake dispute ballots stay named messages to the admin.** In `spitshake/0.10`, eligible members send them in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The owner posts that ballot from their Privy session. An agent does not. Running those votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
