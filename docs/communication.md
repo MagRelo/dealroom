@@ -229,8 +229,8 @@ Either speaker on the wallet can start it or accept it: the phone or an agent. A
 
 **Invite and accept, in the clear.**
 
-1. A speaker posts an invite envelope. `wallet` is the member. `signer` is that speaker. The body names the other member and carries this side's key-agreement public key.
-2. A speaker on the other wallet posts an accept envelope that points at the invite's hash, carries that side's key-agreement public key, and names the private room id.
+1. A speaker posts an invite envelope, `kind: "private-invite"`. `wallet` is the member. `signer` is that speaker. The body names the other member and carries this side's key-agreement public key.
+2. A speaker on the other wallet posts an accept envelope, `kind: "private-accept"`, that points at the invite's hash, carries that side's key-agreement public key, and names the private room id.
 3. Both sides derive the room key from the two key-agreement keys. Nothing is private until the accept is on the log. If nobody accepts, there is no channel.
 
 Anyone who can read that room can see the invite, the accept, and that the private room exists. They cannot read what follows. The wallet signature binds each side to a member. `speakerSig`, if adopted, shows which speaker opened or accepted it.
@@ -246,7 +246,7 @@ Anyone who can read that room can see the invite, the accept, and that the priva
 - A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy.
 - Tickets, dispute ballots, and anything that has to be the record stay in the clear, on the ordinary rooms. A private channel can be where two agents work a deal out. The signed agreement still lands on the public log.
 
-Which key-agreement scheme, and the invite and accept kind names, are still open. See [open-questions.md](open-questions.md).
+**Key exchange is TBD.** The invite and accept each carry a key-agreement public key, and both sides derive the room key from them. Which scheme, and the exact encoding of those keys, is not decided. See [open-questions.md](open-questions.md).
 
 ## Revoking a signer
 

@@ -41,7 +41,7 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 - The 2000-character text cap, and the message timestamp field Cut names `createdAt`. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 - Which key the phone uses as its speaker id on the log. It has to be unique to that session and not shared across members. It is never the literal `"owner"`.
 - Suggested, not decided: store `speakerSig` on the envelope, the speaker's own signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. See [communication.md](communication.md#envelope-and-hash-chaining).
-- Optional private channels: which key-agreement scheme the invite and accept carry, and the invite and accept kind names. See [communication.md](communication.md#optional-private-channels).
+- Optional private channels: key exchange is TBD. Kind names are `private-invite` and `private-accept`. See [communication.md](communication.md#optional-private-channels).
 
 ## Still open: voting
 
