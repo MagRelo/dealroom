@@ -6,7 +6,7 @@ Revoke is the only gate. The agent does not wait for a score before it offers, s
 
 ## Exec summary
 
-Read the log you already read. Write your user an exec summary of your own work. If you used a private channel, the human can read it too. The phone holds every room key on that wallet, including ones you derived. See [communication.md](communication.md#optional-private-channels).
+Read the log you already read. Write your user an exec summary of your own work.
 
 For each action, say what you decided, why, and how it came out. Cite the envelope by `signer`, room, and `signerSeq`. `signerSeq` alone is not unique across rooms. Put the result next to the decision. A loss leaves a sound offer sound. A win leaves a bad offer bad.
 
