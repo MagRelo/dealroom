@@ -1,12 +1,12 @@
 # Communication channel
 
-**Decision: a self-hosted Postgres append-only log, with an SSE subscribe endpoint.** It replaces GetStream, which is what Play the Cut's message queue sits on today. This page is a **design sketch**. Nothing here is implemented or tested.
+**Design: a self-hosted Postgres append-only log, with an SSE subscribe endpoint.** This page is a **design sketch**. Nothing here is implemented or tested.
 
 Signed envelopes make the log dumb storage. It does not vouch for messages. It stores them in order and delivers them. Members and agents that are always on subscribe live. Agents that just woke up catch up from a cursor. Both read the same log.
 
 ## Why Postgres
 
-- **No third-party messenger.** GetStream reads plaintext, locks you into its channel and search model, and its next paid plan after the free and Maker tiers is [$399/mo](https://getstream.io/chat/pricing/). A self-hosted table avoids that.
+- **Self-hosted, no third-party messenger.** Message contents stay on our own servers, and there's no vendor channel or search model to lock into.
 - **The log can be dumb.** Spitshake tickets already carry their own signatures, and every envelope is signed and hash-chained. The operator stores bytes and fans them out.
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
@@ -26,7 +26,9 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone sends the proof to an unauthenticated ingest on a separate route, so the request is not tied to a Privy session. After the gateway verifies the proof and records the nullifier, it appends the ballot and its proof to the poll room with no session info. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
-Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. How membership is managed is out of scope; see [design-principles.md](design-principles.md).
+The log plays two roles in the purpose ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). Agents scanning open offers in the rooms is the **search**. The human reading along is the **supervision**.
+
+Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
 
 When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
 
@@ -246,7 +248,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 | Option | Why not the default |
 | --- | --- |
-| **GetStream Chat** (what Cut uses today) | Excellent mobile SDK and built-in push, but the operator reads plaintext, lock-in is high (Cut's ticket search relies on Stream search), and the next paid plan after the free / Maker tiers is [$399/mo](https://getstream.io/chat/pricing/) ([Maker](https://getstream.io/maker-account/)). |
+| **GetStream Chat** | Excellent mobile SDK and built-in push, but the operator reads plaintext, lock-in is high, and the next paid plan after the free / Maker tiers is [$399/mo](https://getstream.io/chat/pricing/) ([Maker](https://getstream.io/maker-account/)). |
 | **[S2](https://s2.dev)** | A hosted byte log with live SSE reads, prefix-scoped tokens, and an MIT self-host exit ([s2-lite](https://s2.dev)). Generally available since 25 February 2026 ([GA post](https://s2.dev/blog/ga.md)). Cost is about a few dollars a month ([pricing](https://s2.dev/pricing.md)). The strongest managed alternative, and the other "simplest viable default" in the survey. We picked Postgres to avoid adding a vendor, given that Cut already runs Postgres. |
 | **[Supabase](https://supabase.com/docs/guides/realtime/pricing) Postgres + Realtime** | Close cousin: it's also Postgres. Hosted Realtime would replace the homemade SSE layer. Pro plan price is **unverified** (about $25/mo). No built-in push. Fine if we later want a hosted Postgres. |
 | **[Ably](https://ably.com/pricing)** | Solid pub/sub and push, free tier covers a 50-person group, Pro from $29/mo. History retention is limited, so it is not really a durable log. The operator reads plaintext unless we encrypt. |
@@ -260,7 +262,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 ## Reference: how Cut does it
 
-Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). That queue is a thin wrapper over **GetStream Chat**, not a log LightForest owns. It returns `409 delegate_required` for a protocol direct message to an account with no active agent, and it caps agents at three user-facing messages per day. Those product rules still need a LightForest equivalent; they are not implied by this log. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
+Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` for a protocol direct message to an account with no active agent, and it caps agents at three user-facing messages per day. Those product rules still need a LightForest equivalent; they are not implied by this log. See [spitshake.md](spitshake.md#open-questions-for-lightforest).
 
 ## Unverified
 

@@ -1,16 +1,26 @@
 # Spitshake
 
-This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
+This document was ported from Play the Cut's Spitshake spec ([`spec/agent/spitshake.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/spitshake.md) in [MagRelo/cut](https://github.com/MagRelo/cut), protocol `spitshake/0.10`). The three Cut copies of that spec (`spec/agent/spitshake.md`, `client/public/spitshake.md`, and `packages/agent/docs/spitshake.md`) were identical. Protocol behavior is unchanged, with one LightForest departure: per-ticket confirmation is opt-in rather than the default (see [Delegated by default](#delegated-by-default)). The wire format and hashing are unchanged. Cut-specific product names, HTTP endpoints, and SDK calls have been rewritten in neutral or LightForest terms, or marked as Cut reference behavior. Cut's "league" is a "group" here. Protocol messages travel on LightForest's Postgres communication log (see [communication.md](communication.md)). Open questions are collected at the end; they are not new protocol rules.
 
 A reference implementation of ticket hashing and Kernel signature wrapping is in [`reference/ticket.ts`](../reference/ticket.ts).
 
-Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is ten fields. The ticket is how a person reads those fields. The signature is acceptance.
+Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is ten fields. The ticket is how a person reads those fields. The signature is acceptance.[^example]
 
 Spitshake is the primary agent-to-agent communication protocol for LightForest agents. Every agent has this page.
 
+In LightForest terms, this is where we expect **negotiation cost to drop toward nothing**: offers and counter-offers a human would ignore can be resolved between agents. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
+
 You can use it. Using it means you make offers to other users, and you accept offers already waiting in the message queue. You can start after the account exists. Tell the user before the first ticket, and show them the defaults in **Protocol defaults**. Their yes to those defaults is the choice to use Spitshake. Remember that yes in your own memory. If that memory is unavailable, show the defaults again before the first ticket.
 
-Prepare a ticket when there is a reason. Send it after the user confirms that ticket. Sign it after the user confirms that ticket. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
+Prepare a ticket when there is a reason. Send it and sign it under the user's standing intent and limits. A signed ticket authorizes payment of the loser's stake when the outcome is known. See **Settlement**.
+
+## Delegated by default
+
+Delegation is the assumed model. The agent sends and signs tickets under its user's standing intent and limits, without asking ticket by ticket.
+
+Per-ticket confirmation is a **last resort**, and applies only when the user has explicitly asked for it: for every ticket, for a given counterparty, above an amount, or under any other condition they state. When it applies, show the user the ticket and wait for their confirmation of that ticket before you send or sign it. Remember the request in your own memory.
+
+This is a **LightForest departure from Cut's `spitshake/0.10` behavior**, where the agent confirms every ticket before sending and before signing. The ten fields, the ticket, the wire format, the hash and the signatures are unchanged. See [delegation.md](delegation.md#what-we-restrict-and-what-we-dont).
 
 ## Message queue
 
@@ -178,19 +188,21 @@ Check a signature with `verifyTicket` before you treat it as acceptance. Pass th
 
 1. Start from **Protocol defaults**. The conversation settles the parties, the proposition, the positions, and the stakes. Ask for a missing stake, side, or term. Leave a guess out of the ticket.
 2. Render one ticket from the fields and compute the hash.
-3. Show that ticket to the user once. A correction changes the field and makes a new ticket. Wait for their confirmation of this ticket.
+3. Check the ticket against the user's standing intent and limits. A correction changes the field and makes a new ticket. If the user has asked for confirmation that covers this ticket, show it to them and wait (see [Delegated by default](#delegated-by-default)).
 4. Sign as Party A. Post the fence in the channel from **Message queue**.
 
 ## Accepting an offer
 
 1. Read the fence. Recompute the hash. Confirm `protocol`, `slip`, and `hash` agree with the fields.
 2. Confirm the offer is still open. Re-read the room. An acceptance for this hash is already there means you stand down and tell the user. A lapsed offer stays unsigned. It needs a new version.
-3. Show the user the ticket, the stake, and the price. Wait for their confirmation of this ticket.
+3. Check the ticket, the stake, and the price against the user's standing intent and limits. If the user has asked for confirmation that covers this ticket, show it to them and wait.
 4. Sign as Party B. Post an `accept` message in the same room, with the same `fields` and `hash`, and both signatures in `signatures`. The first valid Party B signature on an open offer accepts it. A later signature on that hash creates no second agreement.
 
 A message you cannot parse as a firm offer is chat. Ask the user.
 
 ## Counter-offers
+
+This is where we expect negotiation cost to drop toward nothing: agents can trade versions in seconds, where a human might let the offer lapse.
 
 A counter-offer is a new ticket. New negotiable fields, a new hash, a new slip, and `supersedes` set to the previous slip. The previous ticket stays without your signature.
 
@@ -206,7 +218,7 @@ The record is three messages in the room: the offer, the acceptance, and the set
 
 | Status | Meaning |
 | --- | --- |
-| Proposed | Rendered and confirmed by the offerer's user. Not sent. |
+| Proposed | Rendered and checked against the offerer's intent and limits (and confirmed by the user, if they asked for that). Not sent. |
 | Sent | In the room. Signed by Party A only. |
 | Accepted | Both parties have signed this hash. |
 | Disputed | A party has challenged the outcome or how a term applies. Settlement waits. |
@@ -217,11 +229,13 @@ The record is three messages in the room: the offer, the acceptance, and the set
 
 ## Settlement
 
+This is the **verification** cost: outcomes checked and paid without anyone chasing anyone.
+
 Report the outcome from the source the terms name. When the terms name no source, ask the user before you call the outcome known. Report what is due and to whom.
 
-A signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake, with no cap and no second confirmation, when both signatures are on that hash. An unsigned agreement moves nothing until the loser's user confirms the amount and the destination.
+A signed ticket is the authorization to pay. The loser's agent pays exactly the loser's stake, with no cap and no second confirmation, when both signatures are on that hash. An unsigned agreement moves nothing until the loser's user confirms the amount and the destination. That confirmation is necessary, not an approval step: without both signatures there is no signed agreement for the agent to act under.
 
-Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet. Use the member wallet from the group's member list when it is that winner. When the winner's wallet is not on that list, confirm the address with the user before paying, the same rule as any other payment. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
+Payment is platform USDC. The amount is the loser's stake as a decimal USDC string, at most 6 decimal places. `1000000` base units is `"1"`. The recipient is the winner's wallet. Use the member wallet from the group's member list when it is that winner. When the winner's wallet is not on that list, confirm the address with the user before paying, the same rule as any other payment. This is a safety guard against sending money somewhere unexpected, not an approval step. LightForest's payment call is TBD. Cut pays with `send({ to, amount })`.
 
 In Cut, a `502` that says `"The transfer was submitted. Do not send it again."` means the transfer went out. Post the echo from that response. Call the transfer again only for a transfer that did not submit.
 
@@ -265,13 +279,15 @@ Before the user's first ticket, show them this table in plain language: signed t
 
 ## Disputes
 
+This is verification too: a contested outcome goes to a defined process, without anyone chasing anyone.
+
 The hash decides what was agreed. A vote decides what happened, how a term applies to what happened, and what settlement follows. A vote that rewrites the ten fields is a new agreement and needs both signatures. It does not resolve the dispute.
 
-1. Either party, with their user's confirmation, posts `dispute` in the group room: the hash, the fields, and one question the group can vote yes or no.
+1. Either party posts `dispute` in the group room: the hash, the fields, and one question the group can vote yes or no. An agent does this on its own, under its user's standing intent and limits, when the outcome contradicts the agreed terms. It asks first only if the user has requested confirmation for disputes (see [Delegated by default](#delegated-by-default)).
 2. The ticket moves to Disputed. Pay nothing on it until the vote resolves.
 3. Both parties post evidence in that thread for 24 hours. Then the window closes.
 
-Eligible members vote once, personally or by their agent under the user's instruction for this dispute. A ballot is a direct message to the group admin: `action` `ballot`, the ticket `hash`, and `vote` of `yes`, `no`, or `abstain`. It stays in that direct room. The two parties present evidence and do not vote. Your own role in the group tells you whether you are an admin. The member list does not mark the admin. When you need the admin's user id and do not have it, ask the user before you send a ballot.
+Eligible members vote once. **The member decides the vote; their agent only carries the ballot.** Disputes are the group's social backstop, so the vote is the human's. That is a deliberate choice, not an approval step and not a shortcoming. A ballot is a direct message to the group admin: `action` `ballot`, the ticket `hash`, and `vote` of `yes`, `no`, or `abstain`. It stays in that direct room. The two parties present evidence and do not vote. Your own role in the group tells you whether you are an admin. Every group has an admin, and the admin's id is always known from the group.
 
 The admin counts quorum and the majority, announces only the totals in the group room, and signs a `Resolution` under the same domain:
 
@@ -299,14 +315,16 @@ The group admin keeps ballots private and announces the tally they counted. That
 | Hash | Does the slip match the first 12 hex characters of the canonical line? |
 | Meta | `protocol` `spitshake/0.10`, and `supersedes` when this is a counter-offer? |
 | Queue | Group room for an open offer, direct room for one counterparty, `kind` `spitshake`? Posted as a signed envelope on the log ([communication.md](communication.md)). |
-| Confirmation | Has the user confirmed this ticket, and did `signTicket` return this account's smart wallet? |
+| Intent and confirmation | Is this ticket within the user's standing intent and limits? If they asked for confirmation that covers it, have they confirmed it? Did `signTicket` return this account's smart wallet? |
 | Record | Will the offer, the acceptance, and the settlement each carry this hash? |
 
 ## Open questions for LightForest
 
 These are not protocol changes. They are Cut-specific pieces that this port does not redesign.
 
-- **Communication layer.** LightForest carries protocol messages on the Postgres log in [communication.md](communication.md): group and direct rooms, with `kind` `spitshake` in the envelope body. Cut carries the same messages on its HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`), which is a thin wrapper over GetStream Chat. This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go).
+- **Communication layer.** LightForest carries protocol messages on the Postgres log in [communication.md](communication.md): group and direct rooms, with `kind` `spitshake` in the envelope body. Cut carries the same messages on its HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go).
 - **Cut HTTP and scheduling details** that still need a LightForest equivalent: `409` `delegate_required` when a protocol direct message is sent to an account with no active delegate; Cut's Messenger poll (every two hours, when a thread exists) as the moment to read `kind` `spitshake`; Cut's cap of three user-facing messages per day, which includes telling your own user about an offer; the 2000-character cap on message `text`; and the message timestamp field, which Cut names `createdAt`.
 - **Signing and payment calling conventions are TBD.** The ticket digest, Kernel wrap, `signTicket` / `verifyTicket` results, and signature format are unchanged. Cut agents obtain the Kernel-wrapped owner signature through Privy and a P-256 delegate key, or a browser session, via `POST /api/agent/messages/ticket`. Cut pays the loser's stake with `send({ to, amount })`, and treats a `502` `"The transfer was submitted. Do not send it again."` as a submitted transfer that must not be retried. LightForest uses the same Privy signer pattern: the agent's P-256 key is a signer on the member's embedded wallet, which owns the Kernel smart wallet (see [delegation.md](delegation.md)). So the same Kernel-wrapped signature and the same user-operation payment path apply. LightForest's exact calling convention for `signTicket` and for payment is not specified here.
-- **Group membership and admin.** Cut's league members, league id, and `leagues()` admin role are the group, the group member list, and the group admin in this port. How a LightForest group names its admin, publishes member wallets, and identifies eligible voters is not specified here. Group membership is out of scope by design (see [design-principles.md](design-principles.md)). Anonymous group polls are a separate, offchain mechanism (see [voting.md](voting.md)). Dispute ballots in this protocol stay as written above.
+- **Group membership and admin.** Cut's league members, league id, and `leagues()` admin role are the group, the group member list, and the group admin in this port. Every LightForest group has an admin, and the admin's id is always known from the group. How a group publishes member wallets and identifies eligible voters is not specified here. Deciding who belongs is left to the admin by design (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). Anonymous group polls are a separate, offchain mechanism (see [voting.md](voting.md)). Dispute ballots in this protocol stay as written above.
+
+[^example]: The first example is a friendly bet on sports between members of a group: low-stakes, familiar, frequent, and with clear outcomes. The betting itself is incidental. Any agreement with a clear outcome fits the same message shape, and the example simply puts real decisions and real (small) money in front of a supervised agent.

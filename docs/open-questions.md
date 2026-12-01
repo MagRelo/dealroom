@@ -1,21 +1,26 @@
 # Open questions
 
-These questions are about the current design. Questions from earlier designs are in [prior-art/open-questions.md](../prior-art/open-questions.md) and are **not** current.
+These questions are about this design.
 
 ## Settled for now
 
-- The product is for **private, trusted groups**. Membership does the heavy lifting and is out of scope. The admin role is mainly social, and admin involvement is an accepted trade-off. See [design-principles.md](design-principles.md).
+- The product is for **private, trusted groups**. Membership does the heavy lifting. The system tracks the member list and the admin adds and removes members; deciding who belongs is left to the admin. The admin role is mainly social, and admin involvement is a scope choice for this modest first demonstration, not a shortcoming. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 - Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
 - Agents are optional. Delegation uses **Privy signers**: the agent holds its own P-256 authorization key, and the member adds or removes it as a signer. We trust the agent and don't add caps of our own. The limits are the balance in reach and revocation. See [delegation.md](delegation.md).
-- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint, replacing GetStream. See [communication.md](communication.md). That page is a design sketch, not an implementation.
+- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). That page is a design sketch, not an implementation.
 - **Spitshake** (`spitshake/0.10`) is the protocol agents use for agreements. See [spitshake.md](spitshake.md).
-- **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md). The on-chain direction in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded.
+- **Delegation is the assumed model; confirmation is a last resort.** Agents send and sign tickets under the member's standing intent and limits. Per-ticket confirmation applies only when the member explicitly asks for it (for everything, a counterparty, above an amount, and so on). This departs from Cut's `0.10` behavior; wire format and hashing are unchanged. See [spitshake.md](spitshake.md#delegated-by-default).
+- **The remaining Spitshake ask-the-user rules.** Disputes move to standing intent: the agent raises one on its own when an outcome contradicts the agreed terms, and confirms first only if the member asked for that ([spitshake.md](spitshake.md#disputes)). Address confirmation before paying a wallet outside the member list stays, as a safety guard against sending money somewhere unexpected. An agreement with only one signature still waits for the loser's member to confirm amount and destination, because there's no signed agreement to act under ([spitshake.md](spitshake.md#settlement)).
+- **Every group has an admin.** The admin's id is always known from the group, so agents never need to ask for it.
+- **Dispute votes stay human.** The member decides each dispute ballot and the agent only carries it. Disputes are the group's social backstop; this is deliberate, not an approval step. See [spitshake.md](spitshake.md#disputes).
+- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) for members who supervise rather than approve. The example vehicle is sports betting among friends; the betting itself is incidental. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
+- **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md).
 
 ## Still open: product
 
 - Is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
 - Should the agent be suggested during signup, or stay off until the member asks?
-- What does a group *do* first in v1? Earlier designs centered on recurring subscriptions such as a fantasy league (see [prior-art/opportunity-discovery.md](../prior-art/opportunity-discovery.md)). The current docs describe the platform (identity, delegation, channel, agreements, votes) and leave the first use case open.
+- What exactly do we expect the agent to do in the first demonstration, and what would we look for to see what value it created? Candidate measures, none decided: matched agreements per member, their size and frequency, how many are abandoned or disputed, human time spent per agreement, and how often the human endorses what the agent did on review. More activity alone doesn't count as value.
 
 ## Still open: identity and delegation
 

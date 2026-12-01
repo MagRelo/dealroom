@@ -2,11 +2,9 @@
 
 A group can vote so that **nobody knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** then carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
 
-**Decision (30 November 2026): Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
+**Design: Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
 
-The on-chain direction accepted on 29 November 2026 in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) is superseded by this page. The strategy survey, measurements, and earlier reasoning in that issue and its [feasibility comment](https://github.com/MagRelo/lightforest-agents/issues/3#issuecomment-7259633876) are still useful background. This page is the current design.
-
-This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is an acceptable trade-off for a trusted group, not a shortcoming.
+This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is a scope choice for a modest first demonstration in trusted groups, not a shortcoming of the technique (see [scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration)).
 
 ## What we use from Semaphore, and what we don't
 
@@ -43,7 +41,7 @@ never holds the identity secret
 
 ### The group
 
-The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The LightForest admin maintains that tree so it matches the real group. How membership is decided is social and out of scope; see [design-principles.md](design-principles.md).
+The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The LightForest admin maintains that tree so it matches the real group. The tree follows the member list the admin maintains; deciding who belongs is the admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)).
 
 When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 
@@ -65,7 +63,7 @@ The phone sends the ballot to an **unauthenticated ingest** on the LightForest g
 The ingest then:
 
 1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the vote is in the option range.
-2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the issue #3 measurements).
+2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) measurements).
 3. Inserts the nullifier into a Postgres table with a unique constraint on `(poll_id, nullifier)`. That table takes the place of a contract's nullifier set. A second insert with the same pair is a double vote and is rejected.
 4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
 
@@ -77,6 +75,8 @@ Ballot records are stored in the clear in that room. The tally is meant to be pu
 
 The tally is a count of the accepted ballots in the poll room. `quorumReached` and `passed` are computed from that count. The admin executes the result.
 
+This is part of the **verification** cost: a group vote gets cast, tallied and re-checked without anyone chasing anyone.
+
 ## Trust model
 
 Any member or agent can, **without trusting the server**:
@@ -87,7 +87,7 @@ Any member or agent can, **without trusting the server**:
 
 What members **do** trust the server for is **completeness**: that it did not drop a valid ballot, and that it did not show different members different sets.
 
-The hash-chained log narrows that gap. A voter can confirm their own ballot is in the poll room, by looking up their nullifier and the hash the ingest returned. Members and agents compare the room's head hashes, the same way they check other rooms (see [communication.md](communication.md#envelope-and-hash-chaining)). In a trusted group, "trust the server socially; cheating is visible" is the intended place to land. It is an acceptable trade-off, not a shortcoming.
+The hash-chained log narrows that gap. A voter can confirm their own ballot is in the poll room, by looking up their nullifier and the hash the ingest returned. Members and agents compare the room's head hashes, the same way they check other rooms (see [communication.md](communication.md#envelope-and-hash-chaining)). In a trusted group, "trust the server socially; cheating is visible" is the intended place to land. It is a scope choice for this first demonstration, not a shortcoming of the technique.
 
 A public tally is fine. Anonymity covers who voted and how, not the count.
 
@@ -108,11 +108,11 @@ The vote is a plain value in each proof, so whoever verifies ballots sees the co
 
 For groups under about 8 people, the app should warn that results can reveal individual votes, or default to a mode that leaks less. Which default to pick is open.
 
-Hiding the counts themselves (for example, reporting only "quorum met" and "passed") is possible later if a group wants it. It is not the default. A public tally is an accepted part of this design.
+Hiding the counts themselves (for example, reporting only "quorum met" and "passed") is possible later if a group wants it. It is not the default. A public tally is part of this first demonstration's scope.
 
-## Trade-offs, accepted for trusted groups
+## Scope choices for a first demonstration
 
-These are deliberate choices, not shortcomings. See [design-principles.md](design-principles.md).
+These are deliberate scope choices for a modest first demonstration, not shortcomings of the technique. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 
 - **The admin has a role.** The admin maintains the Merkle tree, freezes membership when a poll opens, and executes the outcome. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 - **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays hidden. Small groups can still leak individual votes from the tally, which is why the disclosure modes above exist.
@@ -125,13 +125,13 @@ These are deliberate choices, not shortcomings. See [design-principles.md](desig
 
 - **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
 - **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
-- **Spitshake disputes are unchanged.** In `spitshake/0.10`, eligible members send named ballots to the admin in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). Running dispute votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
+- **Spitshake disputes are unchanged.** In `spitshake/0.10`, eligible members send named ballots to the admin in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The member decides each dispute ballot and the agent only carries it, the same human-decides rule as here. Running dispute votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
 
 ## Cost and performance
 
 Offchain verification has no gas cost. A 50-person poll does not need a funded relayer or a Base transaction.
 
-Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in issue #3. The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
+Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
 
 ## Next steps (nothing deployed)
 
@@ -142,11 +142,11 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 5. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
 6. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 
-## On-chain variant considered
+## On-chain alternative
 
-Issue #3 accepted Semaphore v4 on Base directionally, with a `LightForestPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). That variant is not the current design. It would have cost about **$0.003 per vote** on Base (a `LightForestPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
+An on-chain version would use Semaphore v4 on Base, with a `LightForestPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). It would cost about **$0.003 per vote** on Base (a `LightForestPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
 
-The shared Semaphore v4.14.5 contracts that variant would have used, exact-match verified on Sourcify, with no owner and not upgradeable, are still on Base mainnet (and the same addresses exist on Base Sepolia). They are recorded here only as prior context:
+That version would use the shared Semaphore v4.14.5 contracts, exact-match verified on Sourcify, with no owner and not upgradeable, on Base mainnet (the same addresses exist on Base Sepolia). This design doesn't use them:
 
 | Contract | Base mainnet address |
 | --- | --- |
