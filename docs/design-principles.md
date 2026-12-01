@@ -70,7 +70,7 @@ The larger aim is to see what value agents might find under supervision, startin
 - **The admin role is social.** The group relies on the admin rather than on trustless machinery.
 - **Speed and UX over formal guarantees.** No formal correctness or Sybil resistance against a hostile member.
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
-- **The tally is public inside the group,** and in very small groups it can reveal individual votes.
+- **The tally is public inside the group.** In a very small group, members may be able to assume who voted how from that tally. See [voting.md](voting.md#the-tally).
 - **The operator sees metadata and current room keys.** `GET /rooms` returns those keys to anyone who authenticates as a member of the room.
 - **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. Privy's signer list is the delegation store.
 

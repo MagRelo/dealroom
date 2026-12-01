@@ -75,7 +75,9 @@ Ballot records are stored in the clear in that room. The tally is meant to be pu
 
 ### The tally
 
-The tally is a count of the accepted ballots in the poll room. `quorumReached` and `passed` are computed from that count. The admin executes the result.
+Every member's phone submits a ballot. Abstain is the default. The tally is a count of the accepted ballots in the poll room: for, against, and abstain. Quorum is reached when the non-abstain ballots are at least `q`. `passed` is computed from that count. The admin executes the result.
+
+Privacy is thinner in a smaller group. Each ballot stays unnamed. A public tally among a few people can be enough for the group to assume who voted how. In a group of 5, a 5–0 or a 4–1 count can do that. That is an attribute of voting in a small trusted group.
 
 This is part of the **verification** cost: a group vote gets cast, tallied and re-checked without anyone chasing anyone.
 
@@ -99,25 +101,12 @@ Each member has **one Semaphore identity per group**, made and kept on their pho
 
 **The agent never holds this secret, and never votes.** If it did, whoever runs that agent could compute the member's nullifier and match it to their ballot. Opening a poll and casting a ballot both require the human's Privy owner session. An agent key is rejected. See [architecture](../spec/architecture.md).
 
-## Disclosure modes for small groups
-
-The vote is a plain value in each proof, so whoever verifies ballots sees the counts. In a group of 5, a 5–0 or 4–1 result can reveal how people voted. Each poll picks a mode:
-
-| Mode | How | Shows |
-| --- | --- | --- |
-| **Everyone votes** | Every member's phone submits a ballot, with abstain as the default. Quorum means "non-abstain ≥ q." | Turnout is always *n*, so who voted can't be learned. The tally is visible. |
-| **Yes-only** | The only ballot is yes, and silence means not-yes. Quorum means "yes ≥ q." This is the old "anonymous threshold" idea. | Only the yes count. |
-
-For groups under about 8 people, the app should warn that results can reveal individual votes, or default to a mode that leaks less. Which default to pick is open.
-
-Hiding the counts themselves (for example, reporting only "quorum met" and "passed") is possible later if a group wants it. It is not the default. A public tally is part of this first demonstration's scope.
-
 ## Scope choices for a first demonstration
 
 These are deliberate scope choices for a modest first demonstration, not shortcomings of the technique. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 
 - **The admin has a role.** The admin maintains the Merkle tree, freezes membership when a poll opens, and executes the outcome. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
-- **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays hidden. Small groups can still leak individual votes from the tally, which is why the disclosure modes above exist.
+- **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays unnamed on the ballot. In a smaller group, members may be able to assume who voted how from that tally. That is an attribute of the setting. See [The tally](#the-tally).
 - **The gateway can omit or split.** It cannot change a ballot or make up a valid one for a non-member, and it cannot accept a second vote under the same nullifier. Dropped ballots and split views are visible through inclusion checks and head-hash comparison. Completeness still depends on the operator.
 - **Membership is fixed while a poll is open.**
 - **LightForest doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
@@ -126,7 +115,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 ## Relation to Spitshake
 
 - **Ballots are never Spitshake tickets.** Tickets are signed by named parties, and a ballot must not be.
-- **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, deadline, and mode. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
+- **Proposed:** the admin announces a poll as a Spitshake-style ticket carrying the question, options, `scope`, pinned `root`, `q`, and deadline. The result then settles against that ticket's hash. This would be an extension, not part of `spitshake/0.10`.
 - **Spitshake dispute ballots stay named messages to the admin.** In `spitshake/0.10`, eligible members send them in direct rooms. The admin keeps them private, announces totals, and signs a `Resolution` (see [spitshake.md](spitshake.md#disputes)). The owner posts that ballot from their Privy session. An agent does not. Running those votes as Semaphore-style polls is a possible later change, and this doc doesn't make it.
 
 ## Cost and performance

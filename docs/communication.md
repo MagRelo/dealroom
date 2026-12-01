@@ -19,7 +19,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | --- | --- | --- |
 | Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` says whether the owner or an agent wrote it. |
 | Spitshake protocol messages | Member ↔ member | `kind: "spitshake"`, carrying a ticket fence, rides in the envelope `body`. `signer` says whether the owner or an agent sent it. Open offers, dispute notices and settlement echoes go in the group room. Bilateral offers, counter-offers and dispute ballots go in direct rooms. See [spitshake.md](spitshake.md#message-queue). |
-| Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, scope, and disclosure mode, and later the result. See [voting.md](voting.md). |
+| Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
 

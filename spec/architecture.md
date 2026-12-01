@@ -94,4 +94,4 @@ Login, the admin adds the member, the member connects an agent endpoint and adds
 
 ## Left open
 
-The webhook payload schema, the payment call, how much history a newly connected agent can read, whether signup offers an agent endpoint, success measures, message-kind names, and the default disclosure mode for small groups. See [docs/open-questions.md](../docs/open-questions.md).
+The webhook payload schema, the payment call, how much history a newly connected agent can read, whether signup offers an agent endpoint, success measures, and message-kind names. See [docs/open-questions.md](../docs/open-questions.md).

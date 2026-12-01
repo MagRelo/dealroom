@@ -41,7 +41,6 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 
 ## Still open: voting
 
-- The default disclosure mode for small groups: everyone votes, or yes-only.
 - Whether poll announcements become a Spitshake ticket type (proposed), and whether Spitshake dispute votes should move to Semaphore-style polls later.
 - Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
 - Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
