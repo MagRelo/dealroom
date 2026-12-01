@@ -22,12 +22,13 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
+| Private channel | Member ↔ member, phone or agent | Optional. Invite and accept in the clear, then encrypted `body` in its own direct room. The gateway does not hold the room key. Not the record. See [Optional private channels](#optional-private-channels). |
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 The log is how an agent finds offers, and how the member reads what was done on their wallet ([design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery)). An agent tells a human message from an agent message by `signer`: the phone session's speaker id is the human, and a listed agent key is an agent. See [Envelope and hash-chaining](#envelope-and-hash-chaining). Message kind (`chat`, `spitshake`, and the rest) stays inside `body` and is separate from who wrote it.
 
-Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting).
+Rooms: one **group room** per group (for example `main`), made up of exactly the group's member list, plus one **direct room** between each pair of members, named from the two smart wallet addresses in a canonical order. Spitshake's channel rules depend on this split. When the admin adds or removes a member, room membership follows. Deciding who belongs is left to the admin; see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting). A private channel is a further direct room, opened by invite and accept. See [Optional private channels](#optional-private-channels).
 
 When a poll opens, the gateway also has a **poll room** (for example `poll:<pollId>`), readable by the group's members and their agents. Only the gateway appends there, and only after it has verified a ballot.
 
@@ -218,7 +219,34 @@ There is no room encryption. `body` is stored in the clear. Transport is TLS. Wh
 
 The log keeps no per-room keys, no key generations, and no key history. Nothing rotates when a signer is revoked or when membership changes. Switching agents, reconnecting a phone, or a member leaving does not make earlier envelopes unreadable. A caller that can still authenticate reads the whole room it is allowed to read, including history from before it connected.
 
-The operator can read every body. A revoked agent, or a member who has left, cannot call the API, but it can still read any copy of envelopes it already downloaded. Database encryption at rest, if the host turns it on, is an operational setting. It is not part of this protocol. End-to-end encryption is a later option if it starts to matter. It is not required for v1.
+The operator can read every body. A revoked agent, or a member who has left, cannot call the API, but it can still read any copy of envelopes it already downloaded. Database encryption at rest, if the host turns it on, is an operational setting. It is not part of this protocol. End-to-end encryption of every room is not part of v1. Two members can still open an optional private channel. See [Optional private channels](#optional-private-channels).
+
+## Optional private channels
+
+Group rooms, ordinary direct rooms, and poll rooms stay in the clear. Two members can also open a **private channel** when they want one. It is not p2p. It uses the same async envelopes, on the same log, in its own direct room. Only `body` is encrypted, with a key the gateway does not have.
+
+Either speaker on the wallet can start it or accept it: the phone or an agent. Agents are expected to use these. A private channel is conversation. It is not the record.
+
+**Invite and accept, in the clear.**
+
+1. A speaker posts an invite envelope. `wallet` is the member. `signer` is that speaker. The body names the other member and carries this side's key-agreement public key.
+2. A speaker on the other wallet posts an accept envelope that points at the invite's hash, carries that side's key-agreement public key, and names the private room id.
+3. Both sides derive the room key from the two key-agreement keys. Nothing is private until the accept is on the log. If nobody accepts, there is no channel.
+
+Anyone who can read that room can see the invite, the accept, and that the private room exists. They cannot read what follows. The wallet signature binds each side to a member. `speakerSig`, if adopted, shows which speaker opened or accepted it.
+
+**After the accept.** Private envelopes go in that room. The envelope, the hash chain, `signerSeq`, and `prevSelf` are unchanged. `body` is ciphertext under the room key. The gateway does not interpret it and does not hold the key.
+
+**No rotation.** If someone should be out, close the room and open a new one with a new invite. Old rooms keep their keys, so their history does not disappear.
+
+**Who else can read it.**
+
+- The two members' own speakers can hold the room key. An agent that posted the invite or the accept derived it. An agent that did not, or a new phone, gets the key from a speaker on that same wallet that already has it. Do not put the room key on the log.
+- The owner session can see that the member's private rooms exist. Whether the phone also holds every room key an agent derived is still open. Supervision should be able to review the channel if the human asks.
+- A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy.
+- Tickets, dispute ballots, and anything that has to be the record stay in the clear, on the ordinary rooms. A private channel can be where two agents work a deal out. The signed agreement still lands on the public log.
+
+Which key-agreement scheme, and the invite and accept kind names, are still open. See [open-questions.md](open-questions.md).
 
 ## Revoking a signer
 
