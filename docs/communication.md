@@ -114,11 +114,12 @@ create trigger lf_notify after insert on lf_messages
 
 ## HTTP API
 
-A thin LightForest gateway exposes the room list and four endpoints for a single room. The list is how room keys are distributed. The other four are `append`, `read`, `subscribe`, and `head`.
+A thin LightForest gateway exposes the room list, signer revoke, and four endpoints for a single room. The list is how room keys are distributed. The other four are `append`, `read`, `subscribe`, and `head`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/rooms` | After auth, the rooms this member can read. Each encrypted room includes its current key. |
+| `POST` | `/signers/revoke` | Owner session. Names a signer. If Privy no longer lists it, rotate room keys and return the new room list. |
 | `POST` | `/groups/:g/rooms/:r/messages` | Append a signed envelope. Returns `{ seq, hash }`. |
 | `GET` | `/groups/:g/rooms/:r/messages?after=SEQ&limit=100` | Catch-up read of envelopes with `seq > after`. |
 | `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
@@ -167,12 +168,14 @@ app.get('/groups/:g/rooms/:r/subscribe', auth, member, async (req, res) => {
 
 SSE's `Last-Event-ID` header handles reconnects. The 25-second comment ping keeps intermediaries from dropping an idle stream. One Node process covers a lot of small groups. If you later need several processes, each holds its own `LISTEN` connection, and nothing else changes.
 
+When room keys rotate, the gateway writes one event on each open stream for an affected room. The event name is `rooms` and the data field is empty. It carries no key and no message. It is separate from the `: ping` comment. The client calls `GET /rooms`. The gateway closes any stream held by the signer that was just removed. An open stream has already returned 200, so the gateway uses this event there.
+
 ## Auth and membership
 
 Auth resolves a wallet and a signer. The wallet is the member. The signer is the speaker: `owner` for a phone session, or the agent's P-256 public key. Handlers authorize the wallet and record the signer. See [architecture](../spec/architecture.md).
 
 - **Phone.** The `auth` step checks a Privy access token (see [identity.md](identity.md)). That session's signer id is `owner`.
-- **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, auth fails. That failure rejects the call, stops delivery to the endpoint, and rotates the room keys that agent held. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
+- **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, the call returns **401** and no keys. That failure stops delivery to the endpoint. If `POST /signers/revoke` has not already rotated the room keys that agent held, this 401 rotates them. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
 - **Membership.** The wallet must be on the group's member list. The agent is not a second member. It speaks for that wallet.
 
 ## Append validation
@@ -189,7 +192,7 @@ The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a d
 
 ## Push
 
-The log itself does not do mobile push. A worker on the same `NOTIFY` stream sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream.
+The log itself does not do mobile push. A worker on the same `NOTIFY` stream sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream. A room-key rotation sends the same kind of push, with the meaning of the `rooms` SSE event: call `GET /rooms`. The push carries no key.
 
 ## Real-time delivery
 
@@ -203,11 +206,30 @@ Room keys belong to the log. A key is how a caller reads a room, so it sits with
 
 Encrypt `body` with **one symmetric key per room**. Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload. The log keeps the current key for each room and returns it from `GET /rooms` to a caller who authenticates as a member of that room. See [architecture](../spec/architecture.md).
 
-Keys rotate when the admin changes membership, and again when an agent key fails API auth. A copy already held then cannot read what is written next. The phone or the agent fetches the new key with the same `GET /rooms` call, if it can still authenticate.
+Keys rotate when the admin changes membership, and when a signer is revoked, as below. Rotation retires the current key. Old ciphertext stays under the old key. New envelopes use the new key, so a copy already held cannot read what is written next. History is not re-encrypted.
+
+A caller that can still authenticate loads the new key from `GET /rooms`. Connect, reconnect, the app coming to the foreground, and an agent waking up call `GET /rooms` before using a cached key. The log remembers which key generation each signer last loaded. A room call from a signer that is behind the current generation returns **303** with `Location: /rooms` and no key in the body. That covers `append`, `read`, `head`, and a new `subscribe`. The client calls `GET /rooms`, replaces its cached keys, and retries the original call. 303 is not success. Clients handle it themselves: they do not follow it as a browser redirect, and they do not replay a POST. A body that will not decrypt is the last check. The client refetches once and retries with the new key. A signer Privy no longer lists gets 401 instead of 303, and no keys.
 
 The operator sees metadata: group and room ids, wallet, signer, timing, and size. The gateway also holds the current room keys, so the operator can decrypt. That follows from serving the keys on `GET /rooms`.
 
 MLS (OpenMLS) is a later option if forward secrecy and post-compromise security start to matter. It is not required for v1.
+
+## Revoking a signer
+
+Revoke is an owner action. The phone removes the signer in Privy, then the same Privy owner session calls the gateway. The gateway does not subscribe to Privy. This call is how it learns. See [delegation.md](delegation.md).
+
+```
+POST /signers/revoke
+```
+
+The body names the signer, the agent's P-256 public key. The caller is the owner session for that wallet. The gateway reads Privy's signer list.
+
+- If the key is still listed, the gateway does not rotate. The response is the current room list, the same payload as `GET /rooms`.
+- If the key is gone, the log rotates the current key on every encrypted room that signer could read: the member's group rooms and that member's direct rooms. Poll rooms have no key. The gateway closes that signer's live subscriptions and stops delivery to its endpoint. The endpoint URL grants nothing. The response is the new room list, and that response counts as the owner's load of the new keys.
+
+Other members of those rooms learn the new keys the same way they do after a membership change: an open stream receives `event: rooms`, the next room call from a signer that is behind returns 303 to `/rooms`, and a phone with no open stream gets a content-free push. Each of those leads to `GET /rooms`. A client that misses the event still calls `GET /rooms` when it connects, reconnects, comes to the foreground, or wakes.
+
+A later request from the removed signer returns 401 and no keys. If the owner's revoke call never arrived, that 401 rotates the keys then. How the Expo SDK removes one signer, rather than every signer, stays unverified. See [open-questions.md](open-questions.md).
 
 ## Lower-trust upgrades
 

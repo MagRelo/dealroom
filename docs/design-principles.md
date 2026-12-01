@@ -84,7 +84,7 @@ Each principle below follows from a level above: the agent acting as the member 
 
 The wallet is the member. The phone owner and each agent key are speakers on that wallet. The platform does not insert an approval step, an intent record, or a limit. The log records which speaker wrote each message, and each speaker has its own nonce. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 
-- **Privy is the delegation store.** The member adds the agent's key as a signer. API auth asks Privy, on each call, whether that key is still listed. A failed check rejects the call, stops delivery, and rotates the room keys that agent held.
+- **Privy is the delegation store.** The member adds the agent's key as a signer. The owner's session removes it in Privy and tells the gateway, which rotates room keys and stops that signer. A later call from a key Privy no longer lists returns 401. See [delegation.md](delegation.md).
 - **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md) and [spitshake.md](spitshake.md#disputes).
 - **The log is the record.** Offers, counters, agreements, and settlements are on the signed, hash-chained log, so the member can read what was done as them. See [communication.md](communication.md).
 

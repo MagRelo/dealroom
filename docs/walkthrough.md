@@ -34,6 +34,6 @@ The signed ticket is the authorization to pay. Whoever is acting as the loser pa
 
 ## 7. The member reads the log
 
-Later, Alice reads what was done as her: the offer, the counter, the agreement, and the settlement are on the hash-chained log. She can take the next one herself from the app, or remove the signer in Privy. That removal is the whole revoke. See [delegation.md](delegation.md) and [communication.md](communication.md#envelope-and-hash-chaining).
+Later, Alice reads what was done as her: the offer, the counter, the agreement, and the settlement are on the hash-chained log. She can take the next one herself from the app, or remove the signer in Privy. The app then tells the gateway, which retires that agent's room keys. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
 
 What we'd look for shows up over many agreements like this one, not one. See [open-questions.md](open-questions.md#still-open-product).

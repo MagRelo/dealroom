@@ -54,7 +54,7 @@ The envelope carries both. `wallet` is the member's smart wallet. `signer` is `o
 
 There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it.
 
-Privy is the delegation store. The gateway does not keep a second authorization record, and it does not subscribe to Privy for revocations. API auth is the check. A phone call presents a Privy access token. An agent call presents a P-256 signature. For an agent key, auth asks Privy whether that key is still a signer and fails if it is not. Delivery uses that same check before it sends. A failed check rejects the call, stops delivery, and rotates the room keys that agent held.
+Privy is the delegation store. The gateway does not keep a second authorization record, and it does not subscribe to Privy for revocations. The owner's session removes a signer in Privy and then calls `POST /signers/revoke`. The gateway reads Privy's list. Once the key is gone, it rotates room keys, closes that signer's subscriptions, and stops delivery. API auth is the check on every later call. A phone call presents a Privy access token. An agent call presents a P-256 signature. For an agent key, auth asks Privy whether that key is still a signer. A missing key returns 401. If the owner's revoke call never arrived, that 401 also rotates the room keys that agent held.
 
 The wallet's balance is whatever the chain says. This system does not add a policy or a limit on top of the signer.
 
@@ -69,20 +69,20 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 
 **Calls back.** Append, read, subscribe, and request a signature, all as the member. Every agent uses this same API. Each call is accepted only while Privy still lists that key.
 
-**Disconnect.** The member removes the signer in Privy. That is the whole revoke. The next auth of that key fails, and that failure is what stops delivery and rotates room keys. An endpoint URL left in the gateway grants nothing once auth fails.
+**Disconnect.** The member's owner session removes the signer in Privy and calls `POST /signers/revoke`. The gateway confirms the key is gone, rotates room keys for messages written after that, and stops delivery. An endpoint URL left in the gateway grants nothing. A later call from that key is 401.
 
 ## What each module owns
 
 - **Session**, in the app. Privy login and the Kernel address. That address is the member id. It does not hold room keys. See [docs/identity.md](../docs/identity.md).
 - **Groups**, on the gateway. Group id, admin id, member list. The admin adds and removes addresses. The module does not decide who deserves to be in, and it does not hold room keys. The log asks it who is a member when deciding which rooms to return.
-- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, subscribe, and the current key for each encrypted room. The body is ciphertext. Each envelope has `wallet` and `signer`, and the hash chain is per signer per room. `GET /rooms`, after API auth, returns the rooms that wallet can read, and each encrypted room includes its current key. The phone and any agent use that same call. Keys rotate when membership changes, and again when an agent key fails auth, so a copy already held cannot read what is written next. The log checks the signature, that `signer` matches the credential, and that `wallet` is a member. It does not interpret tickets or ballots. See [docs/communication.md](../docs/communication.md).
+- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, subscribe, and the current key for each encrypted room. The body is ciphertext. Each envelope has `wallet` and `signer`, and the hash chain is per signer per room. `GET /rooms`, after API auth, returns the rooms that wallet can read, and each encrypted room includes its current key. The phone and any agent use that same call. Keys rotate when membership changes, and when the owner revokes a signer. Rotation retires the current key. Old ciphertext stays under the old key. New envelopes use the new key, so a copy already held cannot read what is written next. A caller that can still authenticate loads the new key from `GET /rooms`. The log checks the signature, that `signer` matches the credential, and that `wallet` is a member. It does not interpret tickets or ballots. See [docs/communication.md](../docs/communication.md).
 - **Signatures.** The owner, or a key Privy still lists, asks the gateway to prepare a payload. The request is marked with that signer. The gateway asks Privy to sign for the wallet. The chain transaction is still sent by the wallet. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md).
 - **Agreements**, as pure functions in `protocol`. Whoever is acting as the member applies them. State is derived from log messages. The log is the record. See [docs/spitshake.md](../docs/spitshake.md).
 - **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer with no wallet or signer on the row. Polls do not import agreement rules. A Spitshake dispute ballot is also posted by `owner`, not by an agent. See [docs/voting.md](../docs/voting.md) and [docs/spitshake.md](../docs/spitshake.md#disputes).
 
 ## Seams
 
-- **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. This is the only place a dropped signer is noticed.
+- **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. The owner's revoke call re-reads that same list. A later agent call is the backstop when that revoke call never arrived.
 - **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
 - **Act through the wallet.** Append, read, and sign. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
 - **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
