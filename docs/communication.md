@@ -44,7 +44,7 @@ Every post is a signed envelope. The table stores the envelope and some denormal
   prevSelf,        // hash of this signer's previous envelope in this room, or null if first
   seen: [hash...], // latest envelope hashes this signer had seen in the room
   ts,
-  body,            // ciphertext of the payload (chat, spitshake ticket, …)
+  body,            // the payload (chat, spitshake ticket, …), stored in the clear
   sig,             // the member's smart-wallet signature over the envelope hash
   speakerSig       // suggested: this speaker's own signature over the envelope hash
 }
@@ -60,7 +60,7 @@ A human message is one whose `signer` authenticated as the owner's Privy session
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, encrypted (see [Encryption](#encryption)). A Spitshake ticket rides inside `body` unchanged. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). A Spitshake ticket rides inside `body` unchanged. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
 
 The envelope **hash** is taken over a canonical encoding of the fields except `sig` and the suggested `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the same Kernel-wrapped path as Spitshake tickets (see [spitshake.md](spitshake.md#signing)). The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the wallet signature. That protects against an outsider. It does not, by itself, prove which speaker asked the wallet to sign. `sig` is the wallet's signature either way.
 
@@ -125,18 +125,18 @@ create trigger lf_notify after insert on lf_messages
 
 ## HTTP API
 
-A thin LightForest gateway exposes the room list, signer revoke, and four endpoints for a single room. The list is how room keys are distributed. The other four are `append`, `read`, `subscribe`, and `head`.
+A thin LightForest gateway exposes the room list, signer revoke, and four endpoints for a single room. The other four are `append`, `read`, `subscribe`, and `head`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/rooms` | After auth, the rooms this member can read. Each encrypted room includes its current key. |
-| `POST` | `/signers/revoke` | Owner session. Names a signer. If Privy no longer lists it, rotate room keys and return the new room list. |
+| `GET` | `/rooms` | After auth, the rooms this member can read. |
+| `POST` | `/signers/revoke` | Owner session. Names a signer. If Privy no longer lists it, close that signer's subscriptions, stop delivery, and return the room list. |
 | `POST` | `/groups/:g/rooms/:r/messages` | Append a signed envelope. Returns `{ seq, hash }`. |
 | `GET` | `/groups/:g/rooms/:r/messages?after=SEQ&limit=100` | Catch-up read of envelopes with `seq > after`. |
 | `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
 | `GET` | `/groups/:g/rooms/:r/head` | The room's latest `{ seq, hash }`. |
 
-Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the owner-session ingest below, not through this append path. Poll-room bodies stay in the clear, so that entry on the list has no key.
+Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the owner-session ingest below, not through this append path.
 
 ## Subscribe
 
@@ -179,14 +179,14 @@ app.get('/groups/:g/rooms/:r/subscribe', auth, member, async (req, res) => {
 
 SSE's `Last-Event-ID` header handles reconnects. The 25-second comment ping keeps intermediaries from dropping an idle stream. One Node process covers a lot of small groups. If you later need several processes, each holds its own `LISTEN` connection, and nothing else changes.
 
-When room keys rotate, the gateway writes one event on each open stream for an affected room. The event name is `rooms` and the data field is empty. It carries no key and no message. It is separate from the `: ping` comment. The client calls `GET /rooms`. The gateway closes any stream held by the signer that was just removed. An open stream has already returned 200, so the gateway uses this event there.
+The gateway closes any stream held by the signer that was just removed. There is no room-key event. A membership change shows up the next time a caller hits `GET /rooms`.
 
 ## Auth and membership
 
 Auth resolves a wallet and a signer. The wallet is the member. The signer is the speaker: that phone session's own speaker id, or the agent's P-256 public key. Handlers authorize the wallet and record the signer. See [architecture](../spec/architecture.md).
 
 - **Phone.** The `auth` step checks a Privy access token (see [identity.md](identity.md)). That session's signer id is the session's own speaker id, not the word `owner`.
-- **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, the call returns **401** and no keys. That failure stops delivery to the endpoint. If `POST /signers/revoke` has not already rotated the room keys that agent held, this 401 rotates them. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
+- **Agent.** The caller presents a P-256 signature from its key. Auth asks Privy whether that key is still a signer on the member's embedded wallet (see [delegation.md](delegation.md)). If it is not, the call returns **401**. That failure stops delivery to the endpoint. The gateway does not keep its own grant and does not subscribe to Privy for revocations.
 - **Membership.** The wallet must be on the group's member list. The agent is not a second member. It speaks for that wallet.
 
 ## Append validation
@@ -204,7 +204,7 @@ The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a d
 
 ## Push
 
-The log itself does not do mobile push. A worker on the same `NOTIFY` stream sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream. A room-key rotation sends the same kind of push, with the meaning of the `rooms` SSE event: call `GET /rooms`. The push carries no key.
+The log itself does not do mobile push. A worker on the same `NOTIFY` stream sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream.
 
 ## Real-time delivery
 
@@ -212,19 +212,13 @@ The log itself does not do mobile push. A worker on the same `NOTIFY` stream sen
 
 `subscribe` is the live path for the app and for agents that are running. `GET .../messages?after=` is the catch-up path for an agent that just woke. Both read the same table. SSE is the first live transport because it is simple, proxies well, and reconnects with `Last-Event-ID`. A WebSocket can sit on the same `flush` path later without changing the log, the envelope, or the catch-up API.
 
-## Encryption
+## No room encryption
 
-Room keys belong to the log. A key is how a caller reads a room, so it sits with the envelopes, not with the login session and not with the group record. The group record only says who is a member. The log uses that list to decide which rooms `GET /rooms` returns.
+There is no room encryption. `body` is stored in the clear. Transport is TLS. Who can read a room is decided by API auth and membership, not by a key.
 
-Encrypt `body` with **one symmetric key per room**. Direct rooms use a pairwise key. A sketch choice for the cipher is AES-GCM or XChaCha20-Poly1305 over the payload. The log keeps the current key for each room and returns it from `GET /rooms` to a caller who authenticates as a member of that room. See [architecture](../spec/architecture.md).
+The log keeps no per-room keys, no key generations, and no key history. Nothing rotates when a signer is revoked or when membership changes. Switching agents, reconnecting a phone, or a member leaving does not make earlier envelopes unreadable. A caller that can still authenticate reads the whole room it is allowed to read, including history from before it connected.
 
-Keys rotate when the admin changes membership, and when a signer is revoked, as below. Rotation retires the current key. Old ciphertext stays under the old key. New envelopes use the new key, so a copy already held cannot read what is written next. History is not re-encrypted.
-
-A caller that can still authenticate loads the new key from `GET /rooms`. Connect, reconnect, the app coming to the foreground, and an agent waking up call `GET /rooms` before using a cached key. The log remembers which key generation each signer last loaded. A room call from a signer that is behind the current generation returns **303** with `Location: /rooms` and no key in the body. That covers `append`, `read`, `head`, and a new `subscribe`. The client calls `GET /rooms`, replaces its cached keys, and retries the original call. 303 is not success. Clients handle it themselves: they do not follow it as a browser redirect, and they do not replay a POST. A body that will not decrypt is the last check. The client refetches once and retries with the new key. A signer Privy no longer lists gets 401 instead of 303, and no keys.
-
-The operator sees metadata: group and room ids, wallet, signer, timing, and size. The gateway also holds the current room keys, so the operator can decrypt. That follows from serving the keys on `GET /rooms`.
-
-MLS (OpenMLS) is a later option if forward secrecy and post-compromise security start to matter. It is not required for v1.
+The operator can read every body. A revoked agent, or a member who has left, cannot call the API, but it can still read any copy of envelopes it already downloaded. Database encryption at rest, if the host turns it on, is an operational setting. It is not part of this protocol. End-to-end encryption is a later option if it starts to matter. It is not required for v1.
 
 ## Revoking a signer
 
@@ -236,18 +230,16 @@ POST /signers/revoke
 
 The body names the signer, the agent's P-256 public key. The caller is the owner session for that wallet. The gateway reads Privy's signer list.
 
-- If the key is still listed, the gateway does not rotate. The response is the current room list, the same payload as `GET /rooms`.
-- If the key is gone, the log rotates the current key on every encrypted room that signer could read: the member's group rooms and that member's direct rooms. Poll rooms have no key. The gateway closes that signer's live subscriptions and stops delivery to its endpoint. The endpoint URL grants nothing. The response is the new room list, and that response counts as the owner's load of the new keys.
+- If the key is still listed, the gateway does nothing. The response is the current room list, the same payload as `GET /rooms`.
+- If the key is gone, the gateway closes that signer's live subscriptions and stops delivery to its endpoint. The endpoint URL grants nothing. The response is the current room list. Nothing about the room's envelopes changes. History stays readable for every caller that can still authenticate.
 
-Other members of those rooms learn the new keys the same way they do after a membership change: an open stream receives `event: rooms`, the next room call from a signer that is behind returns 303 to `/rooms`, and a phone with no open stream gets a content-free push. Each of those leads to `GET /rooms`. A client that misses the event still calls `GET /rooms` when it connects, reconnects, comes to the foreground, or wakes.
-
-A later request from the removed signer returns 401 and no keys. If the owner's revoke call never arrived, that 401 rotates the keys then. How the Expo SDK removes one signer, rather than every signer, stays unverified. See [open-questions.md](open-questions.md).
+A later request from the removed signer returns 401. If the owner's revoke call never arrived, that 401 is the backstop that stops the agent. It does not change the log. How the Expo SDK removes one signer, rather than every signer, stays unverified. See [open-questions.md](open-questions.md).
 
 ## Lower-trust upgrades
 
 These are optional later steps, in increasing order. They are not part of the first sketch.
 
-1. **Hash-chaining and encryption**, above, from day one. They are cheap and already in this design.
+1. **Hash-chaining**, above, from day one. It is cheap and already in this design. Room encryption is not part of v1. See [No room encryption](#no-room-encryption).
 2. **Write to two operators.** Clients merge by envelope hash. The second writer could be a member-run relay, or a hosted log such as S2.
 3. **Checkpoint each room's head hash** daily or per poll, on Base (about $0.0005 each, measured 30 November 2026; treat as an order of magnitude) or with a witnessed log such as [Sigsum](https://www.sigsum.org/services/) or [Tessera](https://blog.transparency.dev/tessera-v1-0-is-here). Withholding or a split view then becomes provable after the fact.
 4. **Peer-to-peer, longer term**, with member agents as always-on replicas (Hypercore/Autobase, or similar). Phones still need a reachable peer, especially on iOS.
@@ -294,7 +286,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 | **GetStream Chat** | Excellent mobile SDK and built-in push, but the operator reads plaintext, lock-in is high, and the next paid plan after the free / Maker tiers is [$399/mo](https://getstream.io/chat/pricing/) ([Maker](https://getstream.io/maker-account/)). |
 | **[S2](https://s2.dev)** | A hosted byte log with live SSE reads, prefix-scoped tokens, and an MIT self-host exit ([s2-lite](https://s2.dev)). Generally available since 25 February 2026 ([GA post](https://s2.dev/blog/ga.md)). Cost is about a few dollars a month ([pricing](https://s2.dev/pricing.md)). The strongest managed alternative, and the other "simplest viable default" in the survey. We picked Postgres to avoid adding a vendor, given that Cut already runs Postgres. |
 | **[Supabase](https://supabase.com/docs/guides/realtime/pricing) Postgres + Realtime** | Close cousin: it's also Postgres. Hosted Realtime would replace the homemade SSE layer. Pro plan price is **unverified** (about $25/mo). No built-in push. Fine if we later want a hosted Postgres. |
-| **[Ably](https://ably.com/pricing)** | Solid pub/sub and push, free tier covers a 50-person group, Pro from $29/mo. History retention is limited, so it is not really a durable log. The operator reads plaintext unless we encrypt. |
+| **[Ably](https://ably.com/pricing)** | Solid pub/sub and push, free tier covers a 50-person group, Pro from $29/mo. History retention is limited, so it is not really a durable log. The operator reads plaintext. |
 | **Cloudflare Durable Objects** | One object per room, WebSocket hibernation, you write the API. Workers Paid base price is **unverified** (about $5/mo). The API is Cloudflare-only. |
 | **NATS JetStream** | A good self-hosted log, but phones should use a gateway, not a direct connection. Adds a new system next to Postgres. |
 | **Matrix** (Synapse and others) | The closest full-feature fit out of the box: rooms, DMs, bots, push, Megolm E2EE, and an event DAG that already makes reordering detectable. Heavy to run for this product. |
