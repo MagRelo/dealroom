@@ -40,8 +40,8 @@ Every post is a signed envelope. The table stores the envelope and some denormal
   v, groupId, room,
   wallet,          // member's smart wallet; absent when the gateway writes a poll room
   signer,          // this speaker's own id, never a role name (see below)
-  signerSeq,       // this wallet and signer's next sequence number in this room
-  prevSelf,        // hash of this wallet and signer's previous envelope in this room, or null if first
+  signerSeq,       // this signer's next sequence number in this room
+  prevSelf,        // hash of this signer's previous envelope in this room, or null if first
   seen: [hash...], // latest envelope hashes this signer had seen in the room
   ts,
   body,            // ciphertext of the payload (chat, spitshake ticket, …)
@@ -58,7 +58,7 @@ Every post is a signed envelope. The table stores the envelope and some denormal
 
 A human message is one whose `signer` authenticated as the owner's Privy session. An agent message is one whose `signer` is a listed agent key. A reader of the log cannot tell those apart from the `signer` string alone, because both are speaker ids. `speakerSig`, suggested below, is how a later reader checks who spoke without trusting that the gateway checked at append time.
 
-The chain, the unique constraint, and append steps 4–5 are per `(wallet, signer)` in a room. `signerSeq` is not unique by `signer` alone. If one agent key can be listed on more than one member's wallet, two wallets would otherwise share a chain. [delegation.md](delegation.md) allows a key to still be listed on several members, so the unique constraint includes `wallet`.
+The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
 `body` holds the message payload, encrypted (see [Encryption](#encryption)). A Spitshake ticket rides inside `body` unchanged. Machine-readable kinds (`kind: "spitshake"`, poll notices, status) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
 
@@ -66,10 +66,10 @@ The envelope **hash** is taken over a canonical encoding of the fields except `s
 
 **Suggested: `speakerSig`.** Store the speaker's own signature over the same envelope hash, next to `sig`. An agent signs with the P-256 key that is `signer`. The phone signs with the key that is its speaker id (a passkey or Privy session-key signature; which one follows from the open question above). Leave `speakerSig` out of the hash that `sig` covers, so the wallet signs the content and the speaker signs that same content. Append still checks that `signer` matches the credential. `speakerSig` is what lets a later reader verify who spoke without trusting that check. This is a suggestion, not a decided field.
 
-`signerSeq` and `prevSelf` make a **per-wallet, per-signer, per-room hash chain**. The phone and an agent on the same wallet, in the same room, each have their own nonce. One can post while the other is quiet, and neither chain has a gap because of the other. The unique constraint below matches that. It includes `wallet`, because `signer` identifies the speaker and two members can share an agent key. Poll-room rows have `wallet` null, and a Postgres unique constraint does not treat two nulls as equal, so the gateway's own chain in a poll room needs a separate unique on `(group_id, room, signer, signer_seq)` for those rows, or a non-null gateway wallet placeholder.
+`signerSeq` and `prevSelf` make a **per-signer, per-room hash chain**. The phone and an agent in the same room each have their own nonce. One can post while the other is quiet, and neither chain has a gap because of the other. The unique constraint below matches that.
 
-- A gap in `signerSeq`, or a `prevSelf` that doesn't match this wallet and signer's previous hash, means something was withheld or tampered with.
-- Two envelopes with the same `signerSeq` from the same wallet and signer in the same room mean that signer equivocated.
+- A gap in `signerSeq`, or a `prevSelf` that doesn't match that signer's previous hash, means something was withheld or tampered with.
+- Two envelopes with the same `signerSeq` from the same signer in the same room mean that signer equivocated.
 
 `seen` is a small causal DAG (in the spirit of Matrix `prev_events` or Autobase). It lists the latest envelope hashes this signer had seen in the room:
 
@@ -90,11 +90,11 @@ create table lf_messages (
   wallet     text,                   -- member smart wallet; null for a gateway poll write
   signer     text not null,          -- this speaker's own id: phone session, agent P-256, or gateway
   signer_seq bigint not null,
-  prev_hash  bytea,                  -- hash of this wallet and signer's previous envelope in this room
+  prev_hash  bytea,                  -- hash of this signer's previous envelope in this room
   hash       bytea not null unique,  -- hash of the envelope (except sig and speakerSig)
   envelope   jsonb not null,         -- the signed envelope, including suggested speakerSig
   created_at timestamptz default now(),
-  unique (group_id, room, wallet, signer, signer_seq)
+  unique (group_id, room, signer, signer_seq)
 );
 create index on lf_messages (group_id, room, seq);
 
@@ -196,11 +196,11 @@ Auth resolves a wallet and a signer. The wallet is the member. The signer is the
 1. The envelope `sig` is valid for `wallet`.
 2. `signer` is the credential that just authenticated, and `wallet` is the wallet that credential controls. A phone session can only set `signer` to that session's own speaker id. An agent key can only set `signer` to its own public key.
 3. `wallet` is a member of the group.
-4. `signerSeq` is exactly one more than this `wallet` and `signer`'s previous sequence number in this room (or `1` if this is their first message in this room).
+4. `signerSeq` is exactly one more than that signer's previous sequence number in this room (or `1` if this is their first message in this room).
 5. `prevSelf` matches the hash of that previous envelope (or is null if this is the first).
 6. Suggested: `speakerSig` is a valid signature by `signer` over the envelope hash.
 
-The table's `unique (group_id, room, wallet, signer, signer_seq)` constraint rejects a duplicate sequence number from the same wallet and signer in the same room. A unique `hash` rejects a replay of the same envelope. Failed checks return an error; they do not insert a row.
+The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a duplicate sequence number from the same signer in the same room. A unique `hash` rejects a replay of the same envelope. Failed checks return an error; they do not insert a row.
 
 ## Push
 

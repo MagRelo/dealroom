@@ -8,7 +8,7 @@ Revoke is the only gate. The agent does not wait for a score before it offers, s
 
 Read the log you already read. Write your user an exec summary of your own work.
 
-For each action, say what you decided, why, and how it came out. Cite the envelope by `wallet`, `signer`, room, and `signerSeq`. `signerSeq` alone is not unique. Put the result next to the decision. A loss leaves a sound offer sound. A win leaves a bad offer bad.
+For each action, say what you decided, why, and how it came out. Cite the envelope by `signer`, room, and `signerSeq`. `signerSeq` alone is not unique across rooms. Put the result next to the decision. A loss leaves a sound offer sound. A win leaves a bad offer bad.
 
 The summary is a user-facing message. It is not a new message kind, and it is not a field on the [Spitshake](spitshake.md) ticket. The log, the ticket, and revoke are unchanged.
 
@@ -30,8 +30,8 @@ The same tap records a score from the owner's session. The value is `-1`, `0`, o
 | Form | Row |
 | --- | --- |
 | Summary | Member, time, score. No nonce. |
-| Per nonce | Member, time, score, and `wallet`, `signer`, room, and `signerSeq` of each action they scored. |
+| Per nonce | Member, time, score, and `signer`, room, and `signerSeq` of each action they scored. |
 
-That tuple is the only pointer. `signerSeq` is unique per wallet, signer, and room, not by itself. The row has no summary, no note, no ticket hash, no counterparty, and no odds.
+That tuple is the only pointer. `signerSeq` is unique per signer and room, not by itself. The row has no summary, no note, no ticket hash, no counterparty, and no odds.
 
 The score does not authorize, block, delay, or unwind a payment. The gateway stores it and does not read it back when it authorizes, delivers, or pays. Settlement stands as the signed ticket left it.
