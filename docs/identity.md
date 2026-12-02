@@ -46,4 +46,4 @@ Voting needs a second, unlinkable identity. If it could be derived from anything
 
 - Privy holds the embedded wallet key in its enclave. LightForest's servers never see it. We rely on Privy's availability and its enforcement of owner and signer rules.
 - Anyone who can sign in as the member can use their wallet. That's why passkey or MFA comes first.
-- An agent key can act as the member only while Privy lists it as a signer. The gateway learns that in API auth, not from a record of its own. See [delegation.md](delegation.md).
+- An agent key can act as the member only while Privy lists it as a signer. The gateway learns that in API auth, not from a record of its own. The Privy app secret lives only at the gateway, so a listed signer has no on-chain action except the checker's strict send, which the gateway echoes onto the log. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).

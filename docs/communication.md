@@ -61,7 +61,9 @@ A human message is one whose `signer` authenticated as the owner's Privy session
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds (poll notices, status, or anything else a client understands) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open; see [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds (poll notices, status, or anything else a client understands) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open, except the gateway's send echo uses `strict-send`; see [architecture](../spec/architecture.md#echo-on-the-log) and [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+
+When the gateway submits the checker's strict send, it appends that echo to the group room itself. Envelope fields are unchanged. `wallet` is the member, and `signer` is the speaker who asked (never the literal `"owner"`), so the send takes that signer's next `signerSeq` and can be reviewed and scored. The gateway computes the body (ticket hash, amount, counterparty, user operation hash, and the transaction hash when it has it) and obtains the wallet's signature. The agent does not choose the payload.
 
 The envelope **hash** is taken over a canonical encoding of the fields except `sig` and the suggested `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is a signature over that hash by the member's smart wallet, using the Kernel-wrapped path. The phone and an agent both sign that way. `signer` is inside the hash, so changing who a message claims to be from breaks the wallet signature. That protects against an outsider. It does not, by itself, prove which speaker asked the wallet to sign. `sig` is the wallet's signature either way.
 
@@ -307,7 +309,7 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 
 Surveyed on 30 November 2026 against vendor pages, GitHub, and npm, unless marked **unverified**. Costs are rough estimates for one group of about 50 members.
 
-A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch `body` or voting. Those four, plus preparing a signature the member asks for, are the platform operations. They do not depend on what is in `body`.
+A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch `body` or voting. Those four, plus the checker's strict send and the gateway's echo of that send onto the log, are the platform operations. They do not depend on what is in `body`, except that the temporary checker reads a signed ticket to compute that one send. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).
 
 | Option | Why not the default |
 | --- | --- |
