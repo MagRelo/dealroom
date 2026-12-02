@@ -1,10 +1,10 @@
 # LightForest Agents
 
-LightForest Agents is a test bed for delegated execution: private groups, an agreement log, and basic feedback. A human hands an agent their wallet inside a private group; the agent acts through a log the whole group can read; the human reviews what it did and scores it. The pieces are [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [voting](docs/voting.md), and [supervision](docs/supervision.md).
+LightForest Agents is a test bed for delegated execution: private groups, a shared log, and basic feedback. A human hands an agent their wallet inside a private group; the agent acts through a log the whole group can read; the human reviews what it did and scores it. The pieces are [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [voting](docs/voting.md), and [supervision](docs/supervision.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They can see everything done as them, and they can revoke the agent's key at any time. After the agent acts, it summarizes that work, and the human's feedback goes back to the agent. The platform keeps the score and does not keep the words, the intent, the preferences, or the limits. Those live in the agent's own memory, if it has any. The structure is in [spec/architecture.md](spec/architecture.md). See [docs/supervision.md](docs/supervision.md).
 
-The agent acts through the member's wallet: it can read the log, post envelopes, and ask the gateway to prepare a signature. The log does not interpret `body`. See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of grant, act, review, and revoke.
+The agent acts through the member's wallet: it can read the log, post envelopes, and ask the gateway to submit the one transfer the settlement checker allows — the requester's stake to the other party on a signed ticket. The log does not interpret `body`, except that this temporary checker reads a signed ticket to compute that one send. The gateway echoes each send onto the log. See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of grant, act, review, and revoke.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
@@ -61,7 +61,7 @@ flowchart TB
   APP -->|acts as the member| CH
   AG -->|acts as the member| CH
   EP -->|events, after API auth| AG
-  EW -->|signs user operations and what the body asks for| SW
+  EW -->|signs the strict-send user operation| SW
   SEM -->|ballot proof| ING
   ING -->|verifyProof, record nullifier| NUL
   ING -->|append ballot and proof| CH

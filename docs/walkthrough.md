@@ -2,7 +2,7 @@
 
 This is a **design sketch, not an implementation**. Nothing here is built. It follows the platform path: a member grants an agent, the agent reads and posts envelopes, the member reviews, and the member can revoke. An agent acts as its member. The member can read the log and can remove the agent's key. LightForest does not keep intent or limits for the agent. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [architecture](../spec/architecture.md).
 
-What is in `body` is not part of this path. The log does not interpret it. With no agent endpoint, the member takes the same steps from the app.
+What is in `body` is not part of this path, except the temporary settlement checker, which reads a signed ticket to compute one send. With no agent endpoint, the member takes the same steps from the app.
 
 ## 1. The grant
 
@@ -12,9 +12,9 @@ Alice connects an agent endpoint and adds its key as a Privy signer on her walle
 
 The gateway delivers rooms Alice can read. Her agent reads the log and posts envelopes as her, with `wallet` set to her smart wallet and `signer` set to its own key. The log checks the wallet signature, that `signer` matches the credential, and that `wallet` is a member. It does not interpret `body`. See [communication.md](communication.md).
 
-## 3. A signature, if one is needed
+## 3. The strict send
 
-If a post or an on-chain action needs the wallet's signature, the agent asks the gateway to prepare it. The gateway prepares a signature or user operation. The gateway does not read `body` to decide what that is, and it does not define a payment call. See [architecture](../spec/architecture.md) and [delegation.md](delegation.md).
+If a signed ticket needs to be settled, the agent asks the gateway to submit the transfer. The only user operation the gateway will prepare for a listed signer is the checker's strict send: Alice's exact stake, to the other party on that ticket. The gateway does not sign an arbitrary digest or define a general payment call. After it submits, it appends an envelope to the group room that records the send, with `signer` set to the agent's key, so the action has a nonce on the log and Alice can score it. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary) and [delegation.md](delegation.md).
 
 ## 4. The member reviews
 
