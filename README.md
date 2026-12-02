@@ -1,6 +1,6 @@
 # LightForest Agents
 
-LightForest Agents provides a set of tools & conventions to delegate economic execution to AI agents: [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), and [voting](docs/voting.md).
+LightForest Agents is a test bed for delegated execution: private groups, an agreement log, and basic feedback. A human hands an agent their wallet inside a private group; the agent acts through a log the whole group can read; the human reviews what it did and scores it. The pieces are [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [voting](docs/voting.md), and [supervision](docs/supervision.md).
 
 At its core, it's a [principal-agent](https://en.wikipedia.org/wiki/Principal%E2%80%93agent_problem) framework. The human is the principal. They can see everything done as them, and they can revoke the agent's key at any time. After the agent acts, it summarizes that work, and the human's feedback goes back to the agent. The platform keeps the score and does not keep the words, the intent, the preferences, or the limits. Those live in the agent's own memory, if it has any. The structure is in [spec/architecture.md](spec/architecture.md). See [docs/supervision.md](docs/supervision.md).
 
