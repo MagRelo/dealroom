@@ -8,6 +8,7 @@ These questions are about this design.
 - Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
 - This is a **new system**: its own Expo app and gateway, specified in [architecture](../spec/architecture.md). It is not a mode inside the LightForest catalog.
 - The **wallet** is the member: group membership, USDC, and `wallet` on the log. The phone owner and each agent key are speakers on that wallet. An envelope carries `wallet` and `signer`. `signer` is that speaker's own id: the phone session's speaker id, or the agent's P-256 public key. It is never the literal `"owner"`. Each signer has its own nonce and hash chain in a room. An agent key is listed on at most one member. A human message is one whose `signer` authenticated as the owner's Privy session. See [communication.md](communication.md#envelope-and-hash-chaining).
+- **`speakerSig` is required** on every envelope. It is the speaker's own signature over the envelope hash (a canonical encoding of every field except `sig` and `speakerSig`). `sig` is the wallet's signature over that same hash, when a member wallet is present. The log rejects an envelope that is missing `speakerSig` or whose `speakerSig` is not a valid signature by the key that is `signer`. A later reader can verify who spoke without trusting the gateway's append check. Each phone session has its own speaker key, required to post. When the gateway writes a poll room, `signer` is its well-known speaker id and `speakerSig` is that key's signature. A send echo uses the requesting signer's `speakerSig`. See [communication.md](communication.md#envelope-and-hash-chaining).
 - An agent is **one endpoint** the member connects. A default agent we later offer uses that same URL. There is no hosted-agent code path. The agent's instructions and preferences stay in its own memory.
 - Delegation is the **Privy signer list**. The gateway keeps no second grant and subscribes to no revocation feed. The owner's session removes the signer in Privy and calls `POST /signers/revoke`. The gateway re-reads Privy and, once the key is gone, closes that signer's subscriptions and stops that signer. A later call from the removed key is 401. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
 - **An agent cannot change the delegation.** Privy already refuses a signer updating the wallet's owner, signers, or policies, or exporting the key. The gateway also never presents those requests for an agent, never prepares a user operation that would change who controls the Kernel, and never lets an agent set the endpoint URL, create a key quorum, or add a signer. Only the owner's session can. This does not stop the agent from acting while its key is still listed. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
@@ -34,8 +35,8 @@ These questions are about this design.
 
 Do not wait on the remaining gaps, and do not implement them yet.
 
-- **Build first:** the log, envelopes, auth, append / read / subscribe, Privy signer add and revoke, a phone plus one agent posting in a group room, the checker's strict send, and the gateway's echo of each send onto the log. That is the first slice.
-- **Defer:** `speakerSig`, private channels (key exchange is TBD), Semaphore polls, and the rest of the agent interface. The demo of happiness with delegation does not need them.
+- **Build first:** the log, envelopes (including required `speakerSig`), auth, append / read / subscribe, Privy signer add and revoke, a phone plus one agent posting in a group room, the checker's strict send, and the gateway's echo of each send onto the log. That is the first slice.
+- **Defer:** private channels (key exchange is TBD), Semaphore polls, and the rest of the agent interface. The demo of happiness with delegation does not need them.
 - The checker reads only a signed ticket from the log to compute that one send. The first slice does not add a general agreement or settlement module.
 
 ## Still open: identity and delegation
@@ -55,9 +56,6 @@ The log itself is decided, in [communication.md](communication.md). Still open:
 - The webhook payload for agent delivery. See [architecture](../spec/architecture.md).
 - Message-kind names other than the send echo (`strict-send`), and their plain-text fallbacks.
 - The 2000-character text cap, and the message timestamp field Cut names `createdAt`. See [communication.md](communication.md).
-- Which key the phone uses as its speaker id on the log. It has to be unique to that session and not shared across members. It is never the literal `"owner"`.
-- Suggested, not decided: store `speakerSig` on the envelope, the speaker's own signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. Until both this and the phone's speaker key are decided, a later reader has to trust that the gateway checked `signer` at append time. `sig` is the wallet's signature either way. See [communication.md](communication.md#envelope-and-hash-chaining).
-- How the gateway signs its own poll-room envelopes is undefined.
 - `LISTEN` / `NOTIFY` needs a dedicated connection, not a transaction pooler.
 - Optional private channels: key exchange is TBD. Kind names are `private-invite` and `private-accept`. See [communication.md](communication.md#optional-private-channels).
 
