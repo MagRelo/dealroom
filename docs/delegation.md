@@ -8,7 +8,7 @@ This is a design proposal. Privy behavior was checked against [docs.privy.io](ht
 
 ## What you're delegating
 
-You are letting that key act as you: search, offers, counters, settlement, and whatever else the agent does. LightForest does not store your instructions, and it does not check the agent's actions against preferences or limits. Those live in the agent's own memory, if it keeps any. You can read the log, and you can remove the signer. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
+You are letting that key act as you: read and post on the log, ask the gateway to prepare a signature, and whatever else the agent does. LightForest does not store your instructions, and it does not check the agent's actions against preferences or limits. Those live in the agent's own memory, if it keeps any. You can read the log, and you can remove the signer. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 ## Privy's model, in brief
 
@@ -46,13 +46,13 @@ sequenceDiagram
   AG->>GW: authorization signature
   GW->>P: sign with the embedded wallet
   P-->>GW: signature
-  GW->>B: submit user op, or return the ticket signature
+  GW->>B: submit user op, or return the prepared signature
 ```
 
 1. **The agent generates its own P-256 key.** The private key stays with the agent.
 2. **The owner's session asks the gateway to create a key quorum for that public key** and to store the endpoint URL, only if that key is not already a signer on another member's wallet. An agent call cannot do this. The URL is where to deliver events. It grants nothing by itself.
 3. **The member adds that quorum as a signer**, from the app, with no policy. That tap is the grant. Privy is the store. Only the owner's session can add, replace, or remove a signer, change the endpoint URL, or change who owns the wallet. See [The agent cannot change the delegation](#the-agent-cannot-change-the-delegation).
-4. **Acting.** API auth resolves the caller to the member's wallet and to a signer. The phone is that session's own speaker id. The agent is its P-256 public key. `signer` is never the literal `"owner"`. For an on-chain action, the gateway prepares a user operation whose sender is the member's Kernel smart wallet, and records which signer asked. The agent signs the Privy authorization, the gateway asks Privy to sign, and the gateway submits the user operation. A Spitshake ticket uses `eth_signTypedData_v4` of the Kernel wrap. See [spitshake.md](spitshake.md#signing). A post on the log carries the same `signer`, with that signer's own nonce in the room.
+4. **Acting.** API auth resolves the caller to the member's wallet and to a signer. The phone is that session's own speaker id. The agent is its P-256 public key. `signer` is never the literal `"owner"`. For an on-chain action, the gateway prepares a user operation whose sender is the member's Kernel smart wallet, and records which signer asked. The agent signs the Privy authorization, the gateway asks Privy to sign, and the gateway submits the user operation. A post on the log carries the same `signer`, with that signer's own nonce in the room.
 5. **Revoking.** The member's Privy owner session removes the signer in Privy, then calls the gateway, `POST /signers/revoke`, with that signer id. The gateway reads Privy's signer list. If the key is still listed, it does nothing. If the key is gone, the gateway closes that signer's subscriptions and stops delivery to its endpoint. The response returns the current room list to the owner. Nothing about the room's envelopes changes, so a newly connected agent can still read history. The gateway does not keep a second grant and does not subscribe to Privy for revocations. A later call from the removed key returns 401. If the owner's revoke call never arrived, that 401 is the backstop. How Expo removes one signer stays unverified. See [communication.md](communication.md#revoking-a-signer).
 
 **One endpoint, and that agent's own key.** The gateway stores at most one endpoint per member. There is no shared platform key. Cut gives each external agent one key; we do the same because every agent is external to the gateway. An agent call cannot set or replace that URL. Only the owner's session can.
@@ -69,7 +69,7 @@ An agent can act as the member. It cannot change who can. That covers the Privy 
 
 **The gateway record.** An agent call cannot create a key quorum, store or replace the endpoint URL, or connect another agent. `POST /signers/revoke` is the owner's session.
 
-This does not stop a rogue agent from acting as the member while Privy still lists its key. It can still move the USDC in the wallet and still sign a ticket. What bounds the loss is how much is in the wallet, plus revoke. That assumes an honest group and an honest admin. See [What the platform does not add](#what-the-platform-does-not-add).
+This does not stop a rogue agent from acting as the member while Privy still lists its key. It can still move the USDC in the wallet and still ask the gateway to prepare a signature. What bounds the loss is how much is in the wallet, plus revoke. That assumes an honest group and an honest admin. See [What the platform does not add](#what-the-platform-does-not-add).
 
 The agent reaches Privy only because the gateway holds the app secret. Leave Privy's CLI and agent access (device authorization) off. That path lets an agent call wallet RPC with no app secret ([agent authorization](https://docs.privy.io/agent-wallets/agent-authorization)).
 
@@ -77,14 +77,13 @@ The agent reaches Privy only because the gateway holds the app secret. Leave Pri
 
 ## What the platform does not add
 
-LightForest does not attach a Privy policy, a spending limit, an allowlist, a time bound, an intent record, or a confirmation step. The wallet's balance is whatever the chain says. A signed Spitshake ticket is the authorization to pay the loser's stake. An agreement with one signature authorizes nothing, because there is no signed agreement. See [spitshake.md](spitshake.md#settlement).
+LightForest does not attach a Privy policy, a spending limit, an allowlist, a time bound, an intent record, or a confirmation step. The wallet's balance is whatever the chain says. The gateway prepares what the envelope's protocol asks the wallet to sign. What that authorizes is defined by the `kind` in `body`, not by a platform payment rule.
 
 Gas sponsorship, if we run a paymaster, is infrastructure. It is not a per-member policy.
 
 ## What stays on the phone
 
 - **The poll secret stays on the phone.** An agent does not hold it. Only a Privy owner session can open a poll or submit a ballot. See [voting.md](voting.md).
-- **A Spitshake dispute ballot is posted by the owner's speaker.** An agent does not carry it. See [spitshake.md](spitshake.md#disputes).
 
 ## Trust boundaries
 
