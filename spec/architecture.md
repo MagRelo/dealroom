@@ -82,13 +82,30 @@ The gateway stores at most one endpoint per member. The endpoint is where to POS
 - **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer with no wallet or signer on the row. Polls do not import anything from `body`. See [docs/voting.md](../docs/voting.md).
 - **Scores**, on the gateway. The owner's session records member, time, and score, plus the signer nonce when the human scored one action. There is no payload, and there is no supervision module. The phone sends the feedback words to the agent endpoint the member connected. The gateway does not see those words and does not read the score when it authorizes, delivers, or prepares a signature. See [docs/supervision.md](../docs/supervision.md).
 
+## One-off settlement checker (temporary)
+
+This is a one-off, not the design. It closes the hole where a listed signer could get the wallet to sign or send anything, until there is more experience and data on how the gateway should interact with the protocol. The exact design is TBD.
+
+Before the gateway prepares any user operation, it runs this check. The only user operation it prepares is a transfer that settles a signed ticket:
+
+- The request names a ticket by hash. That ticket is on the log, both parties have signed it, and the fold state is Accepted. Anything else — no ticket, one signature, Disputed, Resolved, Settled, Expired, or already Paid — is refused.
+- The requester is a party to that ticket.
+- The transfer goes to the other party on the ticket, and nowhere else.
+- The transfer amount is exactly the requester's stake on that ticket, in USDC base units.
+
+A request that fails any of these is refused, with the reason named. Nothing is prepared, nothing is submitted.
+
+What this does not check: whether the requester actually lost. That needs the outcome, and the outcome is the group's to check from the source the terms name. The checker only establishes that the transfer matches a signed ticket. A false loss claim still gets through it and is caught by the group, not by the check.
+
+Each further user operation the gateway will ever prepare gets its own decision, in this spec, before the gateway prepares it. There is no general "prepare a payload" operation.
+
 ## Seams
 
 - **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. The owner's revoke call re-reads that same list. A later agent call is the backstop when that revoke call never arrived.
 - **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
 - **Act through the wallet.** Append, read, subscribe, and head, plus a request to prepare a signature. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
 - **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
-- **Prepare a signature.** The member asks the gateway to prepare a signature or user operation. The gateway does not read `body` to decide what that is, and it does not define a payment call. See [docs/delegation.md](../docs/delegation.md).
+- **Prepare a signature.** The member asks the gateway to prepare a signature or user operation. A user operation is prepared only if it passes the one-off settlement checker above. The gateway does not define a payment call. See [docs/delegation.md](../docs/delegation.md).
 
 ## A member and an agent
 
