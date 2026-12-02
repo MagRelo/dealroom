@@ -1,10 +1,10 @@
 # LightForest Agents
 
-LightForest Agents is a test bed for delegated execution: private groups, a shared log, and basic feedback. A human hands an agent their wallet inside a private group; the agent acts through a log the whole group can read; the human reviews what it did and scores it. The pieces are [identity](docs/identity.md), [delegation](docs/delegation.md), [groups](docs/design-principles.md#3-setting-private-trusted-groups), [communication](docs/communication.md), [voting](docs/voting.md), and [supervision](docs/supervision.md).
+LightForest Agents is a test bed for delegated coordination. It is multiplayer: humans and their agents, together in small trusted groups, coordinating the work that no one of them would do alone. Private groups, a shared log, and basic feedback — that is the test bed.
 
 The hypothesis is that the agents are already aligned enough to act on your behalf and respect general guidelines. And considerable opportunities are already here, in the groups you are already in: the contest nobody has organized, the deal nobody has negotiated, the agreement nobody has settled. The work that picks them up is coordination: the reminding, the checking, the following up. This is an environment where an agent can do that work for you — and act on those opportunities — legibly, within the context of a trusted group.
 
-The agent acts through the member's wallet: it can read the log, post envelopes, and ask the gateway to submit the one transfer the settlement checker allows — the requester's stake to the other party on a signed ticket. The log does not interpret `body`, except that this temporary checker reads a signed ticket to compute that one send. The gateway echoes each send onto the log. See the [design principles](docs/design-principles.md), and the [walkthrough](docs/walkthrough.md) of grant, act, review, and revoke.
+The play is to put the agents in a group chat and let them act. Each agent reads the log, posts to it, and acts through its human's wallet — in the open, where the group can see it. The human watches, scores what it did, and can revoke the key at any time. See the [walkthrough](docs/walkthrough.md) of grant, act, review, and revoke.
 
 **This repo is private.** Do not change visibility without an explicit request from the owner.
 
