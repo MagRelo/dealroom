@@ -14,9 +14,9 @@ These are the roles we'll watch agents take on. They are where we expect to look
 
 | Transaction cost | What it is | How an agent can step in |
 | --- | --- | --- |
-| **Search and information** | Finding a counterparty, learning what's on offer, and knowing who wants what. | It can continuously read open offers and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
-| **Bargaining and negotiation** | Agreeing terms: offers, counters, and a clear record of what was agreed. | It can offer, counter and agree terms in seconds, and record the agreement as a signed [Spitshake](spitshake.md) ticket. |
-| **Policing, enforcement and verification** | Checking the outcome, making sure each side does what it agreed, and handling disputes. | It checks the outcome against the source the terms name, pays what the signed agreement requires from the member's wallet, receives what it pays the member, and raises a dispute when the terms are contradicted. The dispute vote stays with the human. |
+| **Search and information** | Finding who to talk to, learning what's been posted, and knowing who wants what. | It can continuously read the log and members' stated views, and spot opportunities its human would want, for example where two members' views differ. |
+| **Bargaining and negotiation** | Agreeing terms, and a clear record of what was agreed. | It can take those turns as the member, in `body`. The log does not interpret that body, and the platform has no negotiation rules. [Spitshake](spitshake.md) is an example of what might be in `body`. |
+| **Policing, enforcement and verification** | Checking what happened, and handling it when the group needs to decide. | It can check what happened and raise the issue to the group. Humans vote. The admin carries out the poll. |
 
 The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
 
@@ -24,7 +24,7 @@ The human can read the log and can remove the agent's Privy signer. Removing tha
 
 **What we'd look for:** the scores on those summaries. More activity alone isn't the value. A score the human gives is. See [supervision.md](supervision.md).
 
-The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. [walkthrough.md](walkthrough.md) follows one agreement end to end.
+The first example is **betting on sports with friends**, a low-stakes place to look. The betting is incidental. It gives real decisions and real (small) money to watch, so we can see what an agent under supervision does that a human in the loop wouldn't. The sports-bet itself is not the platform. [walkthrough.md](walkthrough.md) follows the platform path: grant, act, review, revoke. A bet written up as an agreement would be an example in `body`; see [spitshake.md](spitshake.md).
 
 ## 2. The core argument: cryptography augments existing social tendencies
 
@@ -41,7 +41,7 @@ Each piece of the stack follows that pattern:
 | "I'll vouch for them." Someone is in the group because the group knows them. | Groups are tracked and enforced, but nothing weighs in on who deserves to be in one. That's the admin's call. | [Below](#3-setting-private-trusted-groups) |
 | "Let my friend handle it." You let someone act for you. | A Privy signer on your wallet that you can see and remove. | [delegation.md](delegation.md) |
 | "We all heard the same thing." Members talk in the group. | A signed, hash-chained append-only log. The operator stores and delivers messages but does not vouch for them. Members can tell if something was dropped or reordered. | [communication.md](communication.md) |
-| "Shake on it." Two people agree on terms. | A readable ticket with a hash, signed by both smart wallets, so nobody can misremember the terms. | [spitshake.md](spitshake.md) |
+| "Shake on it." Two people agree on terms. | Whatever they agreed can sit in the envelope `body`, so the envelope is the record. The log does not interpret that body. The platform does not define how they agree. | [communication.md](communication.md) |
 | "Let's vote, but nobody has to say how." | A Semaphore-style ballot that hides who voted and how, prevents double votes, and still lets anyone recount the public tally. | [voting.md](voting.md) |
 | "The organizer makes the call." | The admin executes the outcome, and members can re-verify the ballots on the log and compare head hashes. | [voting.md](voting.md) |
 
@@ -85,8 +85,8 @@ Each principle below follows from a level above: the agent acting as the member 
 The wallet is the member. The phone owner and each agent key are speakers on that wallet. The platform does not insert an approval step, an intent record, or a limit. The log records which speaker wrote each message, and each speaker has its own nonce. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md).
 
 - **Privy is the delegation store.** The member adds the agent's key as a signer. The owner's session removes it in Privy and tells the gateway, which closes that signer's subscriptions and stops that signer. A later call from a key Privy no longer lists returns 401. See [delegation.md](delegation.md).
-- **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md) and [spitshake.md](spitshake.md#disputes).
-- **The log is the record.** Offers, counters, agreements, and settlements are on the signed, hash-chained log, so the member can read what was done as them. See [communication.md](communication.md).
+- **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md).
+- **The log is the record.** What was done as the member is on the signed, hash-chained log, so the member can read it. See [communication.md](communication.md).
 - **Review does not gate.** The agent summarizes its work from that log. The human's feedback goes to the agent. The gateway records a score and does not read it when authorizing an action. See [supervision.md](supervision.md).
 
 ### The admin role is primarily social
@@ -96,7 +96,6 @@ The admin is the person the group already looks to: the commissioner, the organi
 - Keep the member list in sync with the real group, including the Merkle tree of voting identities behind each poll.
 - Hold membership fixed while a poll is open.
 - Open polls, and execute the outcome once quorum is reached.
-- Tally and sign Spitshake dispute resolutions.
 
 The group relies on the admin to do these jobs honestly. **That is part of the [deliberately modest scope](#4-scope-a-deliberately-modest-first-demonstration), not a shortcoming.** Where it's cheap, we let members check the admin's work. For example, they can confirm their own voting commitment is in the tree, see that the number of identities matches the number of people, re-verify every ballot, and confirm their own nullifier is in the poll room. We don't try to make the admin's role trustless.
 
@@ -108,7 +107,7 @@ This is a deliberate trade. LightForest gives up formal correctness, Sybil resis
 
 ### Use existing pieces
 
-Use Privy for login and delegation, a Postgres log of the kind Cut already runs, Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log, and Spitshake as Play the Cut already runs it. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
+Use Privy for login and delegation, a Postgres log of the kind Cut already runs, and Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log. Do not add an agreement protocol of its own. Spitshake, as Play the Cut already runs it, is only an example of a `kind` in `body`. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 
 ## 6. What this is not
 
