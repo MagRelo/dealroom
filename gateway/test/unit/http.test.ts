@@ -1004,6 +1004,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const now = 1_700_002_000;
     const signed: string[] = [];
     const submitted: string[] = [];
+    const prepares = { n: 0 };
     const echoSigner = kernelEchoSigner(alice, signed);
     const submitter: UserOpSubmitter = {
       async submit(input) {
@@ -1011,7 +1012,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         return { userOpHash: input.userOpHash, txHash: `0x${"ab".repeat(32)}` };
       },
     };
-    const opened = await openIntent(alice, bob, agent, now, "30", { echoSigner, submitter });
+    const opened = await openIntent(alice, bob, agent, now, "30", { echoSigner, submitter, prepares });
     const speakerSig = speak(agent.secret, opened.echoHash);
     const path = `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`;
     const confirmed = await handle(
@@ -1044,6 +1045,24 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(((await again.json()) as { echoSeq: number }).echoSeq, body.echoSeq);
     assert.equal(submitted.length, 1);
     assert.equal(signed.length, 1);
+
+    const second = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send`,
+        JSON.stringify({ ticketHash: `0x${opened.ticket}` }),
+        now,
+        "3b".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(second.status, 409);
+    const refusal = (await second.json()) as { error: { code: string; state?: string } };
+    assert.equal(refusal.error.code, "ticket_not_accepted");
+    assert.equal(refusal.error.state, "Paid");
+    assert.equal(prepares.n, 1);
   });
 
   test("a bad speaker signature stays pending and does not submit", async () => {
@@ -1363,10 +1382,17 @@ async function openIntent(
   agent: ReturnType<typeof person>,
   now: number,
   stepNonce: string,
-  extra: { echoSigner: EchoSigner; submitter: UserOpSubmitter; userOpSigner?: UserOpSigner; userOp?: StoredUserOp },
+  extra: {
+    echoSigner: EchoSigner;
+    submitter: UserOpSubmitter;
+    userOpSigner?: UserOpSigner;
+    userOp?: StoredUserOp;
+    prepares?: { n: number };
+  },
 ) {
   const preparer: TransferPreparer = {
     async prepare() {
+      if (extra.prepares) extra.prepares.n += 1;
       return extra.userOp === undefined
         ? { userOpHash: `0x${"ce".repeat(32)}` }
         : { userOpHash: `0x${"ce".repeat(32)}`, userOp: extra.userOp };

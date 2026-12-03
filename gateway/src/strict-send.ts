@@ -107,6 +107,12 @@ export async function openStrictSend(
     [`0x${ticket}`, input.groupId, input.room, input.now],
   );
   if (pending.rows.length > 0) return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
+  const sent = await sql.query(
+    `select 1 from dr_send_intents
+     where ticket_hash = $1 and group_id = $2 and room = $3 and status = 'submitted'`,
+    [`0x${ticket}`, input.groupId, input.room],
+  );
+  if (sent.rows.length > 0) return refuse(409, "ticket_not_accepted", "fold state is Paid", "Paid");
   if (!input.preparer) return refuse(500, "forbidden", "transfer preparer is not configured");
 
   const amount = role === "A" ? folded.partyAAmount : folded.partyBAmount;
@@ -361,18 +367,33 @@ function toMessage(row: { seq: number | string; wallet: string | null; envelope:
   const wallet = typeof (envelope as { wallet?: unknown } | null)?.wallet === "string"
     ? (envelope as { wallet: string }).wallet
     : (row.wallet ?? "");
+  const echo = strictSendPayment(record);
   return {
     seq: Number(row.seq),
     sender: wallet,
-    action: typeof record.action === "string" ? record.action : "",
+    action: echo?.action ?? (typeof record.action === "string" ? record.action : ""),
     fields: record.fields,
     signatures: record.signatures,
     expiresAt: record.expiresAt,
-    txHash: record.txHash,
-    amount: record.amount,
-    to: record.to,
+    txHash: echo?.txHash ?? record.txHash,
+    amount: echo?.amount ?? record.amount,
+    to: echo?.to ?? record.to,
     question: record.question,
   };
+}
+
+/** A landed strict-send echo is the paid transition. The log row is not rewritten. */
+export function strictSendPayment(body: Record<string, unknown>): { action: "paid"; txHash: string; amount: string; to: string } | null {
+  if (body.kind !== "strict-send") return null;
+  const amount = text(body.amount);
+  const to = text(body.counterparty);
+  const txHash = text(body.txHash) ?? text(body.userOpHash);
+  if (!amount || !to || !txHash) return null;
+  return { action: "paid", txHash, amount, to };
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 function refuse(status: number, code: string, message: string, state?: string): StrictSendResult {

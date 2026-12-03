@@ -9,6 +9,7 @@ import {
   kernelWalletAddress,
   wrapKernelSignature,
 } from "@dealroom/protocol";
+import { strictSendPayment } from "../../src/strict-send";
 import {
   canonicalTicket,
   foldTicket,
@@ -77,6 +78,35 @@ test("paid and dispute move an accepted ticket", async () => {
 
   assert.equal((await foldTicket([offer.message, accept.message, paid], ticketHash(fields), now))?.status, "Paid");
   assert.equal((await foldTicket([offer.message, accept.message, disputed], ticketHash(fields), now))?.status, "Disputed");
+});
+
+test("a strict-send echo marks an accepted ticket paid", async () => {
+  const alice = member();
+  const bob = member();
+  const fields = ticket(alice.wallet);
+  const offer = await message(alice, fields, "offer", 1, "2027-01-01T00:00:00.000Z");
+  const accept = await message(bob, fields, "accept", 2, "2027-01-01T00:00:00.000Z", offer.signatures);
+  const now = new Date("2026-06-01T00:00:00.000Z");
+  const hash = ticketHash(fields);
+  const payment = strictSendPayment({
+    kind: "strict-send",
+    ticketHash: `0x${hash}`,
+    amount: "1000000",
+    counterparty: bob.wallet,
+    userOpHash: `0x${"ce".repeat(32)}`,
+  });
+  assert.ok(payment);
+  assert.equal(payment.txHash, `0x${"ce".repeat(32)}`);
+  const echo: FoldMessage = { seq: 3, sender: alice.wallet, ...payment };
+  assert.equal((await foldTicket([offer.message, accept.message, echo], hash, now))?.status, "Paid");
+
+  const unpaid = strictSendPayment({
+    kind: "strict-send",
+    amount: "1000000",
+    counterparty: bob.wallet,
+  });
+  assert.equal(unpaid, null);
+  assert.equal((await foldTicket([offer.message, accept.message], hash, now))?.status, "Accepted");
 });
 
 function member() {
