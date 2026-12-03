@@ -17,21 +17,40 @@ import {
 } from "@dealroom/protocol";
 import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
+import { Deliverer, type Poster } from "../../src/deliver";
+import { type QuorumSource } from "../../src/quorum";
+import { type TransferPreparer } from "../../src/strict-send";
+import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
 
 const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/002_nonces.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/004_send_intents.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
 let hub: NotifyHub;
+const delivered: { url: string; body: string }[] = [];
+let poster: Poster = async (url, body) => {
+  delivered.push({ url, body });
+};
+let deliveryLookup: SignerDirectory["walletForSigner"] = async () => null;
 
 before(async () => {
   db = new PGlite();
   await db.exec(schema);
   hub = new NotifyHub(db);
   await hub.start();
+  const deliverer = new Deliverer(
+    db,
+    db,
+    { walletForSigner: (signer) => deliveryLookup(signer) },
+    (url, body, signal) => poster(url, body, signal),
+    { timeoutMs: 80, now: () => new Date("2026-12-03T14:00:00.000Z") },
+  );
+  await deliverer.start();
 });
 
 after(async () => {
@@ -46,7 +65,13 @@ function person(token: string) {
   return { token, secret, signer, account, wallet: wallet.toLowerCase() as Hex, checksum: wallet };
 }
 
-async function envelope(who: ReturnType<typeof person>, groupId: string, signerSeq: number, prevSelf: string | null) {
+async function envelope(
+  who: ReturnType<typeof person>,
+  groupId: string,
+  signerSeq: number,
+  prevSelf: string | null,
+  message: Record<string, unknown> = { kind: "chat", text: `${who.token}-${signerSeq}` },
+) {
   const body: Record<string, unknown> = {
     v: 1,
     groupId,
@@ -57,7 +82,7 @@ async function envelope(who: ReturnType<typeof person>, groupId: string, signerS
     prevSelf,
     seen: prevSelf === null ? [] : [prevSelf],
     ts: "2026-12-03T14:00:00.000Z",
-    body: { kind: "chat", text: `${who.token}-${signerSeq}` },
+    body: message,
   };
   const hash = envelopeHash(body);
   body.speakerSig = toHex(p256.sign(hexToBytes(hash), who.secret, { prehash: false }).toBytes("compact"));
@@ -81,7 +106,7 @@ function deps(
   sessions: Map<string, { wallet: string; signer: string }>,
   signers: SignerDirectory,
   now?: number,
-  options?: { pingMs?: number },
+  options?: { pingMs?: number; quorums?: QuorumSource; preparer?: TransferPreparer },
 ): HttpDeps {
   return {
     sql: db,
@@ -90,11 +115,46 @@ function deps(
     hub,
     ...(now === undefined ? {} : { now: () => now }),
     ...(options?.pingMs === undefined ? {} : { pingMs: options.pingMs }),
+    ...(options?.quorums === undefined ? {} : { quorums: options.quorums }),
+    ...(options?.preparer === undefined ? {} : { preparer: options.preparer }),
   };
 }
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function until(ready: () => boolean, ms = 2_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(`timed out after ${delivered.length} deliveries`);
+    await wait(15);
+  }
+}
+
+function webhook(url: string): {
+  event: string;
+  groupId: string;
+  room: string;
+  seq: number;
+  hash: string;
+  envelope: { body: { text: string } };
+  deliveredAt: string;
+}[] {
+  return delivered
+    .filter((item) => item.url === url)
+    .map(
+      (item) =>
+        JSON.parse(item.body) as {
+          event: string;
+          groupId: string;
+          room: string;
+          seq: number;
+          hash: string;
+          envelope: { body: { text: string } };
+          deliveredAt: string;
+        },
+    );
 }
 
 async function collect(
@@ -488,11 +548,567 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       const { seq } = (await posted.json()) as { seq: number };
       const live = await collect(keptReader, (text) => text.includes(`id: ${seq}\n`));
       assert.equal(live.includes("event: revoked"), false);
-      const delivered = eventData(live) as { body: { text: string } };
-      assert.equal(delivered.body.text, "revoker-1");
+      const body = eventData(live) as { body: { text: string } };
+      assert.equal(body.body.text, "revoker-1");
     } finally {
       await goneReader.cancel();
       await keptReader.cancel();
     }
   });
+
+  test("an owner connects one endpoint, and a taken key does not create a quorum", async () => {
+    const alice = person("connect-alice");
+    const bob = person("connect-bob");
+    const agent = person("connect-agent");
+    const now = 1_700_001_000;
+    const calls: string[] = [];
+    const quorums: QuorumSource = {
+      async createKeyQuorum(publicKey) {
+        calls.push(publicKey);
+        return { quorumId: `kq-${calls.length}` };
+      },
+    };
+    const sessions = new Map([
+      [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+      [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+    ]);
+    const signers: SignerDirectory = {
+      walletForSigner: async (signer) => (signer === agent.signer ? { wallet: agent.wallet } : null),
+    };
+    const app = deps(sessions, signers, now, { quorums });
+    const url = "http://127.0.0.1:9/alice-hook";
+    const body = JSON.stringify({ agentPublicKey: agent.signer, endpointUrl: url });
+
+    const empty = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
+    assert.equal(empty.status, 200);
+    assert.equal(await empty.json(), null);
+
+    const denied = await handle(
+      agentCall(agent.secret, agent.signer, "POST", "/members/me/agent", body, now, "11".repeat(16)),
+      app,
+    );
+    assert.equal(denied.status, 403);
+    assert.equal(await errorCode(denied), "forbidden");
+    assert.equal(calls.length, 0);
+
+    const connected = await handle(owner(alice.token, "POST", "/members/me/agent", body), app);
+    assert.equal(connected.status, 200);
+    assert.deepEqual(await connected.json(), {
+      quorumId: "kq-1",
+      agentPublicKey: agent.signer,
+      endpointUrl: url,
+    });
+
+    const again = await handle(
+      owner(
+        alice.token,
+        "POST",
+        "/members/me/agent",
+        JSON.stringify({ agentPublicKey: alice.signer, endpointUrl: "http://127.0.0.1:9/other" }),
+      ),
+      app,
+    );
+    assert.equal(again.status, 409);
+    assert.equal(await errorCode(again), "conflict");
+
+    const clash = await handle(owner(bob.token, "POST", "/members/me/agent", body), app);
+    assert.equal(clash.status, 409);
+    assert.equal(await errorCode(clash), "conflict");
+    assert.equal(calls.length, 1);
+
+    const read = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
+    assert.deepEqual(await read.json(), {
+      quorumId: "kq-1",
+      agentPublicKey: agent.signer,
+      endpointUrl: url,
+    });
+  });
+
+  test("a posted envelope is delivered, then the next one, in seq order", async () => {
+    const alice = person("deliver-alice");
+    const agent = person("deliver-agent");
+    const url = "http://127.0.0.1:9/deliver";
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const app = deps(sessions, { walletForSigner: async () => null }, undefined, {
+      quorums: { createKeyQuorum: async () => ({ quorumId: "kq-deliver" }) },
+      pingMs: 30_000,
+    });
+    deliveryLookup = async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null);
+    try {
+      const created = await handle(owner(alice.token, "POST", "/groups"), app);
+      const { groupId } = (await created.json()) as { groupId: string };
+      const connected = await handle(
+        owner(alice.token, "POST", "/members/me/agent", JSON.stringify({ agentPublicKey: agent.signer, endpointUrl: url })),
+        app,
+      );
+      assert.equal(connected.status, 200);
+
+      const first = await envelope(alice, groupId, 1, null);
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(first)),
+        app,
+      );
+      const { seq, hash } = (await posted.json()) as { seq: number; hash: string };
+      await until(() => webhook(url).length === 1);
+      const [one] = webhook(url);
+      assert.equal(one?.event, "envelope");
+      assert.equal(one?.groupId, groupId);
+      assert.equal(one?.room, "main");
+      assert.equal(one?.seq, seq);
+      assert.equal(one?.hash, hash);
+      assert.equal(one?.envelope.body.text, "deliver-alice-1");
+      assert.equal(one?.deliveredAt, "2026-12-03T14:00:00.000Z");
+
+      const second = await envelope(alice, groupId, 2, hash);
+      const again = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(second)),
+        app,
+      );
+      const { seq: next } = (await again.json()) as { seq: number };
+      await until(() => webhook(url).length === 2);
+      const both = webhook(url);
+      assert.deepEqual(
+        both.map((item) => item.seq),
+        [seq, next],
+      );
+      assert.equal(both[1]?.envelope.body.text, "deliver-alice-2");
+    } finally {
+      deliveryLookup = async () => null;
+    }
+  });
+
+  test("a hanging endpoint does not block the append, and the next message is still delivered", async () => {
+    const alice = person("hang-alice");
+    const agent = person("hang-agent");
+    const url = "http://127.0.0.1:9/hang";
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const app = deps(sessions, { walletForSigner: async () => null }, undefined, {
+      quorums: { createKeyQuorum: async () => ({ quorumId: "kq-hang" }) },
+      pingMs: 30_000,
+    });
+    deliveryLookup = async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null);
+    let phase = "idle";
+    const record: Poster = async (target, body) => {
+      delivered.push({ url: target, body });
+    };
+    poster = (_target, _body, signal) =>
+      new Promise((_resolve, reject) => {
+        phase = "hung";
+        signal.addEventListener("abort", () => {
+          phase = "aborted";
+          reject(signal.reason ?? new Error("aborted"));
+        });
+      });
+    try {
+      const created = await handle(owner(alice.token, "POST", "/groups"), app);
+      const { groupId } = (await created.json()) as { groupId: string };
+      await handle(
+        owner(alice.token, "POST", "/members/me/agent", JSON.stringify({ agentPublicKey: agent.signer, endpointUrl: url })),
+        app,
+      );
+      const first = await envelope(alice, groupId, 1, null);
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(first)),
+        app,
+      );
+      assert.equal(posted.status, 200);
+      assert.equal(phase, "idle");
+      const { hash } = (await posted.json()) as { hash: string };
+      await until(() => phase === "aborted");
+
+      poster = record;
+      const second = await envelope(alice, groupId, 2, hash);
+      const again = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(second)),
+        app,
+      );
+      assert.equal(again.status, 200);
+      await until(() => webhook(url).some((item) => item.envelope.body.text === "hang-alice-2"));
+      assert.equal(webhook(url).some((item) => item.envelope.body.text === "hang-alice-1"), false);
+    } finally {
+      poster = record;
+      deliveryLookup = async () => null;
+    }
+  });
+
+  test("revoke stops a dropped signer, and delete stops delivery", async () => {
+    const alice = person("drop-alice");
+    const bob = person("drop-bob");
+    const aliceAgent = person("drop-alice-agent");
+    const bobAgent = person("drop-bob-agent");
+    const now = 1_700_001_200;
+    const aliceUrl = "http://127.0.0.1:9/drop-alice";
+    const bobUrl = "http://127.0.0.1:9/drop-bob";
+    const listed = new Set([aliceAgent.signer, bobAgent.signer]);
+    deliveryLookup = async (signer) => {
+      if (signer === aliceAgent.signer && listed.has(aliceAgent.signer)) return { wallet: alice.wallet };
+      if (signer === bobAgent.signer && listed.has(bobAgent.signer)) return { wallet: bob.wallet };
+      return null;
+    };
+    const sessions = new Map([
+      [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+      [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+    ]);
+    const app = deps(sessions, { walletForSigner: (signer) => deliveryLookup(signer) }, now, {
+      quorums: { createKeyQuorum: async () => ({ quorumId: "kq-drop" }) },
+      pingMs: 30_000,
+    });
+    try {
+      const created = await handle(owner(alice.token, "POST", "/groups"), app);
+      const { groupId } = (await created.json()) as { groupId: string };
+      const added = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: bob.checksum })),
+        app,
+      );
+      assert.equal(added.status, 200);
+      assert.equal(
+        (
+          await handle(
+            owner(
+              alice.token,
+              "POST",
+              "/members/me/agent",
+              JSON.stringify({ agentPublicKey: aliceAgent.signer, endpointUrl: aliceUrl }),
+            ),
+            app,
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await handle(
+            owner(
+              bob.token,
+              "POST",
+              "/members/me/agent",
+              JSON.stringify({ agentPublicKey: bobAgent.signer, endpointUrl: bobUrl }),
+            ),
+            app,
+          )
+        ).status,
+        200,
+      );
+
+      const first = await envelope(alice, groupId, 1, null);
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(first)),
+        app,
+      );
+      const { hash } = (await posted.json()) as { hash: string };
+      await until(() => webhook(aliceUrl).length === 1 && webhook(bobUrl).length === 1);
+
+      listed.delete(bobAgent.signer);
+      const revoked = await handle(
+        owner(alice.token, "POST", "/signers/revoke", JSON.stringify({ signer: bobAgent.signer })),
+        app,
+      );
+      assert.equal(revoked.status, 200);
+
+      const second = await envelope(alice, groupId, 2, hash);
+      const again = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(second)),
+        app,
+      );
+      const { hash: nextHash } = (await again.json()) as { hash: string };
+      await until(() => webhook(aliceUrl).length === 2);
+      await wait(200);
+      assert.equal(webhook(bobUrl).length, 1);
+
+      const removed = await handle(owner(alice.token, "DELETE", "/members/me/agent"), app);
+      assert.equal(removed.status, 200);
+      assert.deepEqual(await removed.json(), { ok: true });
+      const gone = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
+      assert.equal(await gone.json(), null);
+
+      const third = await envelope(alice, groupId, 3, nextHash);
+      const last = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(third)),
+        app,
+      );
+      assert.equal(last.status, 200);
+      await wait(300);
+      assert.equal(webhook(aliceUrl).length, 2);
+      assert.equal(webhook(bobUrl).length, 1);
+    } finally {
+      deliveryLookup = async () => null;
+    }
+  });
+
+  test("an accepted ticket returns an echo, and a second call does not prepare another", async () => {
+    const alice = person("send-alice");
+    const bob = person("send-bob");
+    const agent = person("send-agent");
+    const now = 1_700_000_000;
+    const calls: { from: string; to: string; amount: string }[] = [];
+    const preparer: TransferPreparer = {
+      async prepare(input) {
+        calls.push(input);
+        return { userOpHash: `0x${"cd".repeat(32)}` };
+      },
+    };
+    const sessions = new Map([
+      [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+      [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+    ]);
+    const signers: SignerDirectory = {
+      walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null),
+    };
+    const app = deps(sessions, signers, now, { preparer, pingMs: 30_000 });
+    const { groupId, hash: ticket } = await acceptedTicket(app, alice, bob, "2027-01-01T00:00:00.000Z");
+
+    const requested = await handle(
+      agentCall(agent.secret, agent.signer, "POST", `/groups/${groupId}/rooms/main/strict-send`, JSON.stringify({ ticketHash: `0x${ticket}` }), now, "12".repeat(16)),
+      app,
+    );
+    assert.equal(requested.status, 200);
+    const body = (await requested.json()) as {
+      intentId: string;
+      echoHash: string;
+      echoEnvelope: { signer: string; signerSeq: number; prevSelf: string | null; sig?: string; speakerSig?: string; body: Record<string, unknown> };
+    };
+    assert.match(body.intentId, /^snd_[0-9a-f]{16}$/);
+    assert.equal(body.echoHash, envelopeHash(body.echoEnvelope));
+    assert.equal(body.echoEnvelope.signer, agent.signer);
+    assert.equal(body.echoEnvelope.signerSeq, 1);
+    assert.equal(body.echoEnvelope.prevSelf, null);
+    assert.equal(body.echoEnvelope.sig, undefined);
+    assert.equal(body.echoEnvelope.speakerSig, undefined);
+    assert.deepEqual(body.echoEnvelope.body, {
+      kind: "strict-send",
+      ticketHash: `0x${ticket}`,
+      amount: "1000000",
+      counterparty: bob.wallet,
+      userOpHash: `0x${"cd".repeat(32)}`,
+    });
+    assert.deepEqual(calls, [{ from: alice.wallet, to: bob.wallet, amount: "1000000" }]);
+
+    const again = await handle(
+      agentCall(agent.secret, agent.signer, "POST", `/groups/${groupId}/rooms/main/strict-send`, JSON.stringify({ ticketHash: ticket }), now, "13".repeat(16)),
+      app,
+    );
+    assert.equal(again.status, 409);
+    assert.equal(await errorCode(again), "intent_pending");
+    assert.equal(calls.length, 1);
+  });
+
+  test("a strict send is refused without an intent when the ticket cannot be paid", async () => {
+    const alice = person("refuse-alice");
+    const bob = person("refuse-bob");
+    const carol = person("refuse-carol");
+    const outsider = person("refuse-out");
+    const now = 1_700_000_000;
+    let prepared = 0;
+    const preparer: TransferPreparer = {
+      async prepare() {
+        prepared += 1;
+        return { userOpHash: `0x${"cd".repeat(32)}` };
+      },
+    };
+    const sessions = new Map(
+      [alice, bob, carol, outsider].map((who) => [who.token, { wallet: who.wallet, signer: who.signer }]),
+    );
+    const app = deps(sessions, { walletForSigner: async () => null }, now, { preparer, pingMs: 30_000 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    for (const member of [bob, carol]) {
+      const added = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: member.checksum })),
+        app,
+      );
+      assert.equal(added.status, 200);
+    }
+    const path = `/groups/${groupId}/rooms/main/strict-send`;
+
+    const missing = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${"ab".repeat(32)}` })), app);
+    assert.equal(missing.status, 404);
+    assert.equal(await errorCode(missing), "ticket_not_found");
+
+    const open = await postTicket(app, alice, groupId, 1, null, "2027-01-01T00:00:00.000Z");
+    const unsigned = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${open.hash}` })), app);
+    assert.equal(unsigned.status, 400);
+    assert.equal(await errorCode(unsigned), "ticket_not_signed");
+
+    const lapsed = await postTicket(app, alice, groupId, 2, open.prev, "2020-01-01T00:00:00.000Z");
+    const expired = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${lapsed.hash}` })), app);
+    assert.equal(expired.status, 409);
+    const expiredBody = (await expired.json()) as { error: { code: string; state: string } };
+    assert.equal(expiredBody.error.code, "ticket_not_accepted");
+    assert.equal(expiredBody.error.state, "Expired");
+
+    const paid = await acceptedTicket(app, alice, bob, "2027-06-01T00:00:00.000Z", groupId, 3, lapsed.prev);
+    const paidPost = await handle(
+      owner(
+        alice.token,
+        "POST",
+        `/groups/${groupId}/rooms/main/messages`,
+        JSON.stringify(
+          await envelope(alice, groupId, 4, paid.prev, {
+            kind: "spitshake",
+            ticketHash: `0x${paid.hash}`,
+            action: "paid",
+            txHash: `0x${"ab".repeat(32)}`,
+            amount: "1000000",
+            to: bob.wallet,
+          }),
+        ),
+      ),
+      app,
+    );
+    assert.equal(paidPost.status, 200, await paidPost.clone().text());
+    const settled = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${paid.hash}` })), app);
+    assert.equal(settled.status, 409);
+    const settledBody = (await settled.json()) as { error: { code: string; state: string } };
+    assert.equal(settledBody.error.code, "ticket_not_accepted");
+    assert.equal(settledBody.error.state, "Paid");
+
+    const live = await acceptedTicket(app, alice, bob, "2027-12-01T00:00:00.000Z");
+    const joined = await handle(
+      owner(alice.token, "POST", `/groups/${live.groupId}/members`, JSON.stringify({ wallet: carol.checksum })),
+      app,
+    );
+    assert.equal(joined.status, 200);
+    const livePath = `/groups/${live.groupId}/rooms/main/strict-send`;
+    const stranger = await handle(owner(carol.token, "POST", livePath, JSON.stringify({ ticketHash: `0x${live.hash}` })), app);
+    assert.equal(stranger.status, 403);
+    assert.equal(await errorCode(stranger), "not_a_party");
+
+    const denied = await handle(owner(outsider.token, "POST", livePath, JSON.stringify({ ticketHash: `0x${live.hash}` })), app);
+    assert.equal(denied.status, 403);
+    assert.equal(await errorCode(denied), "not_member");
+    assert.equal(prepared, 0);
+    const rows = await db.query<{ n: number | string }>(
+      `select count(*)::int as n from dr_send_intents where group_id = $1`,
+      [groupId],
+    );
+    assert.equal(Number(rows.rows[0]?.n), 0);
+  });
 });
+
+async function ticketSignature(who: ReturnType<typeof person>, fields: TicketFields): Promise<string> {
+  return wrapKernelSignature(
+    await who.account.signTypedData({
+      domain: {
+        name: KERNEL_DOMAIN_NAME,
+        version: KERNEL_DOMAIN_VERSION,
+        chainId: BASE_CHAIN_ID,
+        verifyingContract: getAddress(who.checksum),
+      },
+      types: { Kernel: [{ name: "hash", type: "bytes32" }] },
+      primaryType: "Kernel",
+      message: { hash: ticketDigest(fields) },
+    }),
+  );
+}
+
+function bet(partyA: string, nonce: string): TicketFields {
+  return {
+    nonce,
+    partyA,
+    partyAAmount: 1_000_000n,
+    partyASide: "YES",
+    partyB: "",
+    partyBAmount: 2_000_000n,
+    partyBSide: "NO",
+    proposition: "Mitchell finishes Top 10.",
+    quote: "9",
+    terms: "Ties count.",
+    total: 3_000_000n,
+  };
+}
+
+async function postTicket(
+  app: HttpDeps,
+  who: ReturnType<typeof person>,
+  groupId: string,
+  signerSeq: number,
+  prevSelf: string | null,
+  expiresAt: string,
+  prior: { party: string; address: string; signature: string }[] = [],
+  action: "offer" | "accept" = "offer",
+): Promise<{ hash: string; prev: string; fields: TicketFields }> {
+  const fields = bet(action === "accept" ? prior[0]?.address ?? who.wallet : who.wallet, `${signerSeq.toString(16).padStart(2, "0")}${"cd".repeat(15)}`);
+  const signature = await ticketSignature(who, fields);
+  const signatures = [...prior, { party: action === "offer" ? "A" : "B", address: who.wallet, signature }];
+  const posted = await handle(
+    owner(
+      who.token,
+      "POST",
+      `/groups/${groupId}/rooms/main/messages`,
+      JSON.stringify(
+        await envelope(who, groupId, signerSeq, prevSelf, {
+          kind: "spitshake",
+          ticketHash: `0x${ticketHash(fields)}`,
+          action,
+          fields: {
+            ...fields,
+            partyAAmount: Number(fields.partyAAmount),
+            partyBAmount: Number(fields.partyBAmount),
+            total: Number(fields.total),
+          },
+          signatures,
+          expiresAt,
+        }),
+      ),
+    ),
+    app,
+  );
+  assert.equal(posted.status, 200, await posted.clone().text());
+  const { hash } = (await posted.json()) as { hash: string };
+  return { hash: ticketHash(fields), prev: hash, fields };
+}
+
+async function acceptedTicket(
+  app: HttpDeps,
+  alice: ReturnType<typeof person>,
+  bob: ReturnType<typeof person>,
+  expiresAt: string,
+  existingGroup?: string,
+  aliceSeq = 1,
+  alicePrev: string | null = null,
+): Promise<{ groupId: string; hash: string; prev: string }> {
+  let groupId = existingGroup;
+  if (!groupId) {
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    groupId = ((await created.json()) as { groupId: string }).groupId;
+    const added = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: bob.checksum })),
+      app,
+    );
+    assert.equal(added.status, 200);
+  }
+  const offer = await postTicket(app, alice, groupId, aliceSeq, alicePrev, expiresAt);
+  const signature = await ticketSignature(bob, offer.fields);
+  const accept = await handle(
+    owner(
+      bob.token,
+      "POST",
+      `/groups/${groupId}/rooms/main/messages`,
+      JSON.stringify(
+        await envelope(bob, groupId, 1, null, {
+          kind: "spitshake",
+          ticketHash: `0x${offer.hash}`,
+          action: "accept",
+          fields: {
+            ...offer.fields,
+            partyAAmount: Number(offer.fields.partyAAmount),
+            partyBAmount: Number(offer.fields.partyBAmount),
+            total: Number(offer.fields.total),
+          },
+          signatures: [
+            {
+              party: "A",
+              address: alice.wallet,
+              signature: await ticketSignature(alice, offer.fields),
+            },
+            { party: "B", address: bob.wallet, signature },
+          ],
+          expiresAt,
+        }),
+      ),
+    ),
+    app,
+  );
+  assert.equal(accept.status, 200, await accept.clone().text());
+  return { groupId, hash: offer.hash, prev: offer.prev };
+}

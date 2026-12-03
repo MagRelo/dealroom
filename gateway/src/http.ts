@@ -6,6 +6,8 @@ import { roomParties } from "@dealroom/protocol";
 import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
+import { type QuorumSource } from "./quorum";
+import { openStrictSend, type TransferPreparer } from "./strict-send";
 import { subscribeStream, type NotifyHub } from "./subscribe";
 
 export type Database = Sql & Queryable;
@@ -15,6 +17,8 @@ export type HttpDeps = {
   sessions: SessionSource;
   signers: SignerDirectory;
   hub?: NotifyHub;
+  quorums?: QuorumSource;
+  preparer?: TransferPreparer;
   now?: () => number;
   pingMs?: number;
 };
@@ -44,7 +48,11 @@ type Route =
   | { name: "get-messages"; groupId: string; room: string }
   | { name: "head"; groupId: string; room: string }
   | { name: "subscribe"; groupId: string; room: string }
+  | { name: "strict-send"; groupId: string; room: string }
   | { name: "revoke" }
+  | { name: "connect-agent" }
+  | { name: "read-agent" }
+  | { name: "delete-agent" }
   | { name: "rooms" };
 
 export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
@@ -81,17 +89,24 @@ async function dispatch(
   if (route.name === "remove-member") return removeMember(sql, actor, route.groupId, route.wallet);
   if (route.name === "rooms") return listRooms(sql, actor);
   if (route.name === "revoke") return revokeSigner(deps, actor, body);
+  if (route.name === "connect-agent") return connectAgent(deps, actor, body);
+  if (route.name === "read-agent") return readAgent(sql, actor);
+  if (route.name === "delete-agent") return deleteAgent(sql, actor);
   const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
   if (access !== "ok") return access;
   if (route.name === "post-message") return postMessage(sql, actor, route.groupId, route.room, body);
   if (route.name === "head") return roomHead(sql, route.groupId, route.room);
   if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
+  if (route.name === "strict-send") return strictSend(deps, actor, route.groupId, route.room, body);
   return readMessages(sql, route.groupId, route.room, url);
 }
 
 function match(method: string, pathname: string): Route | null {
   if (method === "GET" && pathname === "/rooms") return { name: "rooms" };
   if (method === "POST" && pathname === "/signers/revoke") return { name: "revoke" };
+  if (pathname === "/members/me/agent" && method === "POST") return { name: "connect-agent" };
+  if (pathname === "/members/me/agent" && method === "GET") return { name: "read-agent" };
+  if (pathname === "/members/me/agent" && method === "DELETE") return { name: "delete-agent" };
   if (method === "POST" && pathname === "/groups") return { name: "create-group" };
   const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
   if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
@@ -99,6 +114,8 @@ function match(method: string, pathname: string): Route | null {
   if (method === "DELETE" && removal?.[1] && removal[2]) {
     return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
   }
+  const send = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send$`).exec(pathname);
+  if (method === "POST" && send?.[1] && send[2]) return { name: "strict-send", groupId: send[1], room: send[2] };
   const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head|subscribe)$`).exec(pathname);
   if (!room?.[1] || !room[2] || !room[3]) return null;
   if (room[3] === "messages" && method === "POST") {
@@ -206,6 +223,25 @@ async function readMessages(sql: Database, groupId: string, room: string, url: U
   return json(200, { messages, nextAfter });
 }
 
+async function strictSend(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  body: string,
+): Promise<Response> {
+  const result = await openStrictSend(deps.sql, {
+    groupId,
+    room,
+    wallet: actor.wallet,
+    signer: actor.signer,
+    body,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+    ...(deps.preparer === undefined ? {} : { preparer: deps.preparer }),
+  });
+  return json(result.status, result.body);
+}
+
 async function openSubscribe(
   deps: HttpDeps,
   actor: Actor,
@@ -234,6 +270,88 @@ function cursor(raw: string | null): number | "bad" {
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0) return "bad";
   return value;
+}
+
+const AGENT_KEY = /^0x04[0-9a-f]{128}$/;
+
+async function connectAgent(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const parsed = agentBody(body);
+  if ("error" in parsed) return json(400, { error: { code: "invalid_query", message: parsed.error } });
+  const existing = await deps.sql.query<{ wallet: string; agent_public_key: string }>(
+    `select wallet, agent_public_key from dr_endpoints where wallet = $1 or agent_public_key = $2`,
+    [actor.wallet, parsed.agentPublicKey],
+  );
+  if (existing.rows.length > 0) {
+    const message = existing.rows.some((row) => row.wallet === actor.wallet)
+      ? "this member already has an endpoint"
+      : "agent key is already connected";
+    return json(409, { error: { code: "conflict", message } });
+  }
+  if (!deps.quorums) return json(500, { error: { code: "forbidden", message: "quorum source is not configured" } });
+  const { quorumId } = await deps.quorums.createKeyQuorum(parsed.agentPublicKey);
+  try {
+    await deps.sql.query(
+      `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+      [actor.wallet, parsed.endpointUrl, parsed.agentPublicKey, quorumId],
+    );
+  } catch (error) {
+    if (!isUnique(error)) throw error;
+    return json(409, { error: { code: "conflict", message: "agent key is already connected" } });
+  }
+  return json(200, {
+    quorumId,
+    agentPublicKey: parsed.agentPublicKey,
+    endpointUrl: parsed.endpointUrl,
+  });
+}
+
+async function readAgent(sql: Database, actor: Actor): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await sql.query<{ endpoint_url: string; agent_public_key: string; quorum_id: string | null }>(
+    `select endpoint_url, agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
+    [actor.wallet],
+  );
+  const row = result.rows[0];
+  if (!row) return json(200, null);
+  return json(200, { quorumId: row.quorum_id, agentPublicKey: row.agent_public_key, endpointUrl: row.endpoint_url });
+}
+
+async function deleteAgent(sql: Database, actor: Actor): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  await sql.query(`delete from dr_endpoints where wallet = $1`, [actor.wallet]);
+  return json(200, { ok: true });
+}
+
+function agentBody(body: string): { agentPublicKey: string; endpointUrl: string } | { error: string } {
+  let parsed: { agentPublicKey?: unknown; endpointUrl?: unknown };
+  try {
+    parsed = JSON.parse(body) as { agentPublicKey?: unknown; endpointUrl?: unknown };
+  } catch {
+    return { error: "body must be json" };
+  }
+  if (typeof parsed.agentPublicKey !== "string" || !AGENT_KEY.test(parsed.agentPublicKey.toLowerCase())) {
+    return { error: "agentPublicKey must be an uncompressed P-256 key" };
+  }
+  const endpointUrl = absoluteHttpUrl(parsed.endpointUrl);
+  if (endpointUrl === null) return { error: "endpointUrl must be an absolute http(s) url" };
+  return { agentPublicKey: parsed.agentPublicKey.toLowerCase(), endpointUrl };
+}
+
+function absoluteHttpUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function isUnique(error: unknown): boolean {
+  return error !== null && typeof error === "object" && "code" in error && error.code === "23505";
 }
 
 async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
