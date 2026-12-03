@@ -20,3 +20,14 @@ export {
   type KernelDomain,
   type UserOpParts,
 } from "./kernel";
+export {
+  checkChain,
+  checkEnvelopeShape,
+  envelopeHash,
+  roomParties,
+  speakerSigValid,
+  type ChainCode,
+  type ChainHead,
+  type Envelope,
+  type EnvelopeBody,
+} from "./envelope";
