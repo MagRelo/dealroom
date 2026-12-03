@@ -19,7 +19,7 @@ import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
 import { Deliverer, type Poster } from "../../src/deliver";
 import { type QuorumSource } from "../../src/quorum";
-import { type TransferPreparer } from "../../src/strict-send";
+import { type EchoSigner, type TransferPreparer, type UserOpSubmitter } from "../../src/strict-send";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
 
@@ -106,7 +106,13 @@ function deps(
   sessions: Map<string, { wallet: string; signer: string }>,
   signers: SignerDirectory,
   now?: number,
-  options?: { pingMs?: number; quorums?: QuorumSource; preparer?: TransferPreparer },
+  options?: {
+    pingMs?: number;
+    quorums?: QuorumSource;
+    preparer?: TransferPreparer;
+    echoSigner?: EchoSigner;
+    submitter?: UserOpSubmitter;
+  },
 ): HttpDeps {
   return {
     sql: db,
@@ -117,6 +123,8 @@ function deps(
     ...(options?.pingMs === undefined ? {} : { pingMs: options.pingMs }),
     ...(options?.quorums === undefined ? {} : { quorums: options.quorums }),
     ...(options?.preparer === undefined ? {} : { preparer: options.preparer }),
+    ...(options?.echoSigner === undefined ? {} : { echoSigner: options.echoSigner }),
+    ...(options?.submitter === undefined ? {} : { submitter: options.submitter }),
   };
 }
 
@@ -983,7 +991,230 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     );
     assert.equal(Number(rows.rows[0]?.n), 0);
   });
+
+  test("confirm appends the echo and a repeat does not submit again", async () => {
+    const alice = person("confirm-alice");
+    const bob = person("confirm-bob");
+    const agent = person("confirm-agent");
+    const now = 1_700_002_000;
+    const signed: string[] = [];
+    const submitted: string[] = [];
+    const echoSigner = kernelEchoSigner(alice, signed);
+    const submitter: UserOpSubmitter = {
+      async submit(input) {
+        submitted.push(input.userOpHash);
+        return { userOpHash: input.userOpHash, txHash: `0x${"ab".repeat(32)}` };
+      },
+    };
+    const opened = await openIntent(alice, bob, agent, now, "30", { echoSigner, submitter });
+    const speakerSig = speak(agent.secret, opened.echoHash);
+    const path = `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`;
+    const confirmed = await handle(
+      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ speakerSig }), now, "31".repeat(16)),
+      opened.app,
+    );
+    assert.equal(confirmed.status, 200);
+    const body = (await confirmed.json()) as { userOpHash: string; txHash?: string; echoSeq: number; echoHash: string };
+    assert.equal(body.echoHash, opened.echoHash);
+    assert.equal(body.userOpHash, `0x${"ce".repeat(32)}`);
+    assert.equal(body.txHash, `0x${"ab".repeat(32)}`);
+    assert.equal(body.echoSeq > 0, true);
+    assert.deepEqual(signed, [opened.echoHash]);
+    assert.deepEqual(submitted, [`0x${"ce".repeat(32)}`]);
+
+    const listed = await handle(owner(alice.token, "GET", `/groups/${opened.groupId}/rooms/main/messages`), opened.app);
+    const messages = ((await listed.json()) as { messages: { seq: number; envelope: { signer: string; signerSeq: number; body: Record<string, unknown> } }[] }).messages;
+    const echo = messages.find((message) => message.seq === body.echoSeq);
+    assert.equal(echo?.envelope.signer, agent.signer);
+    assert.equal(echo?.envelope.signerSeq, 1);
+    assert.equal(echo.envelope.body.kind, "strict-send");
+    assert.equal(echo.envelope.body.txHash, undefined);
+    assert.equal(await intentStatus(opened.intentId), "submitted");
+
+    const again = await handle(
+      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ speakerSig }), now, "32".repeat(16)),
+      opened.app,
+    );
+    assert.equal(again.status, 200);
+    assert.equal(((await again.json()) as { echoSeq: number }).echoSeq, body.echoSeq);
+    assert.equal(submitted.length, 1);
+    assert.equal(signed.length, 1);
+  });
+
+  test("a bad speaker signature stays pending and does not submit", async () => {
+    const alice = person("badsig-alice");
+    const bob = person("badsig-bob");
+    const agent = person("badsig-agent");
+    const now = 1_700_002_100;
+    let calls = 0;
+    const opened = await openIntent(alice, bob, agent, now, "37", {
+      echoSigner: { async signEcho() { calls += 1; return "0x" as Hex; } },
+      submitter: { async submit() { calls += 1; return { userOpHash: "0x" }; } },
+    });
+    const denied = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ speakerSig: `0x${"11".repeat(64)}` }),
+        now,
+        "33".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(denied.status, 400);
+    assert.equal(await errorCode(denied), "invalid_speaker_sig");
+    assert.equal(calls, 0);
+    assert.equal(await intentStatus(opened.intentId), "pending");
+  });
+
+  test("a failed submission marks the intent failed and a new step 1 is allowed", async () => {
+    const alice = person("fail-alice");
+    const bob = person("fail-bob");
+    const agent = person("fail-agent");
+    const now = 1_700_002_200;
+    const opened = await openIntent(alice, bob, agent, now, "38", {
+      echoSigner: kernelEchoSigner(alice, []),
+      submitter: { async submit() { throw new Error("bundler down"); } },
+    });
+    const denied = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        now,
+        "34".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(denied.status, 502);
+    assert.equal(await errorCode(denied), "send_failed");
+    assert.equal(await intentStatus(opened.intentId), "failed");
+    const echoes = await db.query(
+      `select 1 from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'strict-send'`,
+      [opened.groupId],
+    );
+    assert.equal(echoes.rows.length, 0);
+
+    const again = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send`,
+        JSON.stringify({ ticketHash: `0x${opened.ticket}` }),
+        now,
+        "35".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(again.status, 200);
+  });
+
+  test("an intent older than five minutes is expired", async () => {
+    const alice = person("old-alice");
+    const bob = person("old-bob");
+    const agent = person("old-agent");
+    const now = 1_700_002_300;
+    let calls = 0;
+    const opened = await openIntent(alice, bob, agent, now, "39", {
+      echoSigner: { async signEcho() { calls += 1; return "0x" as Hex; } },
+      submitter: { async submit() { calls += 1; return { userOpHash: "0x" }; } },
+    });
+    const later = deps(
+      new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]),
+      { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
+      now + 301,
+      { preparer: opened.preparer, echoSigner: opened.echoSigner, submitter: opened.submitter, pingMs: 30_000 },
+    );
+    const expired = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        now + 301,
+        "36".repeat(16),
+      ),
+      later,
+    );
+    assert.equal(expired.status, 409);
+    assert.equal(await errorCode(expired), "intent_expired");
+    assert.equal(calls, 0);
+    assert.equal(await intentStatus(opened.intentId), "expired");
+  });
 });
+
+function speak(secret: Uint8Array, hash: string): string {
+  return toHex(p256.sign(hexToBytes(hash as Hex), secret, { prehash: false }).toBytes("compact"));
+}
+
+function kernelEchoSigner(who: ReturnType<typeof person>, calls: string[]): EchoSigner {
+  return {
+    async signEcho({ digest }) {
+      calls.push(digest);
+      return wrapKernelSignature(
+        await who.account.signTypedData({
+          domain: {
+            name: KERNEL_DOMAIN_NAME,
+            version: KERNEL_DOMAIN_VERSION,
+            chainId: BASE_CHAIN_ID,
+            verifyingContract: getAddress(who.checksum),
+          },
+          types: { Kernel: [{ name: "hash", type: "bytes32" }] },
+          primaryType: "Kernel",
+          message: { hash: digest },
+        }),
+      );
+    },
+  };
+}
+
+async function intentStatus(id: string): Promise<string> {
+  const result = await db.query<{ status: string }>(`select status from dr_send_intents where id = $1`, [id]);
+  return result.rows[0]?.status ?? "";
+}
+
+async function openIntent(
+  alice: ReturnType<typeof person>,
+  bob: ReturnType<typeof person>,
+  agent: ReturnType<typeof person>,
+  now: number,
+  stepNonce: string,
+  extra: { echoSigner: EchoSigner; submitter: UserOpSubmitter },
+) {
+  const preparer: TransferPreparer = { async prepare() { return { userOpHash: `0x${"ce".repeat(32)}` }; } };
+  const sessions = new Map([
+    [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+    [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+  ]);
+  const app = deps(
+    sessions,
+    { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
+    now,
+    { preparer, echoSigner: extra.echoSigner, submitter: extra.submitter, pingMs: 30_000 },
+  );
+  const { groupId, hash } = await acceptedTicket(app, alice, bob, "2027-01-01T00:00:00.000Z");
+  const requested = await handle(
+    agentCall(
+      agent.secret,
+      agent.signer,
+      "POST",
+      `/groups/${groupId}/rooms/main/strict-send`,
+      JSON.stringify({ ticketHash: `0x${hash}` }),
+      now,
+      `${stepNonce.padStart(2, "0")}`.padEnd(32, "a"),
+    ),
+    app,
+  );
+  assert.equal(requested.status, 200, await requested.clone().text());
+  const opened = (await requested.json()) as { intentId: string; echoHash: string };
+  return { app, groupId, ticket: hash, ...opened, preparer, ...extra };
+}
 
 async function ticketSignature(who: ReturnType<typeof person>, fields: TicketFields): Promise<string> {
   return wrapKernelSignature(

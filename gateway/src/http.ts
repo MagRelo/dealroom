@@ -7,7 +7,7 @@ import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
 import { type QuorumSource } from "./quorum";
-import { openStrictSend, type TransferPreparer } from "./strict-send";
+import { confirmStrictSend, openStrictSend, type EchoSigner, type TransferPreparer, type UserOpSubmitter } from "./strict-send";
 import { subscribeStream, type NotifyHub } from "./subscribe";
 
 export type Database = Sql & Queryable;
@@ -19,6 +19,8 @@ export type HttpDeps = {
   hub?: NotifyHub;
   quorums?: QuorumSource;
   preparer?: TransferPreparer;
+  echoSigner?: EchoSigner;
+  submitter?: UserOpSubmitter;
   now?: () => number;
   pingMs?: number;
 };
@@ -49,6 +51,7 @@ type Route =
   | { name: "head"; groupId: string; room: string }
   | { name: "subscribe"; groupId: string; room: string }
   | { name: "strict-send"; groupId: string; room: string }
+  | { name: "confirm-send"; groupId: string; room: string; intentId: string }
   | { name: "revoke" }
   | { name: "connect-agent" }
   | { name: "read-agent" }
@@ -98,6 +101,9 @@ async function dispatch(
   if (route.name === "head") return roomHead(sql, route.groupId, route.room);
   if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
   if (route.name === "strict-send") return strictSend(deps, actor, route.groupId, route.room, body);
+  if (route.name === "confirm-send") {
+    return confirmSend(deps, actor, route.groupId, route.room, route.intentId, body);
+  }
   return readMessages(sql, route.groupId, route.room, url);
 }
 
@@ -113,6 +119,10 @@ function match(method: string, pathname: string): Route | null {
   const removal = new RegExp(`^/groups/(${GROUP})/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
   if (method === "DELETE" && removal?.[1] && removal[2]) {
     return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
+  }
+  const confirm = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send/(snd_[0-9a-f]{16})/confirm$`).exec(pathname);
+  if (method === "POST" && confirm?.[1] && confirm[2] && confirm[3]) {
+    return { name: "confirm-send", groupId: confirm[1], room: confirm[2], intentId: confirm[3] };
   }
   const send = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send$`).exec(pathname);
   if (method === "POST" && send?.[1] && send[2]) return { name: "strict-send", groupId: send[1], room: send[2] };
@@ -238,6 +248,28 @@ async function strictSend(
     body,
     now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
     ...(deps.preparer === undefined ? {} : { preparer: deps.preparer }),
+  });
+  return json(result.status, result.body);
+}
+
+async function confirmSend(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  intentId: string,
+  body: string,
+): Promise<Response> {
+  const result = await confirmStrictSend(deps.sql, {
+    groupId,
+    room,
+    intentId,
+    wallet: actor.wallet,
+    signer: actor.signer,
+    body,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+    ...(deps.echoSigner === undefined ? {} : { echoSigner: deps.echoSigner }),
+    ...(deps.submitter === undefined ? {} : { submitter: deps.submitter }),
   });
   return json(result.status, result.body);
 }

@@ -1,16 +1,40 @@
 /**
- * Step 1 of the strict send. The fold decides. A passing check stores a
- * pending intent and returns the echo envelope. Nothing is signed or submitted.
+ * Strict send. Step 1 stores a pending echo. Confirm checks the caller's
+ * signature, submits the already-quoted user operation, and appends the echo.
  */
-import { envelopeHash } from "@dealroom/protocol";
-import { type Queryable } from "./log";
+import { checkChain, envelopeHash, speakerSigValid } from "@dealroom/protocol";
+import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
 import { foldTicket, type FoldMessage } from "./spitshake-fold";
+import { type Hex } from "viem";
 
 const TICKET = /^(?:0x)?([0-9a-fA-F]{64})$/;
 const INTENT_TTL_SECONDS = 300;
 
 export type TransferPreparer = {
   prepare(input: { from: string; to: string; amount: string }): Promise<{ userOpHash: string }>;
+};
+
+export type EchoSigner = {
+  signEcho(input: { wallet: string; digest: Hex }): Promise<Hex>;
+};
+
+export type UserOpSubmitter = {
+  submit(input: { userOpHash: string }): Promise<{ userOpHash: string; txHash?: string }>;
+};
+
+const APPEND_STATUS: Record<AppendCode, number> = {
+  invalid_envelope: 400,
+  invalid_sig: 400,
+  wrong_signer: 403,
+  not_member: 403,
+  unknown_room: 404,
+  seq_gap: 409,
+  prev_mismatch: 409,
+  missing_speaker_sig: 400,
+  invalid_speaker_sig: 400,
+  body_too_large: 413,
+  duplicate_seq: 409,
+  duplicate_hash: 409,
 };
 
 export type StrictSendResult = {
@@ -128,6 +152,166 @@ export async function openStrictSend(
     ],
   );
   return { status: 200, body: { intentId, echoHash, echoEnvelope } };
+}
+
+type IntentRow = {
+  id: string;
+  status: string;
+  group_id: string;
+  room: string;
+  requester_wallet: string;
+  requester_signer: string;
+  echo_envelope: unknown;
+  echo_hash: string;
+  user_op_hash: string | null;
+  tx_hash: string | null;
+  echo_seq: number | string | null;
+  expired: boolean;
+};
+
+export async function confirmStrictSend(
+  sql: Sql & Queryable,
+  input: {
+    groupId: string;
+    room: string;
+    intentId: string;
+    wallet: string;
+    signer: string;
+    body: string;
+    now: number;
+    echoSigner?: EchoSigner;
+    submitter?: UserOpSubmitter;
+  },
+): Promise<StrictSendResult> {
+  const found = await sql.query<IntentRow>(
+    `select id, status, group_id, room, requester_wallet, requester_signer, echo_envelope,
+            encode(echo_hash, 'hex') as echo_hash, user_op_hash, tx_hash, echo_seq,
+            expires_at <= to_timestamp($4) as expired
+     from dr_send_intents
+     where id = $1 and group_id = $2 and room = $3`,
+    [input.intentId, input.groupId, input.room, input.now],
+  );
+  const intent = found.rows[0];
+  if (!intent) return refuse(404, "unknown_intent", "strict send was not found");
+  if (intent.requester_wallet !== input.wallet.toLowerCase() || intent.requester_signer !== input.signer) {
+    return refuse(403, "forbidden", "signer does not match the intent");
+  }
+  if (intent.status === "submitted" && intent.echo_seq !== null) {
+    return submittedResult(intent, Number(intent.echo_seq));
+  }
+  if (intent.status === "submitted") return landEcho(sql, intent, envelopeRecord(intent.echo_envelope));
+  if (intent.status === "expired" || (intent.status === "pending" && intent.expired)) {
+    if (intent.status === "pending") await sql.query(`update dr_send_intents set status = 'expired' where id = $1`, [intent.id]);
+    return refuse(409, "intent_expired", "strict send expired");
+  }
+  if (intent.status !== "pending") return refuse(409, "send_failed", "strict send failed");
+
+  let speakerSig: unknown;
+  try {
+    speakerSig = (JSON.parse(input.body) as { speakerSig?: unknown }).speakerSig;
+  } catch {
+    return refuse(400, "invalid_speaker_sig", "speakerSig is required");
+  }
+  const echoHash = `0x${intent.echo_hash}` as Hex;
+  if (typeof speakerSig !== "string" || !speakerSigValid(echoHash, speakerSig, intent.requester_signer)) {
+    return refuse(400, "invalid_speaker_sig", "speakerSig is not a signature by signer");
+  }
+
+  const echo = envelopeRecord(intent.echo_envelope);
+  const head = await signerHead(sql, input.groupId, input.room, intent.requester_signer);
+  const chain = checkChain(
+    { signerSeq: Number(echo.signerSeq), prevSelf: typeof echo.prevSelf === "string" ? echo.prevSelf : null },
+    head,
+  );
+  if (!chain.ok) {
+    await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
+    return refuse(409, chain.code, chain.message);
+  }
+  if (!input.echoSigner || !input.submitter) return refuse(500, "forbidden", "strict send is not configured");
+
+  let sig: Hex;
+  try {
+    sig = await input.echoSigner.signEcho({ wallet: intent.requester_wallet, digest: echoHash });
+  } catch {
+    await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
+    return refuse(502, "sign_failed", "echo signature failed");
+  }
+  let submitted: { userOpHash: string; txHash?: string };
+  try {
+    submitted = await input.submitter.submit({ userOpHash: intent.user_op_hash ?? "" });
+  } catch {
+    await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
+    return refuse(502, "send_failed", "submission failed");
+  }
+  const signed = { ...echo, sig, speakerSig };
+  await sql.query(
+    `update dr_send_intents
+     set status = 'submitted', user_op_hash = $2, tx_hash = $3, echo_envelope = $4::jsonb
+     where id = $1`,
+    [intent.id, submitted.userOpHash, submitted.txHash ?? null, JSON.stringify(signed)],
+  );
+  return landEcho(sql, { ...intent, user_op_hash: submitted.userOpHash, tx_hash: submitted.txHash ?? null }, signed);
+}
+
+function submittedResult(intent: IntentRow, echoSeq: number): StrictSendResult {
+  const body: Record<string, unknown> = {
+    userOpHash: intent.user_op_hash,
+    echoSeq,
+    echoHash: `0x${intent.echo_hash}`,
+  };
+  if (intent.tx_hash) body.txHash = intent.tx_hash;
+  return { status: 200, body };
+}
+
+async function landEcho(sql: Sql & Queryable, intent: IntentRow, envelope: Record<string, unknown>): Promise<StrictSendResult> {
+  const appended = await appendMessage(sql, {
+    groupId: intent.group_id,
+    room: intent.room,
+    envelope,
+    actor: { wallet: intent.requester_wallet, signer: intent.requester_signer },
+  });
+  let seq: number;
+  if ("error" in appended) {
+    if (appended.error.code !== "duplicate_hash") {
+      return refuse(APPEND_STATUS[appended.error.code], appended.error.code, appended.error.message);
+    }
+    const existing = await sql.query<{ seq: number | string }>(
+      `select seq from dr_messages where hash = decode($1, 'hex')`,
+      [intent.echo_hash],
+    );
+    const found = existing.rows[0];
+    if (!found) return refuse(409, "duplicate_hash", appended.error.message);
+    seq = Number(found.seq);
+  } else {
+    seq = appended.seq;
+  }
+  await sql.query(`update dr_send_intents set echo_seq = $2 where id = $1`, [intent.id, seq]);
+  return submittedResult(intent, seq);
+}
+
+function envelopeRecord(value: unknown): Record<string, unknown> {
+  const parsed = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("echo envelope is not an object");
+  return parsed as Record<string, unknown>;
+}
+
+async function signerHead(
+  sql: Queryable,
+  groupId: string,
+  room: string,
+  signer: string,
+): Promise<{ signerSeq: number; hash: string } | null> {
+  const result = await sql.query<{ signer_seq: number | string; hash: string }>(
+    `select signer_seq, encode(hash, 'hex') as hash
+     from dr_messages
+     where group_id = $1 and room = $2 and signer = $3
+     order by signer_seq desc
+     limit 1`,
+    [groupId, room, signer],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return { signerSeq: Number(row.signer_seq), hash: `0x${row.hash}` };
 }
 
 function toMessage(row: { seq: number | string; wallet: string | null; envelope: unknown }): FoldMessage {
