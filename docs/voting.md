@@ -65,7 +65,7 @@ The phone sends the ballot to ingest on a **separate route** from ordinary appen
 The ingest then:
 
 1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the vote is in the option range.
-2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3) measurements).
+2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/dealroom/issues/3) measurements).
 3. Inserts the nullifier into a Postgres table with a unique constraint on `(poll_id, nullifier)`. That table takes the place of a contract's nullifier set. A second insert with the same pair is a double vote and is rejected.
 4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
 
@@ -117,7 +117,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 
 Offchain verification has no gas cost. A 50-person poll does not need a funded relayer or a Base transaction.
 
-Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/lightforest-agents/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
+Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/dealroom/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
 
 ## Next steps (nothing deployed)
 
