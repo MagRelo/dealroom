@@ -37,16 +37,15 @@ function client(verified = true): PrivyMemberApi {
   };
 }
 
-function rpc(listed: boolean): WalletRpc & { keys: string[] } {
-  const keys: string[] = [];
+function rpc(listed: boolean): WalletRpc & { signatures: string[] } {
+  const signatures: string[] = [];
   return {
-    keys,
-    async signTypedData(input) {
-      keys.push(input.authorizationPrivateKey);
+    signatures,
+    async signTypedData() {
       return "0x01" as Hex;
     },
     async signSecp256k1(input) {
-      keys.push(input.authorizationPrivateKey);
+      signatures.push(input.authorizationSignature);
       return "0x02" as Hex;
     },
     async getWallet() {
@@ -81,7 +80,7 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   await db.close();
 });
 
-test("signing uses the environment authorization key and a missing key stays unwired", async () => {
+test("signing forwards the caller's signature and a missing app id stays unwired", async () => {
   const sql = {
     async query() {
       return { rows: [] };
@@ -91,20 +90,30 @@ test("signing uses the environment authorization key and a missing key stays unw
     },
   };
   const missing = gatewayDeps({ sql, client: client(), rpc: rpc(true) });
-  assert.equal(missing.echoSigner, undefined);
-  assert.equal(missing.userOpSigner, undefined);
+  assert.equal(missing.authorization, undefined);
+  assert.ok(missing.userOpSigner);
   const signer = rpc(true);
   const wired = gatewayDeps({
     sql,
     client: client(),
     rpc: signer,
-    authorizationKey: "env-key",
+    appId: "app-1",
     pimlicoApiKey: "pimlico",
     chain: { code: async () => "0x", nonce: async () => 0n },
   });
   assert.ok(wired.preparer);
   assert.ok(wired.submitter);
-  await wired.echoSigner?.signEcho({ wallet: kernel, digest: `0x${"ab".repeat(32)}` });
-  await wired.userOpSigner?.signUserOp({ wallet: kernel, digest: `0x${"cd".repeat(32)}` });
-  assert.deepEqual(signer.keys, ["env-key", "env-key"]);
+  const hash = `0x${"cd".repeat(32)}` as Hex;
+  const bytes = await wired.authorization?.bytesFor({ wallet: kernel, hash, expiresAtMs: 1_700_000_300_000 });
+  assert.ok(bytes);
+  assert.match(Buffer.from(bytes).toString("utf8"), /secp256k1_sign/);
+  assert.match(Buffer.from(bytes).toString("utf8"), /app-1/);
+  assert.doesNotMatch(Buffer.from(bytes).toString("utf8"), /authorization_private_keys/);
+  await wired.userOpSigner?.signUserOp({
+    wallet: kernel,
+    digest: hash,
+    authorizationSignature: "agent-signature",
+    requestExpiryMs: 1_700_000_300_000,
+  });
+  assert.deepEqual(signer.signatures, ["agent-signature"]);
 });

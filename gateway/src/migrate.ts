@@ -1,5 +1,5 @@
 /**
- * Applies gateway/sql/001 through 006. The server does not run this.
+ * Applies gateway/sql/001 through 007. The server does not run this.
  */
 import { readFile } from "node:fs/promises";
 import pg from "pg";
@@ -11,6 +11,7 @@ const FILES = [
   "004_send_intents.sql",
   "005_scores.sql",
   "006_user_op.sql",
+  "007_authorization.sql",
 ];
 
 const connectionString = process.env.DATABASE_URL;

@@ -1,7 +1,8 @@
 /**
- * Privy adapter for WalletRpc. Passes the quorum key as authorization_context.
- * wallets().get has the signer list. The delegated flag is on the user's
- * embedded-wallet account, looked up by the wallet address.
+ * Privy adapter for WalletRpc. Forwards a signature the caller already
+ * produced. It does not take a private key. wallets().get has the signer
+ * list. The delegated flag is on the user's embedded-wallet account, looked
+ * up by the wallet address.
  */
 import { type PrivyClient } from "@privy-io/node";
 import { isHex, type Hex } from "viem";
@@ -28,16 +29,16 @@ type PrivyWalletApi = {
       signTypedData(
         walletId: string,
         input: {
-          authorization_context?: { authorization_private_keys?: string[] };
-          idempotency_key?: string;
+          authorization_context?: { signatures?: string[] };
+          request_expiry?: number;
           params: { typed_data: KernelTypedData };
         },
       ): Promise<{ signature: string }>;
       signSecp256k1(
         walletId: string,
         input: {
-          authorization_context?: { authorization_private_keys?: string[] };
-          idempotency_key?: string;
+          authorization_context?: { signatures?: string[] };
+          request_expiry?: number;
           params: { hash: Hex };
         },
       ): Promise<{ signature: string }>;
@@ -53,10 +54,10 @@ type PrivyWalletApi = {
 const privyWalletApiOk: PrivyClient extends PrivyWalletApi ? true : never = true;
 void privyWalletApiOk;
 
-function authorization(privateKey: string) {
+function authorization(signature: string, requestExpiryMs: number) {
   return {
-    authorization_context: { authorization_private_keys: [privateKey] },
-    idempotency_key: crypto.randomUUID(),
+    authorization_context: { signatures: [signature] },
+    request_expiry: requestExpiryMs,
   };
 }
 
@@ -84,14 +85,14 @@ export function privyWalletRpc(client: PrivyWalletApi): WalletRpc {
   return {
     async signTypedData(input) {
       const { signature } = await client.wallets().ethereum().signTypedData(input.walletId, {
-        ...authorization(input.authorizationPrivateKey),
+        ...authorization(input.authorizationSignature, input.requestExpiryMs),
         params: { typed_data: input.typedData },
       });
       return asSignature(signature, "typed data signature");
     },
     async signSecp256k1(input) {
       const { signature } = await client.wallets().ethereum().signSecp256k1(input.walletId, {
-        ...authorization(input.authorizationPrivateKey),
+        ...authorization(input.authorizationSignature, input.requestExpiryMs),
         params: { hash: input.hash },
       });
       return asSignature(signature, "secp256k1 signature");

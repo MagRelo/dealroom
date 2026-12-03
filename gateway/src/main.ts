@@ -3,7 +3,6 @@
  */
 import { pathToFileURL } from "node:url";
 import { PrivyClient } from "@privy-io/node";
-import { getAddress } from "viem";
 import { type SessionSource, type SignerDirectory } from "./auth";
 import { baseChain } from "./chain";
 import { postgres } from "./db";
@@ -11,13 +10,14 @@ import { Deliverer } from "./deliver";
 import { type Database } from "./http";
 import { pimlicoGateway } from "./pimlico";
 import { embeddedOwner, embeddedWalletId, privyDirectory, privySessions, type PrivyMemberApi } from "./privy-member";
+import { userOpAuthorizationBytes } from "./privy-authorization";
 import { privyQuorumSource } from "./privy-quorum";
 import { privyWalletRpc } from "./privy-wallet";
 import { serve } from "./serve";
 import { NotifyHub } from "./subscribe";
-import { type EchoSigner, type UserOpSigner } from "./strict-send";
+import { type AuthorizationSource, type UserOpSigner } from "./strict-send";
 import { type ChainReader } from "./user-op";
-import { signEnvelope, signUserOp, type WalletRpc } from "./wallet";
+import { signUserOp, type WalletRpc } from "./wallet";
 
 const DEFAULT_RPC = "https://mainnet.base.org";
 
@@ -25,7 +25,7 @@ export function gatewayDeps(input: {
   sql: Database;
   client: PrivyMemberApi;
   rpc: WalletRpc;
-  authorizationKey?: string;
+  appId?: string;
   pimlicoApiKey?: string;
   chain?: ChainReader;
   fetch?: typeof fetch;
@@ -35,7 +35,7 @@ export function gatewayDeps(input: {
   quorums?: ReturnType<typeof privyQuorumSource> | undefined;
   preparer?: ReturnType<typeof pimlicoGateway>["preparer"];
   submitter?: ReturnType<typeof pimlicoGateway>["submitter"];
-  echoSigner?: EchoSigner;
+  authorization?: AuthorizationSource;
   userOpSigner?: UserOpSigner;
 } {
   const signers = privyDirectory(input.sql, input.rpc, input.client);
@@ -47,43 +47,42 @@ export function gatewayDeps(input: {
         ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
       })
     : undefined;
-  const signing = input.authorizationKey ? signersFor(input.rpc, input.client, input.authorizationKey) : {};
   return {
     sessions: privySessions(input.client),
     signers,
     ...(isPrivyClient(input.client) ? { quorums: privyQuorumSource(input.client) } : {}),
     ...(sponsored === undefined ? {} : { preparer: sponsored.preparer, submitter: sponsored.submitter }),
-    ...signing,
+    ...(input.appId === undefined ? {} : { authorization: authorizationFor(input.client, input.appId) }),
+    userOpSigner: userOpSignerFor(input.rpc, input.client),
   };
 }
 
-function signersFor(rpc: WalletRpc, client: PrivyMemberApi, authorizationKey: string): {
-  echoSigner: EchoSigner;
-  userOpSigner: UserOpSigner;
-} {
+function authorizationFor(client: PrivyMemberApi, appId: string): AuthorizationSource {
   return {
-    echoSigner: {
-      async signEcho(request) {
-        const walletId = await embeddedWalletId(client, request.wallet);
-        if (!walletId) throw new Error("embedded wallet was not found");
-        return signEnvelope(rpc, {
-          walletId,
-          authorizationPrivateKey: authorizationKey,
-          digest: request.digest,
-          wallet: getAddress(request.wallet),
-        });
-      },
+    async bytesFor(request) {
+      const walletId = await embeddedWalletId(client, request.wallet);
+      if (!walletId) return null;
+      return userOpAuthorizationBytes({
+        appId,
+        walletId,
+        hash: request.hash,
+        requestExpiryMs: request.expiresAtMs,
+      });
     },
-    userOpSigner: {
-      async signUserOp(request) {
-        const walletId = await embeddedWalletId(client, request.wallet);
-        if (!walletId) throw new Error("embedded wallet was not found");
-        return signUserOp(rpc, {
-          walletId,
-          authorizationPrivateKey: authorizationKey,
-          hash: request.digest,
-        });
-      },
+  };
+}
+
+function userOpSignerFor(rpc: WalletRpc, client: PrivyMemberApi): UserOpSigner {
+  return {
+    async signUserOp(request) {
+      const walletId = await embeddedWalletId(client, request.wallet);
+      if (!walletId) throw new Error("embedded wallet was not found");
+      return signUserOp(rpc, {
+        walletId,
+        authorizationSignature: request.authorizationSignature,
+        requestExpiryMs: request.requestExpiryMs,
+        hash: request.digest,
+      });
     },
   };
 }
@@ -94,7 +93,8 @@ function isPrivyClient(client: PrivyMemberApi): client is PrivyClient {
 
 async function main(): Promise<void> {
   const databaseUrl = required("DATABASE_URL");
-  const client = new PrivyClient({ appId: required("PRIVY_APP_ID"), appSecret: required("PRIVY_APP_SECRET") });
+  const appId = required("PRIVY_APP_ID");
+  const client = new PrivyClient({ appId, appSecret: required("PRIVY_APP_SECRET") });
   const db = postgres(databaseUrl);
   const rpc = privyWalletRpc(client);
   const hub = new NotifyHub(db);
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     sql: db.sql,
     client,
     rpc,
-    ...(process.env.PRIVY_AUTHORIZATION_KEY ? { authorizationKey: process.env.PRIVY_AUTHORIZATION_KEY } : {}),
+    appId,
     ...(process.env.PIMLICO_API_KEY ? { pimlicoApiKey: process.env.PIMLICO_API_KEY } : {}),
     chain: baseChain(process.env.BASE_RPC_URL || DEFAULT_RPC),
   });

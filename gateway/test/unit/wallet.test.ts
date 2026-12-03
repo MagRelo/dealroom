@@ -82,7 +82,8 @@ test("envelope signature is kernel typed data for the smart wallet", async () =>
   const local = localRpc(account, openSigners);
   const signature = await signEnvelope(local.rpc, {
     walletId: "wallet-1",
-    authorizationPrivateKey: "quorum-key",
+    authorizationSignature: "caller-signature",
+    requestExpiryMs: 1_700_000_000_000,
     digest,
     wallet,
   });
@@ -138,7 +139,8 @@ test("a strict-send user op is a raw secp256k1 signature of its hash", async () 
   const local = localRpc(account, openSigners);
   const signature = await signUserOp(local.rpc, {
     walletId: "wallet-1",
-    authorizationPrivateKey: "quorum-key",
+    authorizationSignature: "caller-signature",
+    requestExpiryMs: 1_700_000_000_000,
     hash,
   });
   assert.equal(local.signedHash(), hash);
@@ -181,11 +183,12 @@ test("signer list returns both quorums and fails closed", async () => {
   );
 });
 
-test("the privy adapter signs through the quorum key and does not update or export", async () => {
+test("the privy adapter forwards the caller's signature and does not update or export", async () => {
   const { account, wallet, digest } = owner();
   const walletId = "wallet-1";
   const calls: string[] = [];
-  let authorizationKey: string | undefined;
+  const signatures: string[] = [];
+  const expiries: number[] = [];
   const client = {
     wallets() {
       return {
@@ -205,14 +208,15 @@ test("the privy adapter signs through the quorum key and does not update or expo
             async signTypedData(
               _id: string,
               input: {
-                authorization_context?: { authorization_private_keys?: string[] };
-                idempotency_key?: string;
+                authorization_context?: { authorization_private_keys?: string[]; signatures?: string[] };
+                request_expiry?: number;
                 params: { typed_data: KernelTypedData };
               },
             ) {
               calls.push("signTypedData");
-              authorizationKey = input.authorization_context?.authorization_private_keys?.[0];
-              assert.equal(typeof input.idempotency_key, "string");
+              signatures.push(input.authorization_context?.signatures?.[0] ?? "");
+              if (input.request_expiry !== undefined) expiries.push(input.request_expiry);
+              assert.equal(input.authorization_context?.authorization_private_keys, undefined);
               assert.equal(input.params.typed_data.domain.verifyingContract, wallet);
               return {
                 signature: await account.signTypedData({
@@ -226,13 +230,15 @@ test("the privy adapter signs through the quorum key and does not update or expo
             async signSecp256k1(
               _id: string,
               input: {
-                authorization_context?: { authorization_private_keys?: string[] };
-                idempotency_key?: string;
+                authorization_context?: { authorization_private_keys?: string[]; signatures?: string[] };
+                request_expiry?: number;
                 params: { hash: Hex };
               },
             ) {
               calls.push("signSecp256k1");
-              authorizationKey = input.authorization_context?.authorization_private_keys?.[0];
+              signatures.push(input.authorization_context?.signatures?.[0] ?? "");
+              if (input.request_expiry !== undefined) expiries.push(input.request_expiry);
+              assert.equal(input.authorization_context?.authorization_private_keys, undefined);
               return { signature: await account.sign({ hash: input.params.hash }) };
             },
           };
@@ -269,11 +275,12 @@ test("the privy adapter signs through the quorum key and does not update or expo
   const rpc = privyWalletRpc(client);
   const signature = await signEnvelope(rpc, {
     walletId,
-    authorizationPrivateKey: "quorum-key",
+    authorizationSignature: "echo-signature",
+    requestExpiryMs: 1_700_000_000_000,
     digest,
     wallet,
   });
-  assert.equal(authorizationKey, "quorum-key");
+  assert.deepEqual(signatures, ["echo-signature"]);
   assert.equal(
     await kernelEnvelopeSignatureValid({ digest, chainId: BASE_CHAIN_ID, wallet, signature }),
     true,
@@ -282,9 +289,12 @@ test("the privy adapter signs through the quorum key and does not update or expo
   const hash = keccak256(toHex("user-op"));
   const userOpSignature = await signUserOp(rpc, {
     walletId,
-    authorizationPrivateKey: "quorum-key",
+    authorizationSignature: "user-op-signature",
+    requestExpiryMs: 1_700_000_300_000,
     hash,
   });
+  assert.deepEqual(signatures, ["echo-signature", "user-op-signature"]);
+  assert.deepEqual(expiries, [1_700_000_000_000, 1_700_000_300_000]);
   assert.equal(await userOpSignatureValid(account.address, hash, userOpSignature), true);
 
   const list = await readSignerList(rpc, walletId);

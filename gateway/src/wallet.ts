@@ -3,7 +3,8 @@
  *
  * Envelope `sig` is eth_signTypedData_v4 on the Kernel 0.3.1 domain, then the
  * validator wrap. A strict-send user operation is secp256k1_sign of the
- * EntryPoint 0.7 hash. Callers pass the digest. This module does not hash
+ * EntryPoint 0.7 hash. Callers pass the digest and an authorization signature
+ * someone else produced. This module holds no key. It does not hash
  * envelopes, fold tickets, or submit user operations.
  */
 import {
@@ -48,12 +49,14 @@ export type WalletRecord = {
 export type WalletRpc = {
   signTypedData(input: {
     walletId: string;
-    authorizationPrivateKey: string;
+    authorizationSignature: string;
+    requestExpiryMs: number;
     typedData: KernelTypedData;
   }): Promise<Hex>;
   signSecp256k1(input: {
     walletId: string;
-    authorizationPrivateKey: string;
+    authorizationSignature: string;
+    requestExpiryMs: number;
     hash: Hex;
   }): Promise<Hex>;
   getWallet(walletId: string): Promise<WalletRecord>;
@@ -98,14 +101,16 @@ export async function signEnvelope(
   rpc: WalletRpc,
   input: {
     walletId: string;
-    authorizationPrivateKey: string;
+    authorizationSignature: string;
+    requestExpiryMs: number;
     digest: Hex;
     wallet: Address;
   },
 ): Promise<Hex> {
   const ownerSignature = await rpc.signTypedData({
     walletId: input.walletId,
-    authorizationPrivateKey: input.authorizationPrivateKey,
+    authorizationSignature: input.authorizationSignature,
+    requestExpiryMs: input.requestExpiryMs,
     typedData: kernelTypedData(input.wallet, input.digest),
   });
   if (!isHex(ownerSignature)) throw new Error("typed data signature is not hex");
@@ -117,13 +122,15 @@ export async function signUserOp(
   rpc: WalletRpc,
   input: {
     walletId: string;
-    authorizationPrivateKey: string;
+    authorizationSignature: string;
+    requestExpiryMs: number;
     hash: Hex;
   },
 ): Promise<Hex> {
   const signature = await rpc.signSecp256k1({
     walletId: input.walletId,
-    authorizationPrivateKey: input.authorizationPrivateKey,
+    authorizationSignature: input.authorizationSignature,
+    requestExpiryMs: input.requestExpiryMs,
     hash: input.hash,
   });
   if (!isHex(signature)) throw new Error("user op signature is not hex");

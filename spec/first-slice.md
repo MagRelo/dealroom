@@ -10,7 +10,7 @@ stale-name sweep only.
 **Scope — the "Build first" slice only** (`docs/open-questions.md`, "To build with"):
 the Postgres log, envelopes (including required `speakerSig`), auth, append / read /
 subscribe, Privy signer add and revoke, a phone plus one agent posting in a group room,
-the checker's strict send, and the gateway's echo of each send onto the log.
+and the checker's strict send. The send is not echoed onto the log.
 
 **Deferred — do not build in this slice:** private channels (key exchange TBD),
 Semaphore polls (ballot ingest, nullifiers, poll rooms, prover), and the rest of the
@@ -137,22 +137,23 @@ create table dr_nonces (
 
 -- Strict-send intents (§9.3). The two-step flow needs a pending record that
 -- survives a gateway restart. Status: pending | submitted | failed | expired.
+-- authorization_payload is the canonical Privy request the caller signs.
+-- There is no echo envelope.
 create table dr_send_intents (
-  id               text primary key, -- 'snd_' + 16 lowercase hex (CHOICE)
-  ticket_hash      text not null,
-  group_id         text not null,
-  room             text not null,
-  requester_wallet text not null,
-  requester_signer text not null,
-  echo_envelope    jsonb not null,   -- computed echo envelope (sig + speakerSig filled
-                                     -- in as they are collected; see §9.3)
-  echo_hash        bytea not null,
-  status           text not null default 'pending',
-  user_op_hash     text,
-  tx_hash          text,
-  echo_seq         bigint,
-  created_at       timestamptz default now(),
-  expires_at       timestamptz not null
+  id                       text primary key, -- 'snd_' + 16 lowercase hex (CHOICE)
+  ticket_hash              text not null,
+  group_id                 text not null,
+  room                     text not null,
+  requester_wallet         text not null,
+  requester_signer         text not null,
+  status                   text not null default 'pending',
+  user_op_hash             text,
+  user_op                  jsonb,
+  tx_hash                  text,
+  authorization_payload    bytea,
+  authorization_expiry_ms  bigint,
+  created_at               timestamptz default now(),
+  expires_at               timestamptz not null
 );
 create index dr_send_intents_ticket on dr_send_intents (ticket_hash, status);
 ```
@@ -283,12 +284,12 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
 ### 3.4 `body` kinds (slice 1)
 
 The log does not interpret `body`, but clients need shared kind names.
-Only `strict-send` is frozen by the design docs; the rest are **CHOICE**:
+Kind names are **CHOICE**. `strict-send` is not one of them in this slice:
+the send is an intent, and a client-posted body of that kind is not a payment.
 
 | `kind` | Body shape | Fallback |
 | --- | --- | --- |
 | `chat` | `{ kind: "chat", text: string, replyTo?: <hash> }` | `text` itself |
-| `strict-send` | See §9.4. Gateway-computed only; a client-sent `strict-send` body is not a send, it is just a row. | — |
 | `status` | `{ kind: "status", text: string }` — a "who's in / who's done" line. `wallet` is the member the line is about; `signer` is who posted it. | `text` itself |
 
 **Text cap (CHOICE):** `body.text` is capped at 2000 characters, adopting
@@ -379,7 +380,7 @@ slice 1; there is no read-only room type yet.
 | `GET` | `/members/me/agent` | Owner session: read the connected agent record | `{ agentPublicKey, endpointUrl, quorumId } \| null` |
 | `DELETE` | `/members/me/agent` | Owner session: drop the endpoint record. Does not touch Privy — revoke is separate (§7.5) | `{ ok: true }` |
 | `POST` | `/signers/revoke` | Owner session: `{ signer }`. Re-reads Privy; if the key is gone, closes that signer's subscriptions and stops delivery (§7.5) | The current room list, same payload as `GET /rooms` |
-| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, echoHash, echoEnvelope }`; step 2: `{ userOpHash, txHash?, echoSeq, echoHash }`; or a refusal (§9.2) |
+| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, userOpHash, authorizationPayload }`; step 2: `{ userOpHash, txHash? }`; or a refusal (§9.2) |
 | `POST` | `/scores` | Owner session records a score (§7.4) | `{ ok: true, id }` |
 
 Groups are minimal by design: the admin is the creator; there is no
@@ -493,11 +494,11 @@ on receipt. A missed notify is covered by the per-flush re-check in §5.2.
 | **Wallets** | Privy embedded wallet (EOA, TEE-backed) owns a Kernel smart wallet on Base. The smart wallet address is the member id everywhere (`wallet`, groups, log). The embedded address is an implementation detail and never appears on the log. |
 | **Kernel version** | The Kernel wrap assumes Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57` (Cut's configuration). **VERIFY V-1:** confirm a new Privy app provisions that version + validator; if it does not, the build stops and the assumption is re-decided, not worked around. Runtime guard: on first login the gateway reads the deployed wallet's validator and refuses to proceed (clear error, no silent fallback) if it differs. |
 | **Signer list reads** | The gateway reads Privy's list on every agent call (auth, §5.3), on every SSE flush for agent subscribers (§5.2), and on `POST /signers/revoke`. The call is a Privy server-side read of the wallet (SDK or REST) inspecting `additional_signers` / the `delegated` flag. **VERIFY V-5:** confirm the exact call and response shape against current Privy docs/SDK at build time; the design docs do not pin it. Cache: none in slice 1 — every check hits Privy. (A cache is a later optimization, not a correctness shortcut.) |
-| **Key quorum creation** | `POST /members/me/agent` (owner session only): the gateway checks `dr_endpoints.agent_public_key` for a clash, then creates a Privy key quorum for the agent's P-256 public key and stores the endpoint URL. The owner then adds that quorum as a signer from the app with no policy (`addSigners({ address, signers: [{ signerId, policyIds: [] }] })`). That tap is the grant. |
-| **Strict-send signing** | §9.3. The gateway computes the user op, gets the agent's authorization signature, asks Privy to sign with the embedded wallet, and submits to the bundler. The gateway never prepares any other user op, digest, or typed data for a listed signer. |
+| **Key quorum creation** | `POST /members/me/agent` (owner session only): the gateway checks `dr_endpoints.agent_public_key` for a clash, then creates a 1-of-1 Privy key quorum whose only member is the agent's P-256 public key, and stores the endpoint URL. The app's key is not a member. The owner then adds that quorum as a signer from the app with no policy (`addSigners({ address, signers: [{ signerId, policyIds: [] }] })`). That tap is the grant. Removing that signer is the revoke. |
+| **Strict-send signing** | §9.3. The gateway computes the user op and the exact Privy `secp256k1_sign` request for its hash. The caller signs those bytes. The gateway forwards that signature with the app secret as API auth, asks Privy to sign with the embedded wallet, and submits to the bundler. The gateway holds no authorization key and never passes `authorization_private_keys`. It never prepares any other user op, digest, or typed data for a listed signer. |
 | **Bundler / paymaster** | Configure the gateway's own bundler + paymaster on Base. Privy's Pimlico public-bundler fallback is rate-limited and not for production. **VERIFY V-6:** submit a strict-send user op end-to-end on a test wallet and confirm inclusion. |
-| **App-secret custody** | The Privy app secret lives only at the gateway, in environment / secret manager, never in the app, never in an agent, never in the repo. Privy CLI and agent access (device authorization) stay **off** — that path lets an agent call wallet RPC with no app secret. With those off, a listed signer has no on-chain action except through the gateway. A leaked secret or a gateway bug breaks this guarantee; that is stated, not fixed, in this slice. |
-| **What the gateway never does** | Never presents a Privy request that would change `owner`, `owner_id`, `additional_signers`, or `policy_ids`, create/change a key quorum, add/remove a signer, export the wallet, or delete it — for an agent signer. Never attaches a policy to a signer (empty policy, always). |
+| **App-secret custody** | The Privy app secret lives only at the gateway, in environment / secret manager, never in the app, never in an agent, never in the repo. It authenticates the API call. It is not an authorization key and it is not in any quorum. There is no `PRIVY_AUTHORIZATION_KEY`. Privy CLI and agent access (device authorization) stay **off** — that path lets an agent call wallet RPC with no app secret. With those off, a listed signer has no on-chain action except through the gateway. A leaked secret alone cannot sign. |
+| **What the gateway never does** | Never holds an authorization key, and never passes `authorization_private_keys` or a user JWT into a wallet RPC. Never presents a Privy request that would change `owner`, `owner_id`, `additional_signers`, or `policy_ids`, create/change a key quorum, add/remove a signer, export the wallet, or delete it — for an agent signer. Never attaches a policy to a signer (empty policy, always). |
 
 ---
 
@@ -627,8 +628,10 @@ by the group, not by the check. (Verification is social, per the Spitshake
 0.12 decisions.)
 
 **Idempotency:** a second request for the same ticket after a successful
-send finds the fold state `Paid` and refuses with `ticket_not_accepted`
+send finds a `submitted` intent and refuses with `ticket_not_accepted`
 (state `Paid`). The gateway never prepares a second send for one ticket.
+The fold's own `paid` action still applies when a party posts one; a
+client-posted `kind: "strict-send"` row does not.
 
 ### 10.2 Refusal response
 
@@ -639,72 +642,72 @@ send finds the fold state `Paid` and refuses with `ticket_not_accepted`
 `state` is included when the refusal is about fold state. No user op, no
 signature, no digest is returned on a refusal.
 
-### 10.3 Request flow (two steps — forced by the echo rule)
+### 10.3 Request flow (two steps — the caller authorizes the exact Privy request)
 
-The design doc requires the echo envelope's `speakerSig` to be collected
-**before** the user operation is submitted, so the echo cannot be skipped
-after the send is on chain. The requester cannot sign an envelope the
-gateway has not computed yet, so the flow is two steps:
+The gateway holds no authorization key and is not in the quorum, so it
+cannot sign the Privy request. The caller signs the canonical bytes of one
+RPC, `secp256k1_sign` of the user-operation hash the gateway computed.
+The flow is two steps because that hash does not exist until the gateway
+has quoted the user operation.
 
 **Step 1 — `POST /groups/:g/rooms/:r/strict-send { ticketHash }`**
 (auth: owner session or agent, §5.3). The gateway runs the decision table.
 On refusal, it returns §9.2 and stops. On pass, it computes the user op
 (USDC transfer: sender = requester's Kernel wallet, recipient = other party,
-amount = requester's exact stake, token = USDC on Base) and the echo
-envelope (§9.4, without `sig`/`speakerSig` yet), stores a
-`dr_send_intents` row (`status: pending`, 5-minute expiry), and returns
-`{ intentId, echoHash, echoEnvelope }`.
+amount = requester's exact stake, token = USDC on Base) and the Privy
+authorization payload:
+
+- `POST https://api.privy.io/v1/wallets/<embedded-wallet-id>/rpc`
+- body `{ chain_type: "ethereum", method: "secp256k1_sign", params: { hash: <userOpHash> } }`
+- headers `privy-app-id` and `privy-request-expiry`, where the expiry is the
+  intent expiry (now + 5 minutes) as unix milliseconds
+
+It stores a `dr_send_intents` row (`status: pending`, those bytes, that
+expiry) and returns `{ intentId, userOpHash, authorizationPayload }`.
+`authorizationPayload` is the base64 of the canonical bytes. No echo
+envelope is built.
 
 **Step 2 — `POST /groups/:g/rooms/:r/strict-send/:intentId/confirm
-{ speakerSig }`** (same auth). The gateway verifies `speakerSig` is the
-requester's valid P-256 signature over `echoHash`. Then, in order:
+{ authorizationSignature }`** (same auth). The signature is Privy's
+authorization signature: P-256 over SHA-256 of those exact bytes, DER,
+base64.
 
-1. Obtain the wallet's `sig` over the echo hash via Privy (embedded wallet,
-   Kernel wrap) — the gateway asks Privy, it does not sign anything itself.
-2. Submit the user operation (agent authorization signature + embedded
-   wallet signature → bundler). Record `user_op_hash`.
-3. Append the echo envelope to the group room (same append path as §4, with
-   the signer's next `signerSeq`; the gateway is the writer of the row but
-   the envelope's `signer` is the requester). Record `echo_seq`.
-4. Mark the intent `submitted` and return
-   `{ userOpHash, txHash?, echoSeq, echoHash }`. `txHash` is included when
-   the gateway has it by return time; otherwise the caller reads it from
-   the echo envelope later (the echo carries it once known — see §9.4).
+- An agent signature must verify under `signer` (the agent's public key,
+  the only quorum member). A bad signature leaves the intent `pending`
+  (`invalid_authorization`).
+- An owner signature is produced on the phone with
+  `generateAuthorizationSignature` over those bytes. That is the user's
+  Privy key, not the phone speaker key and not an app key, so the gateway
+  does not check it against `signer`. It forwards the signature, and Privy
+  accepts it only from the wallet owner. The gateway does not exchange the
+  user JWT for a signing key.
 
-**Failure handling.** If step 2 fails before submission, the intent is
-`failed` and nothing is on chain; the requester may start a new step 1.
-If submission succeeds but the echo append fails, the gateway retries the
-append until it lands: the echo envelope is deterministic, so a retry that
-hits the `UNIQUE (hash)` constraint means it already landed — treat as
-success, do not append twice. An intent expires after 5 minutes
-unconfirmed (`expired`); a fresh step 1 is required.
+The gateway then calls Privy with `authorization_context.signatures` set
+to that signature and the same `request_expiry`. It does not pass
+`authorization_private_keys`. Privy returns the embedded wallet's
+secp256k1 signature of the user-operation hash. The gateway submits that
+user operation, marks the intent `submitted`, and returns
+`{ userOpHash, txHash? }`.
 
-### 10.4 Echo envelope
+**Failure handling.** A bad agent signature stays `pending`. A Privy
+rejection or a failed submission marks the intent `failed`; nothing new is
+submitted, and a fresh step 1 is allowed. An intent expires after 5 minutes
+unconfirmed (`expired`); a fresh step 1 is required. A repeat confirm of a
+`submitted` intent returns the same `userOpHash` and does not sign or
+submit again.
 
-Appended to the group room by the gateway after a successful send.
-Envelope fields are unchanged from §3: `wallet` is the member, `signer` is
-the speaker who asked (never `"owner"`), `signerSeq` is that signer's next
-sequence number in the room, `sig` is the wallet's signature, `speakerSig`
-is the requester's signature (collected in §9.3 step 2). `body`:
+### 10.4 No log echo
 
-```json
-{
-  "kind": "strict-send",
-  "ticketHash": "0x…",
-  "amount": "16500000",
-  "counterparty": "0x…",
-  "userOpHash": "0x…",
-  "txHash": "0x…"
-}
-```
-
-`amount` is a decimal string of USDC base units (exact stake, no rounding).
-`txHash` is present when the gateway has it; if the transaction hash is
-only known later, the echo is appended with the `userOpHash` and the
-`txHash` is added by a second envelope only if a correction is needed —
-in slice 1, no correction envelope: the echo carries `txHash` when known
-at append time and omits the field otherwise (**CHOICE** — avoids a second
-kind for a bookkeeping detail; the user op hash is the durable pointer).
+The gateway does not append a `strict-send` envelope. That row needed a
+wallet signature over an envelope hash, which is a second Privy RPC the
+gateway was authorizing with its own key. It also fixed `signerSeq` before
+submit, so the row could fail to land after the money moved. Both are out
+of this change. The intent row is the record of the send. A second request
+finds `status = submitted` and refuses with `ticket_not_accepted` (state
+`Paid`). The fold does not treat a client-posted `kind: "strict-send"` row
+as payment. A log receipt that can be scored comes back only when it can
+be written without the app holding a key. The echo's sequence gap,
+inclusion, and idempotency questions stay open with that receipt.
 
 ### 10.5 The fold (gateway, not `protocol/`)
 
@@ -750,7 +753,7 @@ like. Nothing in §10 is a design decision; it is a check.
 | # | Item | How to confirm | Green | Blocks |
 | --- | --- | --- | --- | --- |
 | V-1 | Kernel version + validator on a new Privy app | Create a test Privy app configured for Kernel; deploy a test wallet; read its code / validator address on Base | Kernel `0.3.1`, ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57` | Wallet deployment assumption; the runtime guard (§6) |
-| V-2 | Exact Kernel-wrapped calling convention for signing envelopes through a Privy signer | Round-trip on a test wallet: agent authorization signature → gateway asks Privy to sign an envelope hash → verify the resulting `sig` against the Kernel wallet via `isValidSignature` (and via Cut's `reference/ticket.ts` Kernel-wrap path). Sign one envelope hash and one strict-send user op | `sig` verifies against the smart wallet address, and a tampered hash fails | Envelope `sig` verification (§3.3, §4 check 1) and the strict send (§9.3) |
+| V-2 | Kernel wrap for envelope `sig`, and the strict-send authorization | Envelope `sig` is still a Kernel-wrapped owner signature the client supplies; confirm it verifies via `isValidSignature`. Strict send does not sign an envelope. Confirm one round trip: caller signs the formatted `secp256k1_sign` bytes, gateway forwards that signature, Privy returns a signature of the user-op hash | Envelope `sig` verifies against the smart wallet, and a tampered hash fails. The strict-send signature verifies as secp256k1 of the quoted hash, and Privy rejects the same request with no authorization signature | Envelope `sig` (§3.3, §4 check 1) and the strict send (§9.3) |
 | V-3 | Per-signer revoke from Expo | Inspect the installed `@privy-io/expo` for a per-signer remove call; if absent, exercise the Privy REST update of `additional_signers` (owner-signed) removing one signer while another stays listed | One signer removed, the other still listed and usable | Revoke UX (§7.5) |
 | V-4 | Associated Domains / passkey relying party | Serve Apple App Site Association + Digital Asset Links on the DealRoom domain; run `loginWithPasskey` on a dev build on a real device | Passkey login succeeds; the relying party matches the served files | Login (§7.1) |
 | V-5 | Privy server-side signer-list read | Against current Privy docs/SDK: confirm the exact server call and response shape for a wallet's `additional_signers` / `delegated` flag, and that it reflects a removal immediately | Gateway auth (§5.3) and revoke (§7.5) read the list correctly, including right after a removal | Agent auth and revoke |
@@ -777,11 +780,11 @@ there is nothing to verify.
 | D-6 | Phone speaker key type | Dedicated P-256 device key in SecureStore, one per install; speaker id = its public key hex | §3.3 |
 | D-7 | `seen` size | Cap 16 entries, most recent first | §3.1 |
 | D-8 | Room naming | Group room `main`; direct room `dm:<a>:<b>`, wallets lowercase hex, sorted | §3.1 |
-| D-9 | `body` kind names (other than `strict-send`) | `chat` `{ kind, text, replyTo? }`, `status` `{ kind, text }`; fallback is the text itself | §3.4 |
+| D-9 | `body` kind names | `chat` `{ kind, text, replyTo? }`, `status` `{ kind, text }`; fallback is the text itself. No `strict-send` kind | §3.4 |
 | D-10 | Fold version for the checker (docs say 0.11, repo has 0.12) | Pin Spitshake **0.12** (`MagRelo/spitshake` `spec/0.12.md`); fold vendored into `gateway/src/spitshake-fold.ts`; test vector ref `5bc2e4902192` must pass | §9.5 |
 | D-11 | Table name | `dr_messages` (renames the sketch's `lf_messages`); same for `dr_groups`, `dr_members`, `dr_endpoints`, `dr_scores`, `dr_nonces`, `dr_send_intents` | §2.1 |
 | D-12 | Revoke reaching every gateway process | `pg_notify('dr_revoke', …)` on revoke; every process closes that signer's streams; per-flush Privy re-check as backstop | §5.2, §5.4 |
-| D-13 | Echo `txHash` when not yet known | Omit the field; `userOpHash` is the durable pointer; no correction envelope in slice 1 | §9.4 |
+| D-13 | Whether the strict send is echoed onto the log | No echo in this slice. The intent holds `userOpHash` and `txHash` when the bundler returns one. A log receipt waits until it does not need an app key | §9.4 |
 | D-14 | Group id format | `grp_` + 16 lowercase hex, server-generated | §2.1 |
 
 ---
@@ -797,9 +800,9 @@ Run the walkthrough (`docs/walkthrough.md`) end to end with two members
 3. The agent and B post in `main`; both posts verify (§3.5) from the log;
    chains have no gaps; a tampered envelope is rejected at append.
 4. The agent asks for a strict send on a signed test ticket; the checker
-   passes; the user op lands on Base; the echo envelope is on the log with
-   the agent's `signerSeq` and `speakerSig`; a second request for the same
-   ticket is refused (`Paid`).
+   passes; the agent signs the Privy request with its own key; the user op
+   lands on Base; no `strict-send` envelope is appended; a second request
+   for the same ticket is refused (`Paid`).
 5. A scores the agent's actions (per-nonce) and the summary; scores are
    stored; the words reach the agent endpoint.
 6. A revokes the agent: the key is gone from Privy, delivery stops, the

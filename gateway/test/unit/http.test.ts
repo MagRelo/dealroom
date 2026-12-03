@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -19,7 +20,7 @@ import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
 import { Deliverer, type Poster } from "../../src/deliver";
 import { type QuorumSource } from "../../src/quorum";
-import { type EchoSigner, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
+import { type AuthorizationSource, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
 import { type StoredUserOp } from "../../src/user-op";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
@@ -31,6 +32,7 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/004_send_intents.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/006_user_op.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/007_authorization.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
@@ -113,7 +115,7 @@ function deps(
     pingMs?: number;
     quorums?: QuorumSource;
     preparer?: TransferPreparer;
-    echoSigner?: EchoSigner;
+    authorization?: AuthorizationSource;
     userOpSigner?: UserOpSigner;
     submitter?: UserOpSubmitter;
   },
@@ -127,7 +129,7 @@ function deps(
     ...(options?.pingMs === undefined ? {} : { pingMs: options.pingMs }),
     ...(options?.quorums === undefined ? {} : { quorums: options.quorums }),
     ...(options?.preparer === undefined ? {} : { preparer: options.preparer }),
-    ...(options?.echoSigner === undefined ? {} : { echoSigner: options.echoSigner }),
+    ...(options?.authorization === undefined ? {} : { authorization: options.authorization }),
     ...(options?.userOpSigner === undefined ? {} : { userOpSigner: options.userOpSigner }),
     ...(options?.submitter === undefined ? {} : { submitter: options.submitter }),
   };
@@ -848,7 +850,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     }
   });
 
-  test("an accepted ticket returns an echo, and a second call does not prepare another", async () => {
+  test("an accepted ticket returns the authorization payload, and a second call does not prepare another", async () => {
     const alice = person("send-alice");
     const bob = person("send-bob");
     const agent = person("send-agent");
@@ -867,7 +869,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const signers: SignerDirectory = {
       walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null),
     };
-    const app = deps(sessions, signers, now, { preparer, pingMs: 30_000 });
+    const app = deps(sessions, signers, now, { preparer, authorization: quotedAuthorization(), pingMs: 30_000 });
     const { groupId, hash: ticket } = await acceptedTicket(app, alice, bob, "2027-01-01T00:00:00.000Z");
 
     const requested = await handle(
@@ -875,25 +877,13 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       app,
     );
     assert.equal(requested.status, 200);
-    const body = (await requested.json()) as {
-      intentId: string;
-      echoHash: string;
-      echoEnvelope: { signer: string; signerSeq: number; prevSelf: string | null; sig?: string; speakerSig?: string; body: Record<string, unknown> };
-    };
+    const body = (await requested.json()) as { intentId: string; userOpHash: string; authorizationPayload: string };
     assert.match(body.intentId, /^snd_[0-9a-f]{16}$/);
-    assert.equal(body.echoHash, envelopeHash(body.echoEnvelope));
-    assert.equal(body.echoEnvelope.signer, agent.signer);
-    assert.equal(body.echoEnvelope.signerSeq, 1);
-    assert.equal(body.echoEnvelope.prevSelf, null);
-    assert.equal(body.echoEnvelope.sig, undefined);
-    assert.equal(body.echoEnvelope.speakerSig, undefined);
-    assert.deepEqual(body.echoEnvelope.body, {
-      kind: "strict-send",
-      ticketHash: `0x${ticket}`,
-      amount: "1000000",
-      counterparty: bob.wallet,
-      userOpHash: `0x${"cd".repeat(32)}`,
-    });
+    assert.equal(body.userOpHash, `0x${"cd".repeat(32)}`);
+    assert.equal(
+      Buffer.from(body.authorizationPayload, "base64").toString("utf8"),
+      `${body.userOpHash}:${(now + 300) * 1000}`,
+    );
     assert.deepEqual(calls, [{ from: alice.wallet, to: bob.wallet, amount: "1000000" }]);
 
     const again = await handle(
@@ -997,54 +987,45 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(Number(rows.rows[0]?.n), 0);
   });
 
-  test("confirm appends the echo and a repeat does not submit again", async () => {
+  test("confirm submits the user op and a repeat does not submit again", async () => {
     const alice = person("confirm-alice");
     const bob = person("confirm-bob");
     const agent = person("confirm-agent");
     const now = 1_700_002_000;
-    const signed: string[] = [];
     const submitted: string[] = [];
     const prepares = { n: 0 };
-    const echoSigner = kernelEchoSigner(alice, signed);
     const submitter: UserOpSubmitter = {
       async submit(input) {
         submitted.push(input.userOpHash);
         return { userOpHash: input.userOpHash, txHash: `0x${"ab".repeat(32)}` };
       },
     };
-    const opened = await openIntent(alice, bob, agent, now, "30", { echoSigner, submitter, prepares });
-    const speakerSig = speak(agent.secret, opened.echoHash);
+    const opened = await openIntent(alice, bob, agent, now, "30", { submitter, prepares });
+    const authorizationSignature = authorize(agent.secret, opened.authorizationPayload);
     const path = `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`;
     const confirmed = await handle(
-      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ speakerSig }), now, "31".repeat(16)),
+      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ authorizationSignature }), now, "31".repeat(16)),
       opened.app,
     );
     assert.equal(confirmed.status, 200);
-    const body = (await confirmed.json()) as { userOpHash: string; txHash?: string; echoSeq: number; echoHash: string };
-    assert.equal(body.echoHash, opened.echoHash);
+    const body = (await confirmed.json()) as { userOpHash: string; txHash?: string };
     assert.equal(body.userOpHash, `0x${"ce".repeat(32)}`);
     assert.equal(body.txHash, `0x${"ab".repeat(32)}`);
-    assert.equal(body.echoSeq > 0, true);
-    assert.deepEqual(signed, [opened.echoHash]);
     assert.deepEqual(submitted, [`0x${"ce".repeat(32)}`]);
-
-    const listed = await handle(owner(alice.token, "GET", `/groups/${opened.groupId}/rooms/main/messages`), opened.app);
-    const messages = ((await listed.json()) as { messages: { seq: number; envelope: { signer: string; signerSeq: number; body: Record<string, unknown> } }[] }).messages;
-    const echo = messages.find((message) => message.seq === body.echoSeq);
-    assert.equal(echo?.envelope.signer, agent.signer);
-    assert.equal(echo?.envelope.signerSeq, 1);
-    assert.equal(echo.envelope.body.kind, "strict-send");
-    assert.equal(echo.envelope.body.txHash, undefined);
     assert.equal(await intentStatus(opened.intentId), "submitted");
+    const echoes = await db.query(
+      `select 1 from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'strict-send'`,
+      [opened.groupId],
+    );
+    assert.equal(echoes.rows.length, 0);
 
     const again = await handle(
-      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ speakerSig }), now, "32".repeat(16)),
+      agentCall(agent.secret, agent.signer, "POST", path, JSON.stringify({ authorizationSignature }), now, "32".repeat(16)),
       opened.app,
     );
     assert.equal(again.status, 200);
-    assert.equal(((await again.json()) as { echoSeq: number }).echoSeq, body.echoSeq);
+    assert.equal(((await again.json()) as { userOpHash: string }).userOpHash, body.userOpHash);
     assert.equal(submitted.length, 1);
-    assert.equal(signed.length, 1);
 
     const second = await handle(
       agentCall(
@@ -1065,14 +1046,13 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(prepares.n, 1);
   });
 
-  test("a bad speaker signature stays pending and does not submit", async () => {
+  test("a bad authorization signature stays pending and does not submit", async () => {
     const alice = person("badsig-alice");
     const bob = person("badsig-bob");
     const agent = person("badsig-agent");
     const now = 1_700_002_100;
     let calls = 0;
     const opened = await openIntent(alice, bob, agent, now, "37", {
-      echoSigner: { async signEcho() { calls += 1; return "0x" as Hex; } },
       submitter: { async submit() { calls += 1; return { userOpHash: "0x" }; } },
     });
     const denied = await handle(
@@ -1081,14 +1061,14 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         agent.signer,
         "POST",
         `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
-        JSON.stringify({ speakerSig: `0x${"11".repeat(64)}` }),
+        JSON.stringify({ authorizationSignature: "not-a-signature" }),
         now,
         "33".repeat(16),
       ),
       opened.app,
     );
     assert.equal(denied.status, 400);
-    assert.equal(await errorCode(denied), "invalid_speaker_sig");
+    assert.equal(await errorCode(denied), "invalid_authorization");
     assert.equal(calls, 0);
     assert.equal(await intentStatus(opened.intentId), "pending");
   });
@@ -1099,7 +1079,6 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const agent = person("fail-agent");
     const now = 1_700_002_200;
     const opened = await openIntent(alice, bob, agent, now, "38", {
-      echoSigner: kernelEchoSigner(alice, []),
       submitter: { async submit() { throw new Error("bundler down"); } },
     });
     const denied = await handle(
@@ -1108,7 +1087,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         agent.signer,
         "POST",
         `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
-        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
         now,
         "34".repeat(16),
       ),
@@ -1145,14 +1124,13 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const now = 1_700_002_300;
     let calls = 0;
     const opened = await openIntent(alice, bob, agent, now, "39", {
-      echoSigner: { async signEcho() { calls += 1; return "0x" as Hex; } },
       submitter: { async submit() { calls += 1; return { userOpHash: "0x" }; } },
     });
     const later = deps(
       new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]),
       { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
       now + 301,
-      { preparer: opened.preparer, echoSigner: opened.echoSigner, submitter: opened.submitter, pingMs: 30_000 },
+      { preparer: opened.preparer, authorization: opened.authorization, submitter: opened.submitter, pingMs: 30_000 },
     );
     const expired = await handle(
       agentCall(
@@ -1160,7 +1138,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         agent.signer,
         "POST",
         `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
-        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
         now + 301,
         "36".repeat(16),
       ),
@@ -1230,19 +1208,18 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(await errorCode(denied), "forbidden");
   });
 
-  test("confirm signs the stored user op and does not put that signature on the echo", async () => {
+  test("confirm forwards the caller's authorization signature with the stored user op", async () => {
     const alice = person("op-alice");
     const bob = person("op-bob");
     const agent = person("op-agent");
     const now = 1_700_003_100;
     const userOp = sampleUserOp(alice.wallet);
-    const digests: string[] = [];
+    const seen: { wallet: string; digest: string; authorizationSignature: string; requestExpiryMs: number }[] = [];
     const sent: { userOp?: StoredUserOp; signature?: string }[] = [];
     const opened = await openIntent(alice, bob, agent, now, "51", {
-      echoSigner: kernelEchoSigner(alice, []),
       userOpSigner: {
-        async signUserOp({ digest }) {
-          digests.push(digest);
+        async signUserOp(input) {
+          seen.push(input);
           return `0x${"11".repeat(65)}`;
         },
       },
@@ -1254,28 +1231,34 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       },
       userOp,
     });
+    const authorizationSignature = authorize(agent.secret, opened.authorizationPayload);
     const confirmed = await handle(
       agentCall(
         agent.secret,
         agent.signer,
         "POST",
         `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
-        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        JSON.stringify({ authorizationSignature }),
         now,
         "52".repeat(16),
       ),
       opened.app,
     );
     assert.equal(confirmed.status, 200, await confirmed.clone().text());
-    assert.deepEqual(digests, [`0x${"ce".repeat(32)}`]);
+    assert.deepEqual(seen, [{
+      wallet: alice.wallet,
+      digest: `0x${"ce".repeat(32)}`,
+      authorizationSignature,
+      requestExpiryMs: (now + 300) * 1000,
+    }]);
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.signature, `0x${"11".repeat(65)}`);
     assert.equal(sent[0]?.userOp?.sender, alice.wallet);
-    const listed = await handle(owner(alice.token, "GET", `/groups/${opened.groupId}/rooms/main/messages`), opened.app);
-    const messages = ((await listed.json()) as { messages: { envelope: { body: Record<string, unknown>; sig?: string } }[] }).messages;
-    const echo = messages.find((message) => message.envelope.body.kind === "strict-send");
-    assert.equal(echo?.envelope.body.signature, undefined);
-    assert.notEqual(echo?.envelope.sig, `0x${"11".repeat(65)}`);
+    const echoes = await db.query(
+      `select 1 from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'strict-send'`,
+      [opened.groupId],
+    );
+    assert.equal(echoes.rows.length, 0);
   });
 
   test("a missing user-op signer stays pending, and a thrown signer does not submit", async () => {
@@ -1285,7 +1268,6 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const now = 1_700_003_200;
     let submits = 0;
     const missing = await openIntent(alice, bob, agent, now, "53", {
-      echoSigner: kernelEchoSigner(alice, []),
       submitter: { async submit() { submits += 1; return { userOpHash: "0x" }; } },
       userOp: sampleUserOp(alice.wallet),
     });
@@ -1295,7 +1277,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         agent.signer,
         "POST",
         `/groups/${missing.groupId}/rooms/main/strict-send/${missing.intentId}/confirm`,
-        JSON.stringify({ speakerSig: speak(agent.secret, missing.echoHash) }),
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, missing.authorizationPayload) }),
         now,
         "54".repeat(16),
       ),
@@ -1309,7 +1291,6 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const dave = person("opsign-dave");
     const other = person("opsign-other");
     const failed = await openIntent(carol, dave, other, now, "55", {
-      echoSigner: kernelEchoSigner(carol, []),
       userOpSigner: { async signUserOp() { throw new Error("privy down"); } },
       submitter: { async submit() { submits += 1; return { userOpHash: "0x" }; } },
       userOp: sampleUserOp(carol.wallet),
@@ -1320,7 +1301,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         other.signer,
         "POST",
         `/groups/${failed.groupId}/rooms/main/strict-send/${failed.intentId}/confirm`,
-        JSON.stringify({ speakerSig: speak(other.secret, failed.echoHash) }),
+        JSON.stringify({ authorizationSignature: authorize(other.secret, failed.authorizationPayload) }),
         now,
         "56".repeat(16),
       ),
@@ -1346,29 +1327,18 @@ function sampleUserOp(sender: string): StoredUserOp {
   };
 }
 
-function speak(secret: Uint8Array, hash: string): string {
-  return toHex(p256.sign(hexToBytes(hash as Hex), secret, { prehash: false }).toBytes("compact"));
-}
-
-function kernelEchoSigner(who: ReturnType<typeof person>, calls: string[]): EchoSigner {
+function quotedAuthorization(): AuthorizationSource {
   return {
-    async signEcho({ digest }) {
-      calls.push(digest);
-      return wrapKernelSignature(
-        await who.account.signTypedData({
-          domain: {
-            name: KERNEL_DOMAIN_NAME,
-            version: KERNEL_DOMAIN_VERSION,
-            chainId: BASE_CHAIN_ID,
-            verifyingContract: getAddress(who.checksum),
-          },
-          types: { Kernel: [{ name: "hash", type: "bytes32" }] },
-          primaryType: "Kernel",
-          message: { hash: digest },
-        }),
-      );
+    async bytesFor({ hash, expiresAtMs }) {
+      return new TextEncoder().encode(`${hash}:${expiresAtMs}`);
     },
   };
+}
+
+function authorize(secret: Uint8Array, payloadBase64: string): string {
+  const payload = Buffer.from(payloadBase64, "base64");
+  const digest = createHash("sha256").update(payload).digest();
+  return Buffer.from(p256.sign(digest, secret).toBytes("der")).toString("base64");
 }
 
 async function intentStatus(id: string): Promise<string> {
@@ -1383,13 +1353,13 @@ async function openIntent(
   now: number,
   stepNonce: string,
   extra: {
-    echoSigner: EchoSigner;
     submitter: UserOpSubmitter;
     userOpSigner?: UserOpSigner;
     userOp?: StoredUserOp;
     prepares?: { n: number };
   },
 ) {
+  const authorization = quotedAuthorization();
   const preparer: TransferPreparer = {
     async prepare() {
       if (extra.prepares) extra.prepares.n += 1;
@@ -1408,7 +1378,7 @@ async function openIntent(
     now,
     {
       preparer,
-      echoSigner: extra.echoSigner,
+      authorization,
       submitter: extra.submitter,
       ...(extra.userOpSigner === undefined ? {} : { userOpSigner: extra.userOpSigner }),
       pingMs: 30_000,
@@ -1428,8 +1398,8 @@ async function openIntent(
     app,
   );
   assert.equal(requested.status, 200, await requested.clone().text());
-  const opened = (await requested.json()) as { intentId: string; echoHash: string };
-  return { app, groupId, ticket: hash, ...opened, preparer, ...extra };
+  const opened = (await requested.json()) as { intentId: string; userOpHash: string; authorizationPayload: string };
+  return { app, groupId, ticket: hash, ...opened, preparer, authorization, ...extra };
 }
 
 async function ticketSignature(who: ReturnType<typeof person>, fields: TicketFields): Promise<string> {

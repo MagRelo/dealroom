@@ -10,7 +10,7 @@ import { type QuorumSource } from "./quorum";
 import {
   confirmStrictSend,
   openStrictSend,
-  type EchoSigner,
+  type AuthorizationSource,
   type TransferPreparer,
   type UserOpSigner,
   type UserOpSubmitter,
@@ -26,7 +26,7 @@ export type HttpDeps = {
   hub?: NotifyHub;
   quorums?: QuorumSource;
   preparer?: TransferPreparer;
-  echoSigner?: EchoSigner;
+  authorization?: AuthorizationSource;
   userOpSigner?: UserOpSigner;
   submitter?: UserOpSubmitter;
   now?: () => number;
@@ -259,6 +259,7 @@ async function strictSend(
     body,
     now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
     ...(deps.preparer === undefined ? {} : { preparer: deps.preparer }),
+    ...(deps.authorization === undefined ? {} : { authorization: deps.authorization }),
   });
   return json(result.status, result.body);
 }
@@ -277,9 +278,9 @@ async function confirmSend(
     intentId,
     wallet: actor.wallet,
     signer: actor.signer,
+    kind: actor.kind,
     body,
     now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
-    ...(deps.echoSigner === undefined ? {} : { echoSigner: deps.echoSigner }),
     ...(deps.userOpSigner === undefined ? {} : { userOpSigner: deps.userOpSigner }),
     ...(deps.submitter === undefined ? {} : { submitter: deps.submitter }),
   });
