@@ -1,0 +1,14 @@
+{
+  "name": "@dealroom/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test test/unit/*.test.ts"
+  },
+  "dependencies": {
+    "@dealroom/protocol": "0.0.0",
+    "@privy-io/node": "^0.39.0",
+    "viem": "^2.47.4"
+  }
+}
