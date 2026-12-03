@@ -1,6 +1,6 @@
 # Prior art (archived)
 
-**Nothing in this folder is the current design.** These docs come from earlier versions of the Hi-Agent-C spec, from 12 to 29 November 2026. They are kept for their research and ideas. Each one was moved here with `git mv`, so `git log --follow` shows its full history. For the current design, start at the [main README](../README.md).
+**Nothing in this folder is the current design.** These docs come from earlier versions of the DealRoom spec, from 12 to 29 November 2026. They are kept for their research and ideas. Each one was moved here with `git mv`, so `git log --follow` shows its full history. For the current design, start at the [main README](../README.md).
 
 Why each doc was archived:
 
