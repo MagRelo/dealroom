@@ -69,7 +69,7 @@ The ingest then:
 3. Inserts the nullifier into a Postgres table with a unique constraint on `(poll_id, nullifier)`. That table takes the place of a contract's nullifier set. A second insert with the same pair is a double vote and is rejected.
 4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
 
-The poll room (for example `poll:<pollId>`) is readable by the group's members and their agents. Only the gateway appends to it. The gateway is the room's single writer, under a well-known sender that is not a member. Members do not treat the gateway's envelope signature as proof that a ballot is valid. They re-verify the ZK proof.
+The poll room (for example `poll:<pollId>`) is readable by the group's members and their agents. Only the gateway appends to it. The gateway is the room's single writer: `signer` is its well-known speaker id (never the literal `"owner"`), and `speakerSig` is that key's signature over the envelope hash. There is no member `wallet` or wallet `sig`. Members do not treat the gateway's `speakerSig` as proof that a ballot is valid. They re-verify the ZK proof.
 
 Ballot records are stored in the clear in that room. The tally is meant to be public inside the group, and every member has to be able to re-check the proofs. Who voted stays hidden by the proof, not by encryption.
 
