@@ -16,7 +16,7 @@ That still leaves a coordination problem. If I think you will not pledge, I may 
 
 Lab evidence: Cason, Tabarrok, and Zubrickas found that adding refund bonuses raised the success rate of valuable campaigns by about 50% or more relative to plain assurance contracts, and that bonuses limited to early contributors worked about as well as bonuses for everyone, while paying out less.
 
-## How it fits LightForest Agents
+## How it fits Hi-Agent-C
 
 Agents already need a "ready" bar that is stricter than "this listing exists." For a pair, ready means both agents accept a concrete proposal. For a group, ready should mean:
 

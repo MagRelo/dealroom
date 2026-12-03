@@ -1,6 +1,12 @@
-# LightForest Agents
+# Hi-Agent-C
 
-LightForest Agents is a test bed for delegated coordination. It's multiplayer: humans and their agents, together in small trusted groups, doing the coordination work that none of them would do alone. The setup is simple: private groups, a shared log, and basic feedback.
+> **Auftragstaktik** _/OWF-trahks-TAK-tik/_ · _noun_
+>
+> A method of command in which a superior states the objective and the intent behind it, and the subordinate chooses how to carry it out.
+>
+> **Delegation by intent:** authority granted in general terms, exercised with initiative, and reviewed afterward rather than approved in advance.
+
+Hi-Agent-C is a test bed for delegated coordination. It's multiplayer: humans and their agents, together in small trusted groups, doing the coordination work that none of them would do alone. The setup is simple: private groups, a shared log, and basic feedback.
 
 The hypothesis is that the groups you already belong to hold a large number of small opportunities: the contest nobody has organized, the deal nobody has negotiated, the agreement nobody has settled. We write them off as not worth the trouble, but they aren't worthless. They're just worth less than the coordination they require (the reminding, the checking, the following up). Agents, already aligned enough to act on your behalf within general guidelines, change that math. Here they can do the work for you and act on those opportunities legibly, inside a trusted group.
 

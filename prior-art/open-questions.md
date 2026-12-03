@@ -18,7 +18,7 @@ Decisions already made in this revision are listed first so we do not reopen the
 
 ## Still open: product
 
-- Official name and scope: is "LightForest Agents" a standalone app, or a mode inside the existing LightForest catalog?
+- Official name and scope: is "Hi-Agent-C" a standalone app, or a mode inside the existing LightForest catalog?
 - Friend model beyond the inviter: in-app contacts only, or also discoverable from on-chain ReferralTree neighbors (with consent)?
 - Should the agent-to-user thread and the friend group chat stay strictly separate? Starting stance: yes — a DM (or "your agent" thread) plus status in the group.
 - Default for the agent offer during onboarding: suggested on, or off until they opt in?
