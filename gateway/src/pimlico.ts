@@ -5,7 +5,7 @@
  */
 import { ENTRYPOINT_V07, userOpHash } from "@dealroom/protocol";
 import { getAddress, toHex, type Hex } from "viem";
-import { type TransferPreparer, type UserOpSubmitter } from "./strict-send";
+import { SubmissionRejected, type TransferPreparer, type UserOpSubmitter } from "./strict-send";
 import { buildUsdcUserOp, loadUserOp, storeUserOp, type ChainReader } from "./user-op";
 
 const DUMMY_SIGNATURE = `0x${"01".repeat(65)}` as Hex;
@@ -54,12 +54,31 @@ export function pimlicoGateway(options: {
   };
   const submitter: UserOpSubmitter = {
     async submit(input) {
-      if (!input.userOp || !input.signature) throw new Error("user op signature is required");
-      const userOpHashResult = (await rpc("eth_sendUserOperation", [
-        rpcUserOp(loadUserOp(input.userOp), input.signature),
-        ENTRYPOINT_V07,
-      ])) as string;
-      return { userOpHash: userOpHashResult };
+      if (!input.userOp || !input.signature) throw new SubmissionRejected("user op signature is required");
+      try {
+        const userOpHashResult = (await rpc("eth_sendUserOperation", [
+          rpcUserOp(loadUserOp(input.userOp), input.signature),
+          ENTRYPOINT_V07,
+        ])) as string;
+        return { userOpHash: userOpHashResult };
+      } catch (error) {
+        if (error instanceof SubmissionRejected) throw error;
+        if (error instanceof Error && error.message !== "pimlico request failed" && !isTransportError(error)) {
+          throw new SubmissionRejected(error.message);
+        }
+        throw error;
+      }
+    },
+    async lookup(userOpHash) {
+      try {
+        const receipt = await rpc("eth_getUserOperationReceipt", [userOpHash]);
+        if (receipt !== null && receipt !== undefined) return "accepted";
+        const known = await rpc("eth_getUserOperationByHash", [userOpHash]);
+        if (known !== null && known !== undefined) return "accepted";
+        return "unknown";
+      } catch {
+        return "unknown";
+      }
     },
   };
   return { preparer, submitter };
@@ -74,7 +93,7 @@ function pimlicoRpc(apiKey: string, fetchImpl: typeof fetch): Rpc {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
     const body = (await response.json()) as { result?: unknown; error?: { message?: string } };
-    if (body.error) throw new Error(body.error.message ?? "pimlico request failed");
+    if (body.error) throw new SubmissionRejected(body.error.message ?? "pimlico request failed");
     return body.result;
   };
 }
@@ -102,6 +121,10 @@ function rpcUserOp(op: ReturnType<typeof loadUserOp>, signature: Hex): Record<st
         }),
     signature,
   };
+}
+
+function isTransportError(error: Error): boolean {
+  return error.name === "TypeError" || error.message === "fetch failed";
 }
 
 function quantity(value: string): bigint {

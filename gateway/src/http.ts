@@ -3,6 +3,7 @@
  * Group and room reads live here. Append stays in log.ts.
  */
 import { roomParties } from "@dealroom/protocol";
+import { defaultAddressLookup, publicEndpointUrl, type AddressLookup } from "./endpoint-url";
 import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
@@ -31,18 +32,18 @@ export type HttpDeps = {
   submitter?: UserOpSubmitter;
   now?: () => number;
   pingMs?: number;
+  addressLookup?: AddressLookup;
 };
 
 const APPEND_STATUS: Record<AppendCode, number> = {
   invalid_envelope: 400,
+  missing_sig: 400,
   invalid_sig: 400,
   wrong_signer: 403,
   not_member: 403,
   unknown_room: 404,
   seq_gap: 409,
   prev_mismatch: 409,
-  missing_speaker_sig: 400,
-  invalid_speaker_sig: 400,
   body_too_large: 413,
   duplicate_seq: 409,
   duplicate_hash: 409,
@@ -198,6 +199,7 @@ async function removeMember(sql: Database, actor: Actor, groupId: string, wallet
   if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
   if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
   await sql.query(`delete from dr_members where group_id = $1 and wallet = $2`, [groupId, wallet]);
+  await sql.query(`select pg_notify('dr_member', $1)`, [JSON.stringify({ wallet, groupId })]);
   return json(200, { groupId, wallet });
 }
 
@@ -295,7 +297,7 @@ async function openSubscribe(
   url: URL,
   request: Request,
 ): Promise<Response> {
-  if (!deps.hub) return json(500, { error: { code: "unknown_room", message: "subscribe is not listening" } });
+  if (!deps.hub) return json(500, { error: { code: "internal", message: "subscribe is not listening" } });
   const after = cursor(request.headers.get("last-event-id") ?? url.searchParams.get("after"));
   if (after === "bad") return json(400, { error: { code: "invalid_query", message: "after is out of range" } });
   return subscribeStream({
@@ -323,22 +325,34 @@ async function connectAgent(deps: HttpDeps, actor: Actor, body: string): Promise
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
   const parsed = agentBody(body);
   if ("error" in parsed) return json(400, { error: { code: "invalid_query", message: parsed.error } });
-  const existing = await deps.sql.query<{ wallet: string; agent_public_key: string }>(
-    `select wallet, agent_public_key from dr_endpoints where wallet = $1 or agent_public_key = $2`,
+  const endpointUrl = await publicEndpointUrl(parsed.endpointUrl, deps.addressLookup ?? defaultAddressLookup);
+  if (endpointUrl === null) return json(400, { error: { code: "invalid_query", message: "endpointUrl must be a public https url" } });
+  const existing = await deps.sql.query<{ wallet: string; agent_public_key: string; endpoint_url: string | null }>(
+    `select wallet, agent_public_key, endpoint_url from dr_endpoints where wallet = $1 or agent_public_key = $2`,
     [actor.wallet, parsed.agentPublicKey],
   );
-  if (existing.rows.length > 0) {
-    const message = existing.rows.some((row) => row.wallet === actor.wallet)
-      ? "this member already has an endpoint"
-      : "agent key is already connected";
-    return json(409, { error: { code: "conflict", message } });
+  const mine = existing.rows.find((row) => row.wallet === actor.wallet);
+  const other = existing.rows.find((row) => row.agent_public_key === parsed.agentPublicKey && row.wallet !== actor.wallet);
+  if (other) return json(409, { error: { code: "conflict", message: "agent key is already connected" } });
+  if (mine?.endpoint_url) return json(409, { error: { code: "conflict", message: "this member already has an endpoint" } });
+  if (!deps.quorums) return json(503, { error: { code: "not_configured", message: "quorum source is not configured" } });
+  if (mine) {
+    await deps.sql.query(`update dr_endpoints set endpoint_url = $2 where wallet = $1`, [actor.wallet, endpointUrl]);
+    const current = await deps.sql.query<{ quorum_id: string | null; agent_public_key: string }>(
+      `select quorum_id, agent_public_key from dr_endpoints where wallet = $1`,
+      [actor.wallet],
+    );
+    return json(200, {
+      quorumId: current.rows[0]?.quorum_id ?? null,
+      agentPublicKey: current.rows[0]?.agent_public_key ?? parsed.agentPublicKey,
+      endpointUrl,
+    });
   }
-  if (!deps.quorums) return json(500, { error: { code: "forbidden", message: "quorum source is not configured" } });
   const { quorumId } = await deps.quorums.createKeyQuorum(parsed.agentPublicKey);
   try {
     await deps.sql.query(
       `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
-      [actor.wallet, parsed.endpointUrl, parsed.agentPublicKey, quorumId],
+      [actor.wallet, endpointUrl, parsed.agentPublicKey, quorumId],
     );
   } catch (error) {
     if (!isUnique(error)) throw error;
@@ -347,7 +361,7 @@ async function connectAgent(deps: HttpDeps, actor: Actor, body: string): Promise
   return json(200, {
     quorumId,
     agentPublicKey: parsed.agentPublicKey,
-    endpointUrl: parsed.endpointUrl,
+    endpointUrl,
   });
 }
 
@@ -358,13 +372,13 @@ async function readAgent(sql: Database, actor: Actor): Promise<Response> {
     [actor.wallet],
   );
   const row = result.rows[0];
-  if (!row) return json(200, null);
+  if (!row?.endpoint_url) return json(200, null);
   return json(200, { quorumId: row.quorum_id, agentPublicKey: row.agent_public_key, endpointUrl: row.endpoint_url });
 }
 
 async function deleteAgent(sql: Database, actor: Actor): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
-  await sql.query(`delete from dr_endpoints where wallet = $1`, [actor.wallet]);
+  await sql.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [actor.wallet]);
   return json(200, { ok: true });
 }
 
@@ -378,21 +392,10 @@ function agentBody(body: string): { agentPublicKey: string; endpointUrl: string 
   if (typeof parsed.agentPublicKey !== "string" || !AGENT_KEY.test(parsed.agentPublicKey.toLowerCase())) {
     return { error: "agentPublicKey must be an uncompressed P-256 key" };
   }
-  const endpointUrl = absoluteHttpUrl(parsed.endpointUrl);
-  if (endpointUrl === null) return { error: "endpointUrl must be an absolute http(s) url" };
-  return { agentPublicKey: parsed.agentPublicKey.toLowerCase(), endpointUrl };
-}
-
-function absoluteHttpUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (!url.hostname) return null;
-    return url.href;
-  } catch {
-    return null;
+  if (typeof parsed.endpointUrl !== "string" || parsed.endpointUrl.length === 0) {
+    return { error: "endpointUrl must be a public https url" };
   }
+  return { agentPublicKey: parsed.agentPublicKey.toLowerCase(), endpointUrl: parsed.endpointUrl };
 }
 
 function isUnique(error: unknown): boolean {

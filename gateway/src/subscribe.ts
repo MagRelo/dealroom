@@ -17,8 +17,10 @@ type Sub = {
   groupId: string;
   room: string;
   signer: string;
+  wallet?: string;
   wake: () => void;
   revoke: () => void;
+  remove?: () => void;
 };
 
 export class NotifyHub {
@@ -42,6 +44,15 @@ export class NotifyHub {
       if (!set) return;
       for (const sub of [...set]) sub.revoke();
     });
+    await this.listener.listen("dr_member", (payload) => {
+      const note = parse(payload);
+      if (typeof note?.wallet !== "string" || typeof note.groupId !== "string") return;
+      for (const set of this.signers.values()) {
+        for (const sub of [...set]) {
+          if (sub.wallet === note.wallet && sub.groupId === note.groupId) sub.remove?.();
+        }
+      }
+    });
     this.listener.onReconnect?.(() => {
       for (const set of this.rooms.values()) {
         for (const sub of [...set]) sub.wake();
@@ -49,7 +60,15 @@ export class NotifyHub {
     });
   }
 
-  subscribe(input: { groupId: string; room: string; signer: string; wake: () => void; revoke: () => void }): () => void {
+  subscribe(input: {
+    groupId: string;
+    room: string;
+    signer: string;
+    wallet?: string;
+    wake: () => void;
+    revoke: () => void;
+    remove?: () => void;
+  }): () => void {
     const sub: Sub = { ...input };
     const room = bucket(this.rooms, roomKey(sub.groupId, sub.room));
     const signers = bucket(this.signers, sub.signer);
@@ -100,8 +119,10 @@ export function subscribeStream(input: {
     groupId: input.groupId,
     room: input.room,
     signer: input.actor.signer,
+    wallet: input.actor.wallet,
     wake: () => gate.wake(),
     revoke: () => gate.revoke(),
+    remove: () => gate.remove(),
   });
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -112,9 +133,17 @@ export function subscribeStream(input: {
       try {
         let cursor = input.after;
         while (!stopped) {
+          const member = await input.sql.query(
+            `select 1 from dr_members where group_id = $1 and wallet = $2`,
+            [input.groupId, input.actor.wallet],
+          );
+          if (member.rows.length === 0) {
+            write(removed(input.actor.wallet));
+            break;
+          }
           if (input.actor.kind === "agent") {
             const listed = await input.signers.walletForSigner(input.actor.signer);
-            if (!listed) {
+            if (!listed || listed.wallet.toLowerCase() !== input.actor.wallet) {
               write(revoked(input.actor.signer));
               break;
             }
@@ -132,6 +161,10 @@ export function subscribeStream(input: {
             if (stopped) break;
             if (reason === "revoke") {
               write(revoked(input.actor.signer));
+              break;
+            }
+            if (reason === "remove") {
+              write(removed(input.actor.wallet));
               break;
             }
             if (reason === "ping") write(": ping\n\n");
@@ -167,21 +200,27 @@ function revoked(signer: string): string {
   return `event: revoked\ndata: ${JSON.stringify({ signer })}\n\n`;
 }
 
-function parse(payload: string): { g?: unknown; r?: unknown; signer?: unknown } | null {
+function removed(wallet: string): string {
+  return `event: removed\ndata: ${JSON.stringify({ wallet })}\n\n`;
+}
+
+function parse(payload: string): { g?: unknown; r?: unknown; signer?: unknown; wallet?: unknown; groupId?: unknown } | null {
   try {
     const value = JSON.parse(payload) as unknown;
     if (value === null || typeof value !== "object") return null;
-    return value as { g?: unknown; r?: unknown; signer?: unknown };
+    return value as { g?: unknown; r?: unknown; signer?: unknown; wallet?: unknown; groupId?: unknown };
   } catch {
     return null;
   }
 }
 
-class Gate {
-  private queued: "wake" | "revoke" | null = null;
-  private waiter: ((reason: "wake" | "revoke" | "drop") => void) | null = null;
+type GateReason = "wake" | "revoke" | "remove" | "drop";
 
-  wait(): Promise<"wake" | "revoke" | "drop"> {
+class Gate {
+  private queued: Exclude<GateReason, "drop"> | null = null;
+  private waiter: ((reason: GateReason) => void) | null = null;
+
+  wait(): Promise<GateReason> {
     if (this.queued) {
       const reason = this.queued;
       this.queued = null;
@@ -206,8 +245,12 @@ class Gate {
     this.push("revoke");
   }
 
-  private push(reason: "wake" | "revoke"): void {
-    if (this.queued !== "revoke") this.queued = reason;
+  remove(): void {
+    this.push("remove");
+  }
+
+  private push(reason: "wake" | "revoke" | "remove"): void {
+    if (this.queued !== "revoke" && this.queued !== "remove") this.queued = reason;
     const resolve = this.waiter;
     if (!resolve) return;
     this.waiter = null;
@@ -217,11 +260,11 @@ class Gate {
   }
 }
 
-function pause(ms: number, gate: Gate): Promise<"wake" | "revoke" | "ping"> {
+function pause(ms: number, gate: Gate): Promise<"wake" | "revoke" | "remove" | "ping"> {
   return new Promise((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const finish = (reason: "wake" | "revoke" | "ping") => {
+    const finish = (reason: "wake" | "revoke" | "remove" | "ping") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);

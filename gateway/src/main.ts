@@ -3,7 +3,8 @@
  */
 import { pathToFileURL } from "node:url";
 import { PrivyClient } from "@privy-io/node";
-import { type SessionSource, type SignerDirectory } from "./auth";
+import { sweepNonces, type SessionSource, type SignerDirectory } from "./auth";
+import { defaultAddressLookup, publicEndpointUrl } from "./endpoint-url";
 import { baseChain } from "./chain";
 import { postgres } from "./db";
 import { Deliverer } from "./deliver";
@@ -115,6 +116,12 @@ async function main(): Promise<void> {
     Number.isInteger(port) && port > 0 ? port : 8787,
     process.env.HOST || "127.0.0.1",
   );
+  const nonceTimer = setInterval(() => {
+    void sweepNonces(db.sql, Math.floor(Date.now() / 1000)).catch((error: unknown) => {
+      console.error(`nonce sweep failed: ${error instanceof Error ? error.message : "unknown"}`);
+    });
+  }, 60_000);
+  nonceTimer.unref();
   console.log(`gateway listening on ${server.port}`);
 }
 
@@ -124,13 +131,32 @@ function required(name: string): string {
   return value;
 }
 
+const DELIVERY_CAP = 64 * 1024;
+
 async function postJson(url: string, body: string, signal: AbortSignal): Promise<void> {
-  const response = await fetch(url, {
+  const allowed = await publicEndpointUrl(url, defaultAddressLookup);
+  if (allowed === null) throw new Error("endpoint is not a public https url");
+  const response = await fetch(allowed, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/json" },
     body,
     signal,
   });
+  if (response.body) {
+    const reader = response.body.getReader();
+    let seen = 0;
+    try {
+      while (seen <= DELIVERY_CAP) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        seen += chunk.value.byteLength;
+        if (seen > DELIVERY_CAP) break;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  }
   if (!response.ok) throw new Error(`delivery status ${response.status}`);
 }
 

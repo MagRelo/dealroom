@@ -42,7 +42,7 @@ async function respond(deps: HttpDeps, req: IncomingMessage, res: ServerResponse
       return;
     }
     res.writeHead(500, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { code: "unknown_room", message: "request failed" } }));
+    res.end(JSON.stringify({ error: { code: "internal", message: "request failed" } }));
   }
 }
 

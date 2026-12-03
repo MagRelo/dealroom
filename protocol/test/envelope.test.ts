@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { bytesToHex, hexToBytes, toHex, type Hex } from "viem";
-import { checkChain, checkEnvelopeShape, envelopeHash, speakerSigValid } from "../src/index";
+import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid } from "../src/index";
 
 function base(overrides: Record<string, unknown> = {}) {
   return {
@@ -30,23 +30,24 @@ function sign(secret: Uint8Array, hash: Hex): Hex {
   return toHex(p256.sign(hexToBytes(hash), secret, { prehash: false }).toBytes("compact"));
 }
 
-test("the envelope hash covers the signer and ignores both signatures", () => {
+test("the envelope hash covers the signer and ignores sig", () => {
   const first = base();
   const hash = envelopeHash(first);
-  assert.equal(envelopeHash({ ...first, sig: "0x01", speakerSig: "0x02" }), hash);
+  assert.equal(envelopeHash({ ...first, sig: "0x01" }), hash);
   assert.notEqual(envelopeHash(base({ signer: `0x04${"22".repeat(64)}` })), hash);
   assert.equal(checkEnvelopeShape(first).ok, true);
+  assert.equal(checkEnvelopeShape(base({ speakerSig: "0x02" })).ok, false);
 });
 
-test("a P-256 speaker signature verifies, and a tampered hash does not", () => {
+test("a P-256 signature verifies, and a tampered hash does not", () => {
   const { secret, signer } = speaker();
   const envelope = base({ signer });
   const hash = envelopeHash(envelope);
   const signature = sign(secret, hash);
-  assert.equal(speakerSigValid(hash, signature, signer), true);
+  assert.equal(envelopeSigValid(hash, signature, signer), true);
   const bytes = hexToBytes(hash);
   bytes[31] = (bytes[31] ?? 0) ^ 0xff;
-  assert.equal(speakerSigValid(bytesToHex(bytes), signature, signer), false);
+  assert.equal(envelopeSigValid(bytesToHex(bytes), signature, signer), false);
 });
 
 test("the chain accepts the next envelope and rejects a gap or a bad prev", () => {

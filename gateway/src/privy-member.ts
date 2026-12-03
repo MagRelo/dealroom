@@ -48,10 +48,17 @@ export function privySessions(client: PrivyMemberApi): SessionSource {
 
 export function privyDirectory(sql: Queryable, rpc: WalletRpc, client: PrivyMemberApi): SignerDirectory {
   return {
+    async knownSigner(signer) {
+      const found = await sql.query(
+        `select 1 from dr_endpoints where agent_public_key = $1 and quorum_id is not null`,
+        [signer.toLowerCase()],
+      );
+      return found.rows.length > 0;
+    },
     async walletForSigner(signer) {
       const found = await sql.query<{ wallet: string; quorum_id: string | null }>(
-        `select wallet, quorum_id from dr_endpoints where lower(agent_public_key) = lower($1)`,
-        [signer],
+        `select wallet, quorum_id from dr_endpoints where agent_public_key = $1`,
+        [signer.toLowerCase()],
       );
       const row = found.rows[0];
       if (!row?.quorum_id) return null;

@@ -8,7 +8,7 @@
 stale-name sweep only.
 
 **Scope — the "Build first" slice only** (`docs/open-questions.md`, "To build with"):
-the Postgres log, envelopes (including required `speakerSig`), auth, append / read /
+the Postgres log, envelopes (including required `sig`), auth, append / read /
 subscribe, Privy signer add and revoke, a phone plus one agent posting in a group room,
 and the checker's strict send. The send is not echoed onto the log.
 
@@ -36,7 +36,7 @@ any agent call the gateway as the member; all three import `protocol/`.
 
 | Package | Owns in this slice | Does not own |
 | --- | --- | --- |
-| `protocol/` | Pure functions, no I/O: canonical envelope encoding, envelope hash, `speakerSig` verify, wallet-sig verify, per-signer chain verify, error codes | No agreement / negotiation / settlement rules. The settlement checker lives in the gateway, not here. No I/O, no DB, no HTTP. |
+| `protocol/` | Pure functions, no I/O: canonical envelope encoding, envelope hash, `sig` verify, per-signer chain verify, error codes | No agreement / negotiation / settlement rules. The settlement checker lives in the gateway, not here. No I/O, no DB, no HTTP. Ticket signatures still use the Kernel wrap. |
 | `gateway/` | HTTP API, Postgres, groups, the log, the strict-send checker + fold, agent endpoint delivery, scores, Privy server calls (app secret lives here only) | No intent, preference, policy, limit, or allowlist. No second grant record. No agreement module beyond the one-off checker. |
 | `app/` | Expo client: Privy session, Kernel address, rooms UI, grant/revoke screens, review/score UI, agent endpoint connect | No agent code path of its own. No poll prover (deferred). No copy of the app secret. |
 
@@ -69,7 +69,7 @@ create table dr_messages (
   prev_hash  bytea,                  -- hash of this signer's previous envelope in this
                                      -- room; null on the first envelope
   hash       bytea not null unique,  -- keccak256 of the canonical envelope (no sigs)
-  envelope   jsonb not null,         -- the full signed envelope, incl. required speakerSig
+  envelope   jsonb not null,         -- the full signed envelope, incl. required sig
   created_at timestamptz default now() -- server receipt time; ordering is by seq, not this
 );
 create unique index dr_messages_signer_chain
@@ -98,12 +98,16 @@ create table dr_members (
 );
 revoke update, delete on dr_groups from app_role;
 revoke update, delete on dr_members from app_role;
+-- Slice 1 also grants app_role the writes the process actually performs
+-- (gateway/sql/010_grants.sql): insert on the log, delete on dr_members,
+-- update on intents and endpoints, delete of expired nonces. Message rows
+-- stay insert-only.
 
 -- One agent endpoint per member. This is the delivery record, not a grant:
 -- Privy's signer list is the only grant. An endpoint URL left here grants nothing.
 create table dr_endpoints (
   wallet           text primary key, -- member smart wallet
-  endpoint_url     text not null,
+  endpoint_url     text,             -- null when the owner disconnects; the quorum row stays
   agent_public_key text not null unique, -- P-256 public key hex; unique across members
   quorum_id        text,             -- Privy key-quorum id for this key, if created
   created_at       timestamptz default now(),
@@ -230,16 +234,15 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
 | `seen` | string[] | Latest envelope hashes this signer had seen in the room, 0x-prefixed lowercase hex, most recent first, capped at 16 entries (**CHOICE** — the design doc does not cap it; 16 bounds the field while keeping the causal DAG useful in small groups). May be empty on the first envelope. |
 | `ts` | string | Signer-set wall-clock time, ISO-8601 UTC (e.g. `2026-12-03T14:00:00.000Z`). The gateway does not reject on clock skew; `created_at` is the server receipt time and `seq` is the ordering (**CHOICE**). |
 | `body` | object | The payload, stored in the clear. The log does not interpret it. See §3.4. |
-| `sig` | string | The member's smart-wallet signature over the envelope hash (Kernel wrap). Required whenever `wallet` is present. |
-| `speakerSig` | string | The speaker's own signature over the envelope hash. **Required on every envelope.** The log rejects an envelope missing it. |
+| `sig` | string | The speaker's P-256 signature over the envelope hash. **Required on every envelope.** Phone and agent use the same signature. The log rejects an envelope missing it. |
 
 ### 3.2 Canonical encoding and hash
 
 - **Canonical form: RFC 8785 (JSON Canonicalization Scheme).** Take the
-  envelope object with `sig` and `speakerSig` removed, serialize with JCS
+  envelope object with `sig` removed, serialize with JCS
   (keys sorted lexicographically, no whitespace, UTF-8, numbers per JCS),
   and hash with **keccak256** (the design sketch's choice, kept).
-- **`hash` = `keccak256(JCS(envelope minus sig, speakerSig))`**, rendered as
+- **`hash` = `keccak256(JCS(envelope minus sig))`**, rendered as
   0x-prefixed lowercase hex in JSON and stored as `bytea` in `dr_messages.hash`.
 - The envelope JSON itself carries **no `hash` field**; any reader recomputes
   it. `prevSelf` and `seen` entries are the same 0x-hex rendering.
@@ -251,9 +254,10 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
 
 ### 3.3 Signatures
 
-- **`speakerSig` (required).** P-256 ECDSA over the envelope hash (the raw
-  32-byte digest, not a prefixed message). Format: raw 64-byte `r || s`,
-  0x-prefixed lowercase hex. Verification key is `signer` itself:
+- **`sig` (required).** One signature on every envelope, for the phone and
+  the agent. P-256 ECDSA over the envelope hash (the raw 32-byte digest,
+  not a prefixed message). Format: raw 64-byte `r || s`, 0x-prefixed
+  lowercase hex. The verification key is `signer` itself:
   - Agent: `signer` is the P-256 public key hex (uncompressed `0x04‖x‖y`);
     verify with it directly.
   - Phone: `signer` is the session's speaker id, which is the hex of the
@@ -267,19 +271,16 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
     fresh chain — that is correct behaviour, not a bug: a new speaker id is
     a new speaker.
   - The gateway's own speaker id (for future poll writes) is out of slice.
-- **`sig` (wallet signature).** The member's Kernel smart-wallet signature
-  over the same envelope hash, using the Kernel-wrapped path: `ecrecover`
-  returns the embedded owner, not the smart wallet, so verification goes
-  through the wallet's `isValidSignature` (ERC-1271) or the Cut
-  Kernel-wrap convention. **VERIFY V-2** — the exact calling convention for
-  obtaining this signature through a Privy signer is unverified in the
-  design docs; the build must confirm it live (see §10) before `sig`
-  verification is treated as done. Until V-2 is green, the gateway MUST
-  still enforce `speakerSig` and the chain checks, and MUST NOT accept an
-  envelope on `sig` alone — `sig` alone proves the wallet, not the speaker.
-- **Both signatures sign the same hash.** Leaving both out of the hash means
-  the wallet and the speaker sign identical content. `signer` is inside the
-  hash, so changing who a message claims to be from breaks both signatures.
+- **The smart wallet does not sign the envelope.** A Kernel signature over
+  an envelope hash would be an ERC-1271 signature of that hash. An agent
+  cannot produce one unless the gateway asks Privy to sign a digest, and a
+  client-chosen digest is the arbitrary signing this slice rules out. Wallet
+  binding is the append-time check: the owner session for the phone, the
+  Privy signer list for the agent. `wallet` is the wallet that check
+  resolved. Ticket offer, accept, and settle signatures stay Kernel-wrapped;
+  those are party signatures on the ticket, not the envelope signature.
+- **`signer` is inside the hash.** Changing who a message claims to be from
+  breaks `sig`.
 
 ### 3.4 `body` kinds (slice 1)
 
@@ -303,22 +304,20 @@ to `chat` and `status` text. Other kinds are not length-checked in slice 1.
 
 1. Shape: `v === 1`, all required fields present with the right types,
    `signer !== "owner"`, `room` well-formed, `body` an object.
-2. Recompute the hash (JCS + keccak256 over the envelope minus the two
-   signatures). If the caller supplies an expected hash (from `prevSelf`,
-   `seen`, or the DB), it must match.
-3. `speakerSig` present, 64-byte raw P-256 signature, verifies against
-   `signer` over the hash. Fail → envelope is not from that speaker.
-4. `sig` present (slice 1) and verifies against `wallet` per the Kernel-wrap
-   convention (V-2). Fail → envelope is not from that wallet.
-5. Chain: `signerSeq` is exactly one more than the previous envelope from
+2. Recompute the hash (JCS + keccak256 over the envelope minus `sig`). If
+   the caller supplies an expected hash (from `prevSelf`, `seen`, or the
+   DB), it must match.
+3. `sig` present, 64-byte raw P-256 signature, verifies against `signer`
+   over the hash. Fail → envelope is not from that speaker.
+4. Chain: `signerSeq` is exactly one more than the previous envelope from
    that signer in that room (or 1 if first); `prevSelf` equals that previous
    envelope's hash (or null if first). A gap means something was withheld;
    a duplicate `signerSeq` from the same signer means equivocation.
 
-A reader that cannot verify (4) because V-2 is still open MUST still do
-(1)–(3) and (5), and MUST label the envelope "wallet signature unverified"
-rather than treating it as verified. The gateway's append path is stricter:
-it rejects on any failed check (§4).
+`sig` proves the speaker. It does not prove the smart wallet. The gateway's
+append path also checks that the authenticated wallet matches `wallet` (§4).
+A later reader trusts that recorded wallet, or re-checks the speaker against
+a wallet binding they already hold. The gateway rejects on any failed check.
 
 ---
 
@@ -331,13 +330,12 @@ the append; no row is inserted.
 | # | Check | Failure code | HTTP |
 | --- | --- | --- | --- |
 | 0 | Envelope parses; `v === 1`; required fields present and typed; `body` is an object; `ts` parses as ISO-8601 | `invalid_envelope` | 400 |
-| 1 | `sig` is a valid Kernel-wrap signature for `wallet` over the envelope hash | `invalid_sig` | 400 |
+| 1 | `sig` is present and is a valid P-256 signature by `signer` over the envelope hash | `missing_sig` / `invalid_sig` | 400 |
 | 2 | `signer` is the credential that just authenticated, and `wallet` is the wallet that credential controls. A phone session may only set `signer` to its own speaker id; an agent key only to its own public key | `wrong_signer` | 403 |
 | 3 | `wallet` is a member of the group, and the room is one that wallet can write (group room: member; direct room: wallet is one of the two) | `not_member` / `unknown_room` | 403 / 404 |
 | 4 | `signerSeq` is exactly one more than that signer's previous sequence number in this room (or 1 if first) | `seq_gap` | 409 |
 | 5 | `prevSelf` matches the hash of that previous envelope (or is null if first) | `prev_mismatch` | 409 |
-| 6 | `speakerSig` is present and is a valid P-256 signature by `signer` over the envelope hash | `missing_speaker_sig` / `invalid_speaker_sig` | 400 |
-| 7 | `body.text` ≤ 2000 chars when the kind carries text (§3.4) | `body_too_large` | 413 |
+| 6 | `body.text` ≤ 2000 chars when the kind carries text (§3.4) | `body_too_large` | 413 |
 
 The table's constraints are the backstop: `UNIQUE (group_id, room, signer,
 signer_seq)` rejects a duplicate sequence number (`duplicate_seq`, 409) and
@@ -404,11 +402,12 @@ GET /groups/:g/rooms/:r/subscribe?after=SEQ
 - Notifications only **wake** subscribers; the subscriber re-reads from the
   table, so a missed `NOTIFY` never loses data.
 - **Re-check on flush (CHOICE, closing the design doc's open item):** on
-  every flush, for agent subscribers, the gateway re-checks Privy for that
-  signer. If the key is no longer listed, the stream is closed with an
-  `event: revoked\ndata: {"signer": "…"}` frame and no further flushes.
-  Owner-session streams are not re-checked this way (the session token's
-  own expiry governs them).
+  every flush the gateway re-checks group membership. A removed member's
+  stream closes with `event: removed\ndata: {"wallet": "…"}`. Removing a
+  member also notifies `dr_member`, and every process closes that wallet's
+  streams for the group. For agent subscribers, the flush also re-checks
+  Privy. If the key is no longer listed, the stream closes with
+  `event: revoked\ndata: {"signer": "…"}`.
 
 ### 5.3 Auth per call
 
@@ -416,10 +415,12 @@ Two credentials, resolved the same way on every endpoint: a wallet (the
 member) and a signer (the speaker). Handlers authorize the wallet and record
 the signer. There is no role and no policy.
 
-**Owner session (phone).** `Authorization: Bearer <Privy access token>`.
-The gateway validates the token with Privy (server-side) and derives the
-wallet (the member's Kernel smart wallet) and the speaker id (that session's
-speaker key, §3.3). The speaker id is never the literal `"owner"`.
+**Owner session (phone).** `Authorization: Bearer <Privy access token>`
+and `X-DR-Signer: <speaker public key>`. The gateway validates the token
+with Privy (server-side) and derives the wallet (the member's Kernel smart
+wallet). The speaker id is not in the access token. The phone passes it as
+`X-DR-Signer`, and each envelope's `sig` proves that key. The speaker id is
+never the literal `"owner"`. A new speaker id starts a new chain (§3.3).
 
 **Agent.** The caller presents a P-256 signature from its key. **CHOICE —
 request-signing scheme** (the design doc leaves "how an agent call is signed
@@ -567,13 +568,9 @@ minimal; the demo judges the agent, not the UI.
 
 ### 7.5 Revoke
 
-1. The owner session removes the signer in Privy. **CHOICE — per-signer
-   revoke path:** Expo's documented `removeSigners({ address })` removes
-   *all* signers, so slice 1 uses the Privy **REST** path from the app:
-   the owner-signed update of the wallet's `additional_signers` removing
-   only that signer (**VERIFY V-3** — confirm the exact REST shape; if a
-   per-signer SDK call exists in the installed `@privy-io/expo` version,
-   use that instead and delete this choice).
+1. The owner session calls `removeSigners({ address })` from
+   `@privy-io/expo`. That is the Privy SDK call, and it clears the
+   wallet's signers. Slice 1 has one agent, so that is the revoke.
 2. The same session calls `POST /signers/revoke { signer }`. The gateway
    re-reads Privy; if the key is gone it closes that signer's live
    subscriptions, stops delivery to its endpoint, and returns the room list.
@@ -604,7 +601,7 @@ The checker is a one-off, not a general settlement module. It is the only
 on-chain action a listed signer can take. Each further user operation the
 gateway will ever prepare gets its own decision in the design spec first.
 
-### 10.1 Decision table
+### 9.1 Decision table
 
 The request names a ticket by hash (`ticketHash`). The gateway loads the
 ticket's envelopes from the log (expression index, §2.1) and folds them
@@ -615,7 +612,7 @@ request with the named reason, and nothing is prepared or submitted.
 | --- | --- | --- | --- |
 | 1 | A ticket with this hash is on the log | At least one envelope in the room whose `body.ticketHash` equals the request, with a well-formed ticket (both parties, stakes, terms) | `ticket_not_found` |
 | 2 | Both parties have signed it | The fold finds a valid offer signature from party A and a valid acceptance signature from party B (EIP-712, §9.5) | `ticket_not_signed` |
-| 3 | The fold state is `Accepted` | The fold over the ticket's envelopes in the room yields `Accepted`. Any other state — `Disputed`, `Resolved`, `Settled`, `Expired`, already `Paid` — refuses. An expired ticket refuses even if it was once `Accepted` (`tick` by wall-clock) | `ticket_not_accepted` (response includes the fold state) |
+| 3 | The fold state is `Accepted` | The fold over the ticket's envelopes in the room yields `Accepted`. Slice 1 states are `Open`, `Accepted`, `Paid`, `Settled`, `Expired`, and `Disputed`. Any of those except `Accepted` refuses. An expired ticket refuses even if it was once `Accepted` (`tick` by wall-clock) | `ticket_not_accepted` (response includes the fold state) |
 | 4 | The requester is a party to the ticket | `requester_wallet` equals party A's or party B's wallet | `not_a_party` |
 | 5 | The transfer goes to the other party, and nowhere else | The gateway computes the recipient as the *other* party. The requester never names a recipient, so there is no wrong-recipient input to refuse — but the check is listed because the transfer is only valid if the other party is a known wallet | `no_counterparty` (defensive; unreachable if 1–4 pass) |
 | 6 | The amount is exactly the requester's stake, in USDC base units | The gateway reads the stake from the signed ticket and builds the transfer for exactly that amount. The requester never names an amount | `wrong_amount` (defensive; unreachable if 1–4 pass) |
@@ -629,11 +626,13 @@ by the group, not by the check. (Verification is social, per the Spitshake
 
 **Idempotency:** a second request for the same ticket after a successful
 send finds a `submitted` intent and refuses with `ticket_not_accepted`
-(state `Paid`). The gateway never prepares a second send for one ticket.
-The fold's own `paid` action still applies when a party posts one; a
-client-posted `kind: "strict-send"` row does not.
+(state `Paid`). A `pending` or `submitting` intent refuses with
+`intent_pending`. A partial unique index on `(group_id, room, ticket_hash)`
+for those three statuses is the backstop. The gateway never prepares a
+second send for one ticket while one of those rows exists. The fold ignores
+a client-posted `paid` action. `Paid` is the submitted intent, not a log row.
 
-### 10.2 Refusal response
+### 9.2 Refusal response
 
 ```json
 { "error": { "code": "ticket_not_accepted", "message": "fold state is Disputed", "state": "Disputed" } }
@@ -642,7 +641,7 @@ client-posted `kind: "strict-send"` row does not.
 `state` is included when the refusal is about fold state. No user op, no
 signature, no digest is returned on a refusal.
 
-### 10.3 Request flow (two steps — the caller authorizes the exact Privy request)
+### 9.3 Request flow (two steps — the caller authorizes the exact Privy request)
 
 The gateway holds no authorization key and is not in the quorum, so it
 cannot sign the Privy request. The caller signs the canonical bytes of one
@@ -689,14 +688,24 @@ secp256k1 signature of the user-operation hash. The gateway submits that
 user operation, marks the intent `submitted`, and returns
 `{ userOpHash, txHash? }`.
 
-**Failure handling.** A bad agent signature stays `pending`. A Privy
-rejection or a failed submission marks the intent `failed`; nothing new is
-submitted, and a fresh step 1 is allowed. An intent expires after 5 minutes
-unconfirmed (`expired`); a fresh step 1 is required. A repeat confirm of a
-`submitted` intent returns the same `userOpHash` and does not sign or
-submit again.
+Confirm re-runs the fold before it claims the intent. A dispute posted
+inside the five-minute window leaves the intent `pending` and refuses with
+`ticket_not_accepted`.
 
-### 10.4 No log echo
+**Failure handling.** A bad agent signature stays `pending`. Confirm claims
+the intent with one update, `pending` → `submitting`, and only that winner
+signs and submits. A Privy rejection, or a bundler response that refuses the
+operation, marks the intent `failed`; nothing new is submitted, and a fresh
+step 1 is allowed. A timeout or any other unknown outcome leaves
+`submitting`. A later confirm looks the user operation up by the stored
+`userOpHash` and does not sign a new one. `accepted` becomes `submitted`.
+`rejected` becomes `failed`. `unknown` stays `submitting` and returns
+`send_unknown`. An intent expires after 5 minutes unconfirmed (`expired`);
+a fresh step 1 is required. A `submitting` intent does not expire. A repeat
+confirm of a `submitted` intent returns the same `userOpHash` and does not
+sign or submit again.
+
+### 9.4 No log echo
 
 The gateway does not append a `strict-send` envelope. That row needed a
 wallet signature over an envelope hash, which is a second Privy RPC the
@@ -704,12 +713,15 @@ gateway was authorizing with its own key. It also fixed `signerSeq` before
 submit, so the row could fail to land after the money moved. Both are out
 of this change. The intent row is the record of the send. A second request
 finds `status = submitted` and refuses with `ticket_not_accepted` (state
-`Paid`). The fold does not treat a client-posted `kind: "strict-send"` row
-as payment. A log receipt that can be scored comes back only when it can
-be written without the app holding a key. The echo's sequence gap,
-inclusion, and idempotency questions stay open with that receipt.
+`Paid`). The fold does not treat a client-posted `paid` action, or a
+`kind: "strict-send"` row, as payment. Inclusion is not required before
+`submitted`: the bundler accepting the operation is the record in this
+slice. A dropped operation stays `submitting` until a lookup says it was
+rejected, so a second send cannot start while the outcome is unknown. A
+log receipt that can be scored comes back only when it can be written
+without the app holding a key.
 
-### 10.5 The fold (gateway, not `protocol/`)
+### 9.5 The fold (gateway, not `protocol/`)
 
 `spec/architecture.md` puts the checker in the gateway, and `protocol/`
 has no agreement rules — so the fold lives in `gateway/`, not `protocol/`.
@@ -722,14 +734,11 @@ has no agreement rules — so the fold lives in `gateway/`, not `protocol/`.
   build; 0.12 is what is on main in the Spitshake repo. If Matt wants the
   checker pinned to 0.11, that is a one-line change to this section, but
   the build must pin one version, and 0.12 is the current one.
-- **Scope of the fold in slice 1:** the gateway implements only what the
-  decision table needs — the offer/accept path to `Accepted`, the
-  `Paid`/`Settled`/`Expired`/`Disputed`/`Resolved` states, and the pure
-  `reduce(state, msg, ctx)` + `tick(state, now)` from the 0.12 spec.
-  Dispute voting and resolution are implemented as fold states (a ticket
-  can *be* `Disputed`), but the poll that resolves a dispute is deferred
-  with Semaphore polls — so a `Disputed` ticket simply cannot be paid in
-  slice 1, which the decision table already enforces.
+- **Scope of the fold in slice 1:** the states are `Open`, `Accepted`,
+  `Paid`, `Settled`, `Expired`, and `Disputed`. `Voting` and `Resolved`
+  wait for polls. A client `paid` action does not move the ticket; `Paid`
+  is a submitted intent (§9.4). A `Disputed` ticket cannot be paid. The
+  poll that would resolve a dispute is deferred with Semaphore polls.
 - **Ticket signatures** are verified per the 0.12 EIP-712 digests
   (domain `0.12`, `nonce` 11th field). The gateway vendors the minimal
   digest + fold code into `gateway/src/spitshake-fold.ts` following the
@@ -753,12 +762,13 @@ like. Nothing in §10 is a design decision; it is a check.
 | # | Item | How to confirm | Green | Blocks |
 | --- | --- | --- | --- | --- |
 | V-1 | Kernel version + validator on a new Privy app | Create a test Privy app configured for Kernel; deploy a test wallet; read its code / validator address on Base | Kernel `0.3.1`, ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57` | Wallet deployment assumption; the runtime guard (§6) |
-| V-2 | Kernel wrap for envelope `sig`, and the strict-send authorization | Envelope `sig` is still a Kernel-wrapped owner signature the client supplies; confirm it verifies via `isValidSignature`. Strict send does not sign an envelope. Confirm one round trip: caller signs the formatted `secp256k1_sign` bytes, gateway forwards that signature, Privy returns a signature of the user-op hash | Envelope `sig` verifies against the smart wallet, and a tampered hash fails. The strict-send signature verifies as secp256k1 of the quoted hash, and Privy rejects the same request with no authorization signature | Envelope `sig` (§3.3, §4 check 1) and the strict send (§9.3) |
-| V-3 | Per-signer revoke from Expo | Inspect the installed `@privy-io/expo` for a per-signer remove call; if absent, exercise the Privy REST update of `additional_signers` (owner-signed) removing one signer while another stays listed | One signer removed, the other still listed and usable | Revoke UX (§7.5) |
+| V-2 | Strict-send authorization | Envelope `sig` is the speaker's P-256 signature, not a Kernel signature. Confirm one round trip: caller signs the formatted `secp256k1_sign` bytes, gateway forwards that signature, Privy returns a signature of the user-op hash | The strict-send signature verifies as secp256k1 of the quoted hash, and Privy rejects the same request with no authorization signature | Strict send (§9.3) |
 | V-4 | Associated Domains / passkey relying party | Serve Apple App Site Association + Digital Asset Links on the DealRoom domain; run `loginWithPasskey` on a dev build on a real device | Passkey login succeeds; the relying party matches the served files | Login (§7.1) |
 | V-5 | Privy server-side signer-list read | Against current Privy docs/SDK: confirm the exact server call and response shape for a wallet's `additional_signers` / `delegated` flag, and that it reflects a removal immediately | Gateway auth (§5.3) and revoke (§7.5) read the list correctly, including right after a removal | Agent auth and revoke |
 | V-6 | Bundler + paymaster on Base | Configure the gateway's own bundler + paymaster; submit a strict-send user op for a test ticket end-to-end and confirm inclusion | User op included on Base; `userOpHash` + `txHash` returned | Strict send (§9.3) |
 | V-7 | `LISTEN`/`NOTIFY` on a dedicated connection | Run the gateway against the real Postgres; confirm one non-pooled connection holds `LISTEN dr` + `LISTEN dr_revoke`, and that a revoke closes streams on a second process | Subscribe works; revoke closes streams everywhere | Subscribe + revoke (§5.2, §5.4) |
+
+The checklist goes from V-2 to V-4. Revoke is the Expo SDK call in §7.5.
 
 **Explicitly not in this checklist (deferred with their features):**
 WebAuthn PRF exposure for the voting identity, and `SemaphoreReactNative`
@@ -775,7 +785,7 @@ there is nothing to verify.
 | D-1 | Webhook / event payload schema for agent delivery | `POST { event: "envelope", groupId, room, seq, hash, envelope, deliveredAt }`; unsigned, no retry, 5s timeout, catch-up via read | §5.4 |
 | D-2 | How much history a newly connected agent reads | Full history in clear rooms (nothing rotates); paged catch-up, `limit` 100 default / 500 max, agent pages with `after` | §5.1, §7.2 |
 | D-3 | 2000-character text cap; timestamp field Cut names `createdAt` | Cap `body.text` at 2000 chars (`body_too_large`, 413). Envelope field stays `ts` (ISO-8601, signer-set, no skew rejection); server receipt time is DB `created_at`; ordering is by `seq` | §3.1, §3.4 |
-| D-4 | Per-signer revoke path (Expo `removeSigners` removes all) | Privy REST update of `additional_signers` (owner-signed), then `POST /signers/revoke`; use a per-signer SDK call if the installed Expo SDK has one | §7.5 |
+| D-4 | How the phone removes the agent signer | `removeSigners({ address })` from `@privy-io/expo`, then `POST /signers/revoke`. The SDK call clears the wallet's signers. Slice 1 has one agent | §7.5 |
 | D-5 | How an agent call is signed and replay-protected | `X-DR-*` headers: P-256 signature over `timestamp\nonce\nMETHOD\npath\nsha256hex(body)`; ±300s window; nonce in `dr_nonces` (600s expiry) | §5.3 |
 | D-6 | Phone speaker key type | Dedicated P-256 device key in SecureStore, one per install; speaker id = its public key hex | §3.3 |
 | D-7 | `seen` size | Cap 16 entries, most recent first | §3.1 |
@@ -883,14 +893,11 @@ full pass, not a one-line fix.
 
 ## 14. Would-be blockers — what could actually stop the build
 
-1. **V-2, the Kernel-wrapped signing convention.** This is the one real
-   blocker. Envelope `sig` verification and the strict send both depend on
-   getting a signature through a Privy signer that verifies against the
-   Kernel wallet. The design docs mark it unverified and do not specify
-   the call. If the live check fails, the build cannot treat `sig` as
-   meaningful — `speakerSig` and the chain still work, but the
-   wallet-binding half of the envelope does not. Do V-2 first, before the
-   append path is written.
+1. **V-2, the strict-send authorization round trip.** Envelope `sig` is the
+   speaker's own P-256 signature, so append does not depend on a Kernel
+   signature. The strict send still depends on Privy accepting a caller-signed
+   `secp256k1_sign` request and returning a signature of the user-op hash.
+   That live check is open. It blocks real funds, not chat append.
 2. **V-1, the Kernel version/validator.** Same shape, smaller blast radius:
    if a new Privy app provisions something other than Kernel 0.3.1 + the
    expected validator, the wallet assumptions (and Cut's reference code)
@@ -901,10 +908,11 @@ full pass, not a one-line fix.
    0.11. If Matt wants 0.11, the fold's transition table and digest
    change. That is a one-section change to this spec, but it must be
    decided before the fold is written — not discovered mid-build.
-4. **V-3 / V-5, the Privy call shapes.** The per-signer revoke path and
-   the server-side signer-list read are both "confirm against current
-   Privy docs" items. They are quick checks, not research projects, but
-   the auth and revoke code cannot be finished until they are green.
+4. **V-5, the Privy signer-list read.** Confirm the server-side call and
+   response shape against current Privy docs. It is a quick check. Auth
+   and revoke cannot be finished until it is green. The phone removes
+   signers with the Expo SDK's `removeSigners`; that is not a separate
+   check.
 
 Everything else in the design docs is specified enough to build: the log,
 the envelope, the chain, the API shape, the checker conditions, and the

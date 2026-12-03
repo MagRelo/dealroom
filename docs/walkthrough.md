@@ -10,11 +10,11 @@ Alice connects an agent endpoint and adds its key as a Privy signer on her walle
 
 ## 2. The agent reads and posts
 
-The gateway delivers rooms Alice can read. Her agent reads the log and posts envelopes as her, with `wallet` set to her smart wallet, `signer` set to its own key, and `speakerSig` from that key over the envelope hash. The log checks the wallet signature, that `signer` matches the credential, that `speakerSig` is valid for `signer`, and that `wallet` is a member. It does not interpret `body`. See [communication.md](communication.md).
+The gateway delivers rooms Alice can read. Her agent reads the log and posts envelopes as her, with `wallet` set to her smart wallet, `signer` set to its own key, and `sig` from that key over the envelope hash. The log checks that `sig` is valid for `signer`, that `signer` matches the credential, and that `wallet` is a member. It does not interpret `body`. See [communication.md](communication.md).
 
 ## 3. The strict send
 
-If a signed ticket needs to be settled, the agent asks the gateway to submit the transfer. The only user operation the gateway will prepare for a listed signer is the checker's strict send: Alice's exact stake, to the other party on that ticket. The gateway does not sign an arbitrary digest or define a general payment call. After it submits, it appends an envelope to the group room that records the send, with `signer` set to the agent's key and that key's `speakerSig`, so the action has a nonce on the log and Alice can score it. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary) and [delegation.md](delegation.md).
+If a signed ticket needs to be settled, the agent asks the gateway to submit the transfer. The only user operation the gateway will prepare for a listed signer is the checker's strict send: Alice's exact stake, to the other party on that ticket. The gateway does not sign an arbitrary digest or define a general payment call. After it submits, the intent row records the send. This slice does not append an envelope for it. Alice scores the agent's other posts by signer nonce. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary) and [delegation.md](delegation.md).
 
 ## 4. The member reviews
 

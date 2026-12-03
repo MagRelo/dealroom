@@ -1,7 +1,7 @@
 /**
  * Envelope hash and speaker checks. No I/O.
- * The hash is keccak256 of the RFC 8785 canonical envelope with sig and
- * speakerSig removed. speakerSig is a raw P-256 signature of that 32-byte hash.
+ * The hash is keccak256 of the RFC 8785 canonical envelope with sig removed.
+ * sig is a raw P-256 signature of that 32-byte hash by signer.
  */
 import { p256 } from "@noble/curves/p256";
 import canonicalize from "canonicalize";
@@ -28,7 +28,6 @@ export type Envelope = {
   ts: string;
   body: EnvelopeBody;
   sig?: string;
-  speakerSig?: string;
 };
 
 export type ChainHead = { signerSeq: number; hash: string } | null;
@@ -38,14 +37,13 @@ export type ChainCode = "seq_gap" | "prev_mismatch";
 export function envelopeHash(envelope: object): Hex {
   const copy: Record<string, unknown> = { ...(envelope as Record<string, unknown>) };
   delete copy.sig;
-  delete copy.speakerSig;
   const canonical = canonicalize(copy);
   if (canonical === undefined) throw new Error("envelope did not canonicalize");
   return keccak256(toBytes(canonical));
 }
 
 /** 64-byte r || s over the raw envelope hash. signer is uncompressed 0x04‖x‖y. */
-export function speakerSigValid(hash: Hex, signature: string, signer: string): boolean {
+export function envelopeSigValid(hash: Hex, signature: string, signer: string): boolean {
   if (!isHex(signature) || (signature.length - 2) / 2 !== 64) return false;
   if (!isHex(signer) || (signer.length - 2) / 2 !== 65) return false;
   if (!signer.toLowerCase().startsWith("0x04")) return false;
@@ -102,11 +100,11 @@ export function checkEnvelopeShape(
   if (raw.body === null || typeof raw.body !== "object" || Array.isArray(raw.body)) {
     return { ok: false, message: "body must be an object" };
   }
+  if ("speakerSig" in raw) {
+    return { ok: false, message: "speakerSig is not a field" };
+  }
   if ("sig" in raw && raw.sig !== undefined && typeof raw.sig !== "string") {
     return { ok: false, message: "sig must be a string" };
-  }
-  if ("speakerSig" in raw && raw.speakerSig !== undefined && typeof raw.speakerSig !== "string") {
-    return { ok: false, message: "speakerSig must be a string" };
   }
   return {
     ok: true,
@@ -122,7 +120,6 @@ export function checkEnvelopeShape(
       ts: raw.ts,
       body: raw.body as EnvelopeBody,
       ...(typeof raw.sig === "string" ? { sig: raw.sig } : {}),
-      ...(typeof raw.speakerSig === "string" ? { speakerSig: raw.speakerSig } : {}),
     },
   };
 }

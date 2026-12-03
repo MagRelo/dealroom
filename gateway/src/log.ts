@@ -2,16 +2,8 @@
  * Append one envelope. The caller has already authenticated the actor.
  * Checks run in the order in spec/first-slice.md §4, after the per-signer lock.
  */
-import {
-  BASE_CHAIN_ID,
-  checkChain,
-  checkEnvelopeShape,
-  envelopeHash,
-  kernelEnvelopeSignatureValid,
-  roomParties,
-  speakerSigValid,
-} from "@dealroom/protocol";
-import { getAddress, type Hex } from "viem";
+import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid, roomParties } from "@dealroom/protocol";
+import { type Hex } from "viem";
 
 export type Queryable = {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
@@ -23,14 +15,13 @@ export type Sql = {
 
 export type AppendCode =
   | "invalid_envelope"
+  | "missing_sig"
   | "invalid_sig"
   | "wrong_signer"
   | "not_member"
   | "unknown_room"
   | "seq_gap"
   | "prev_mismatch"
-  | "missing_speaker_sig"
-  | "invalid_speaker_sig"
   | "body_too_large"
   | "duplicate_seq"
   | "duplicate_hash";
@@ -51,6 +42,18 @@ export function constraintCode(error: unknown): "duplicate_seq" | "duplicate_has
   if (name.includes("dr_messages_signer_chain")) return "duplicate_seq";
   if (name.includes("dr_messages_hash_unique")) return "duplicate_hash";
   return null;
+}
+
+function normalizeTicketHash(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  const body = (value as { body?: unknown }).body;
+  if (body === null || typeof body !== "object") return;
+  const ticket = (body as { ticketHash?: unknown }).ticketHash;
+  if (typeof ticket !== "string") return;
+  const match = /^(?:0x)?([0-9a-fA-F]{64})$/.exec(ticket);
+  const hex = match?.[1];
+  if (!hex) return;
+  (body as { ticketHash: string }).ticketHash = `0x${hex.toLowerCase()}`;
 }
 
 function reject(code: AppendCode, message: string): AppendResult {
@@ -86,9 +89,13 @@ export async function appendMessage(
       return reject("invalid_envelope", "envelope group or room does not match the path");
     }
 
+    normalizeTicketHash(raw);
     const hash = envelopeHash(raw as object);
-    if (typeof envelope.sig !== "string" || !(await kernelSigOk(envelope.wallet, hash, envelope.sig))) {
-      return reject("invalid_sig", "sig is not a kernel signature for this wallet");
+    if (typeof envelope.sig !== "string" || envelope.sig.length === 0) {
+      return reject("missing_sig", "sig is required");
+    }
+    if (!envelopeSigValid(hash, envelope.sig, envelope.signer)) {
+      return reject("invalid_sig", "sig is not a signature by signer");
     }
     if (input.actor.wallet.toLowerCase() !== envelope.wallet || input.actor.signer !== envelope.signer) {
       return reject("wrong_signer", "signer does not match the authenticated caller");
@@ -116,13 +123,6 @@ export async function appendMessage(
     const head = headRows.rows[0];
     const chain = checkChain(envelope, head ? { signerSeq: Number(head.signer_seq), hash: `0x${head.hash}` } : null);
     if (!chain.ok) return reject(chain.code, chain.message);
-
-    if (typeof envelope.speakerSig !== "string" || envelope.speakerSig.length === 0) {
-      return reject("missing_speaker_sig", "speakerSig is required");
-    }
-    if (!speakerSigValid(hash, envelope.speakerSig, envelope.signer)) {
-      return reject("invalid_speaker_sig", "speakerSig is not a signature by signer");
-    }
 
     const text = envelope.body.text;
     const kind = envelope.body.kind;
@@ -159,17 +159,4 @@ export async function appendMessage(
       throw error;
     }
   });
-}
-
-async function kernelSigOk(wallet: string, hash: Hex, signature: string): Promise<boolean> {
-  try {
-    return kernelEnvelopeSignatureValid({
-      digest: hash,
-      chainId: BASE_CHAIN_ID,
-      wallet: getAddress(wallet),
-      signature: signature as Hex,
-    });
-  } catch {
-    return false;
-  }
 }

@@ -31,12 +31,23 @@ export type UserOpSigner = {
   }): Promise<Hex>;
 };
 
+/** The bundler answered and refused the operation. A timeout is not this error. */
+export class SubmissionRejected extends Error {
+  constructor(message = "bundler rejected the user operation") {
+    super(message);
+    this.name = "SubmissionRejected";
+  }
+}
+
+export type OpLookup = "accepted" | "rejected" | "unknown";
+
 export type UserOpSubmitter = {
   submit(input: {
     userOpHash: string;
     userOp?: StoredUserOp;
     signature?: Hex;
   }): Promise<{ userOpHash: string; txHash?: string }>;
+  lookup?(userOpHash: string): Promise<OpLookup>;
 };
 
 export type StrictSendResult = {
@@ -70,12 +81,9 @@ export async function openStrictSend(
     `select seq, wallet, envelope
      from dr_messages
      where group_id = $1 and room = $2
-       and (
-         lower(envelope->'body'->>'ticketHash') = $3
-         or lower(envelope->'body'->>'ticketHash') = $4
-       )
+       and envelope->'body'->>'ticketHash' = $3
      order by seq asc`,
-    [input.groupId, input.room, ticket, `0x${ticket}`],
+    [input.groupId, input.room, `0x${ticket}`],
   );
   const folded = await foldTicket(
     loaded.rows.map((row) => toMessage(row)),
@@ -97,7 +105,10 @@ export async function openStrictSend(
   const pending = await sql.query(
     `select 1 from dr_send_intents
      where ticket_hash = $1 and group_id = $2 and room = $3
-       and status = 'pending' and expires_at > to_timestamp($4)`,
+       and (
+         status = 'submitting'
+         or (status = 'pending' and expires_at > to_timestamp($4))
+       )`,
     [`0x${ticket}`, input.groupId, input.room, input.now],
   );
   if (pending.rows.length > 0) return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
@@ -107,7 +118,7 @@ export async function openStrictSend(
     [`0x${ticket}`, input.groupId, input.room],
   );
   if (sent.rows.length > 0) return refuse(409, "ticket_not_accepted", "fold state is Paid", "Paid");
-  if (!input.preparer || !input.authorization) return refuse(500, "forbidden", "strict send is not configured");
+  if (!input.preparer || !input.authorization) return refuse(503, "not_configured", "strict send is not configured");
 
   const amount = role === "A" ? folded.partyAAmount : folded.partyBAmount;
   const counterparty = role === "A" ? folded.partyB : folded.partyA;
@@ -121,27 +132,34 @@ export async function openStrictSend(
   if (!payload) return refuse(502, "sign_failed", "embedded wallet was not found");
 
   const intentId = newIntentId();
-  await sql.query(
-    `insert into dr_send_intents (
-       id, ticket_hash, group_id, room, requester_wallet, requester_signer,
-       status, user_op_hash, user_op, expires_at, authorization_payload, authorization_expiry_ms
-     ) values (
-       $1, $2, $3, $4, $5, $6, 'pending', $7, $8::jsonb, to_timestamp($9), decode($10, 'hex'), $11
-     )`,
-    [
-      intentId,
-      `0x${ticket}`,
-      input.groupId,
-      input.room,
-      wallet,
-      input.signer,
-      prepared.userOpHash,
-      prepared.userOp === undefined ? null : JSON.stringify(prepared.userOp),
-      input.now + INTENT_TTL_SECONDS,
-      Buffer.from(payload).toString("hex"),
-      expiresAtMs,
-    ],
-  );
+  try {
+    await sql.query(
+      `insert into dr_send_intents (
+         id, ticket_hash, group_id, room, requester_wallet, requester_signer,
+         status, user_op_hash, user_op, expires_at, authorization_payload, authorization_expiry_ms
+       ) values (
+         $1, $2, $3, $4, $5, $6, 'pending', $7, $8::jsonb, to_timestamp($9), decode($10, 'hex'), $11
+       )`,
+      [
+        intentId,
+        `0x${ticket}`,
+        input.groupId,
+        input.room,
+        wallet,
+        input.signer,
+        prepared.userOpHash,
+        prepared.userOp === undefined ? null : JSON.stringify(prepared.userOp),
+        input.now + INTENT_TTL_SECONDS,
+        Buffer.from(payload).toString("hex"),
+        expiresAtMs,
+      ],
+    );
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
+    }
+    throw error;
+  }
   return {
     status: 200,
     body: {
@@ -155,6 +173,9 @@ export async function openStrictSend(
 type IntentRow = {
   id: string;
   status: string;
+  ticket_hash: string;
+  group_id: string;
+  room: string;
   requester_wallet: string;
   requester_signer: string;
   user_op_hash: string | null;
@@ -180,78 +201,190 @@ export async function confirmStrictSend(
     submitter?: UserOpSubmitter;
   },
 ): Promise<StrictSendResult> {
-  const found = await sql.query<IntentRow>(
-    `select id, status, requester_wallet, requester_signer, user_op_hash, user_op, tx_hash,
-            encode(authorization_payload, 'hex') as authorization_payload,
-            authorization_expiry_ms,
-            expires_at <= to_timestamp($4) as expired
-     from dr_send_intents
-     where id = $1 and group_id = $2 and room = $3`,
-    [input.intentId, input.groupId, input.room, input.now],
-  );
-  const intent = found.rows[0];
+  const intent = await loadIntent(sql, input.intentId, input.groupId, input.room, input.now);
   if (!intent) return refuse(404, "unknown_intent", "strict send was not found");
+  return confirmLoaded(sql, input, intent);
+}
+
+async function confirmLoaded(
+  sql: Sql & Queryable,
+  input: {
+    groupId: string;
+    room: string;
+    wallet: string;
+    signer: string;
+    kind: "owner" | "agent";
+    body: string;
+    now: number;
+    userOpSigner?: UserOpSigner;
+    submitter?: UserOpSubmitter;
+  },
+  intent: IntentRow,
+): Promise<StrictSendResult> {
   if (intent.requester_wallet !== input.wallet.toLowerCase() || intent.requester_signer !== input.signer) {
     return refuse(403, "forbidden", "signer does not match the intent");
   }
   if (intent.status === "submitted") return submittedResult(intent);
+  if (intent.status === "submitting") return resumeSubmission(sql, input, intent);
   if (intent.status === "expired" || (intent.status === "pending" && intent.expired)) {
     if (intent.status === "pending") await sql.query(`update dr_send_intents set status = 'expired' where id = $1`, [intent.id]);
     return refuse(409, "intent_expired", "strict send expired");
   }
   if (intent.status !== "pending") return refuse(409, "send_failed", "strict send failed");
 
-  let authorizationSignature: unknown;
-  try {
-    authorizationSignature = (JSON.parse(input.body) as { authorizationSignature?: unknown }).authorizationSignature;
-  } catch {
-    return refuse(400, "invalid_authorization", "authorizationSignature is required");
-  }
-  if (typeof authorizationSignature !== "string" || authorizationSignature.length === 0) {
-    return refuse(400, "invalid_authorization", "authorizationSignature is required");
-  }
+  const authorization = readAuthorization(input.body);
+  if (!authorization.ok) return authorization.refusal;
   const payload = payloadBytes(intent.authorization_payload);
   const requestExpiryMs = intent.authorization_expiry_ms === null ? null : Number(intent.authorization_expiry_ms);
   if (!payload || requestExpiryMs === null || !Number.isFinite(requestExpiryMs)) {
-    return refuse(500, "forbidden", "strict send is not configured");
+    return refuse(503, "not_configured", "strict send is not configured");
   }
-  if (input.kind === "agent" && !authorizationSignatureValid(payload, authorizationSignature, intent.requester_signer)) {
+  if (
+    input.kind === "agent" &&
+    !authorizationSignatureValid(payload, authorization.signature, intent.requester_signer)
+  ) {
     return refuse(400, "invalid_authorization", "authorizationSignature is not a signature by signer");
   }
-  if (!input.submitter) return refuse(500, "forbidden", "strict send is not configured");
-
+  if (!input.submitter) return refuse(503, "not_configured", "strict send is not configured");
   const userOp = storedUserOp(intent.user_op);
+  if (userOp && !input.userOpSigner) return refuse(503, "not_configured", "strict send is not configured");
+
+  const folded = await foldStillAccepted(sql, intent, input.now);
+  if (folded) return folded;
+
+  const claimed = await sql.query(
+    `update dr_send_intents set status = 'submitting' where id = $1 and status = 'pending' returning id`,
+    [intent.id],
+  );
+  if (claimed.rows.length === 0) {
+    const again = await loadIntent(sql, intent.id, input.groupId, input.room, input.now);
+    if (!again) return refuse(404, "unknown_intent", "strict send was not found");
+    return confirmLoaded(sql, input, again);
+  }
+
   let signature: Hex | undefined;
-  if (userOp) {
-    if (!input.userOpSigner) return refuse(500, "forbidden", "strict send is not configured");
+  if (userOp && input.userOpSigner) {
     try {
       const digest = (intent.user_op_hash?.startsWith("0x") ? intent.user_op_hash : `0x${intent.user_op_hash ?? ""}`) as Hex;
       signature = await input.userOpSigner.signUserOp({
         wallet: intent.requester_wallet,
         digest,
-        authorizationSignature,
+        authorizationSignature: authorization.signature,
         requestExpiryMs,
       });
     } catch {
-      await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
+      await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intent.id]);
       return refuse(502, "sign_failed", "user op signature failed");
     }
   }
-  let submitted: { userOpHash: string; txHash?: string };
+  return finishSubmit(sql, input.submitter, intent, userOp, signature);
+}
+
+async function resumeSubmission(
+  sql: Sql & Queryable,
+  input: { submitter?: UserOpSubmitter },
+  intent: IntentRow,
+): Promise<StrictSendResult> {
+  if (!input.submitter) return refuse(503, "not_configured", "strict send is not configured");
+  const hash = intent.user_op_hash ?? "";
+  const looked = input.submitter.lookup ? await input.submitter.lookup(hash) : "unknown";
+  if (looked === "accepted") return markSubmitted(sql, intent, { userOpHash: hash, ...(intent.tx_hash ? { txHash: intent.tx_hash } : {}) });
+  if (looked === "rejected") {
+    await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intent.id]);
+    return refuse(502, "send_failed", "submission failed");
+  }
+  return refuse(502, "send_unknown", "submission outcome is unknown");
+}
+
+async function finishSubmit(
+  sql: Sql & Queryable,
+  submitter: UserOpSubmitter,
+  intent: IntentRow,
+  userOp: StoredUserOp | null,
+  signature: Hex | undefined,
+): Promise<StrictSendResult> {
   try {
-    submitted = await input.submitter.submit({
+    const submitted = await submitter.submit({
       userOpHash: intent.user_op_hash ?? "",
       ...(userOp === null || signature === undefined ? {} : { userOp, signature }),
     });
-  } catch {
-    await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
-    return refuse(502, "send_failed", "submission failed");
+    return markSubmitted(sql, intent, submitted);
+  } catch (error) {
+    if (error instanceof SubmissionRejected) {
+      await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intent.id]);
+      return refuse(502, "send_failed", "submission failed");
+    }
+    return refuse(502, "send_unknown", "submission outcome is unknown");
   }
+}
+
+async function markSubmitted(
+  sql: Queryable,
+  intent: IntentRow,
+  submitted: { userOpHash: string; txHash?: string },
+): Promise<StrictSendResult> {
   await sql.query(
     `update dr_send_intents set status = 'submitted', user_op_hash = $2, tx_hash = $3 where id = $1`,
     [intent.id, submitted.userOpHash, submitted.txHash ?? null],
   );
   return submittedResult({ ...intent, user_op_hash: submitted.userOpHash, tx_hash: submitted.txHash ?? null });
+}
+
+async function loadIntent(
+  sql: Queryable,
+  intentId: string,
+  groupId: string,
+  room: string,
+  now: number,
+): Promise<IntentRow | undefined> {
+  const found = await sql.query<IntentRow>(
+    `select id, status, ticket_hash, group_id, room, requester_wallet, requester_signer, user_op_hash, user_op, tx_hash,
+            encode(authorization_payload, 'hex') as authorization_payload,
+            authorization_expiry_ms,
+            expires_at <= to_timestamp($4) as expired
+     from dr_send_intents
+     where id = $1 and group_id = $2 and room = $3`,
+    [intentId, groupId, room, now],
+  );
+  return found.rows[0];
+}
+
+async function foldStillAccepted(sql: Queryable, intent: IntentRow, now: number): Promise<StrictSendResult | null> {
+  const ticket = intent.ticket_hash.replace(/^0x/, "").toLowerCase();
+  const loaded = await sql.query<{ seq: number | string; wallet: string | null; envelope: unknown }>(
+    `select seq, wallet, envelope
+     from dr_messages
+     where group_id = $1 and room = $2
+       and envelope->'body'->>'ticketHash' = $3
+     order by seq asc`,
+    [intent.group_id, intent.room, `0x${ticket}`],
+  );
+  const folded = await foldTicket(
+    loaded.rows.map((row) => toMessage(row)),
+    ticket,
+    new Date(now * 1000),
+  );
+  if (!folded) return refuse(404, "ticket_not_found", "ticket is not on the log");
+  if (!folded.signedA || !folded.signedB || folded.partyB === null) {
+    return refuse(400, "ticket_not_signed", "both parties have not signed the ticket");
+  }
+  if (folded.status !== "Accepted") {
+    return refuse(409, "ticket_not_accepted", `fold state is ${folded.status}`, folded.status);
+  }
+  return null;
+}
+
+function readAuthorization(body: string): { ok: true; signature: string } | { ok: false; refusal: StrictSendResult } {
+  let authorizationSignature: unknown;
+  try {
+    authorizationSignature = (JSON.parse(body) as { authorizationSignature?: unknown }).authorizationSignature;
+  } catch {
+    return { ok: false, refusal: refuse(400, "invalid_authorization", "authorizationSignature is required") };
+  }
+  if (typeof authorizationSignature !== "string" || authorizationSignature.length === 0) {
+    return { ok: false, refusal: refuse(400, "invalid_authorization", "authorizationSignature is required") };
+  }
+  return { ok: true, signature: authorizationSignature };
 }
 
 function payloadBytes(hex: string | null): Uint8Array | null {
@@ -302,6 +435,10 @@ function refuse(status: number, code: string, message: string, state?: string): 
     status,
     body: { error: state === undefined ? { code, message } : { code, message, state } },
   };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error !== null && typeof error === "object" && "code" in error && error.code === "23505";
 }
 
 function newIntentId(): string {

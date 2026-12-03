@@ -4,7 +4,7 @@
  * signature, clock window, then the nonce insert, then SignerDirectory.
  */
 import { agentRequestSigValid } from "@dealroom/protocol";
-import { type Sql } from "./log";
+import { type Queryable, type Sql } from "./log";
 
 export type Actor = {
   wallet: string;
@@ -18,7 +18,13 @@ export type SessionSource = {
 
 export type SignerDirectory = {
   walletForSigner(signer: string): Promise<{ wallet: string } | null>;
+  /** Local read. True when this key has a quorum row. It does not call Privy. */
+  knownSigner?(signer: string): Promise<boolean>;
 };
+
+export async function sweepNonces(sql: Queryable, now: number): Promise<void> {
+  await sql.query(`delete from dr_nonces where expires_at <= to_timestamp($1)`, [now]);
+}
 
 export type AuthCode = "unauthorized" | "stale_timestamp" | "replay";
 
@@ -79,12 +85,16 @@ export async function resolveActor(
   if (skew > CLOCK_WINDOW_SECONDS) {
     return { error: { code: "stale_timestamp", message: "timestamp is outside the 300 second window" } };
   }
+  const known = input.signers.knownSigner
+    ? await input.signers.knownSigner(signer)
+    : await sql.transaction((tx) => agentKeyKnown(tx, signer));
+  if (!known) return { error: { code: "unauthorized", message: "signer is not listed" } };
 
   try {
     await sql.transaction(async (tx) => {
       await tx.query(
         `insert into dr_nonces (nonce, signer, expires_at) values ($1, $2, to_timestamp($3))`,
-        [nonce, signer, input.now + NONCE_TTL_SECONDS],
+        [nonce, signer.toLowerCase(), input.now + NONCE_TTL_SECONDS],
       );
     });
   } catch (error) {
@@ -97,8 +107,16 @@ export async function resolveActor(
   const listed = await input.signers.walletForSigner(signer);
   if (!listed) return { error: { code: "unauthorized", message: "signer is not listed" } };
   return {
-    actor: { wallet: listed.wallet.toLowerCase(), signer, kind: "agent" },
+    actor: { wallet: listed.wallet.toLowerCase(), signer: signer.toLowerCase(), kind: "agent" },
   };
+}
+
+async function agentKeyKnown(sql: Queryable, signer: string): Promise<boolean> {
+  const found = await sql.query(
+    `select 1 from dr_endpoints where agent_public_key = $1 and quorum_id is not null`,
+    [signer.toLowerCase()],
+  );
+  return found.rows.length > 0;
 }
 
 function isUniqueViolation(error: unknown): boolean {

@@ -20,7 +20,6 @@ type Cursor = { seq: number; groupId: string; room: string };
 export class Deliverer {
   private readonly cursors = new Map<string, Cursor>();
   private readonly pending = new Map<string, Job>();
-  private readonly stopped = new Set<string>();
   private readonly timeoutMs: number;
   private readonly clock: () => Date;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -43,10 +42,6 @@ export class Deliverer {
       const seq = Number(note?.s);
       if (typeof note?.g !== "string" || typeof note?.r !== "string" || !Number.isInteger(seq) || seq < 1) return;
       this.enqueue(note.g, note.r, seq);
-    });
-    await this.listener.listen("dr_revoke", (payload) => {
-      const signer = parse(payload)?.signer;
-      if (typeof signer === "string") this.stopped.add(signer);
     });
     this.listener.onReconnect?.(() => this.catchUp());
   }
@@ -78,12 +73,21 @@ export class Deliverer {
     this.running = true;
     try {
       while (this.pending.size > 0) {
-        const jobs = [...this.pending.values()];
+        const jobs = [...this.pending.entries()];
         this.pending.clear();
-        for (const job of jobs) await this.deliverRoom(job.groupId, job.room);
+        for (let index = 0; index < jobs.length; index += 1) {
+          const job = jobs[index]?.[1];
+          if (!job) continue;
+          try {
+            await this.deliverRoom(job.groupId, job.room);
+          } catch (error) {
+            for (const [key, waiting] of jobs.slice(index)) this.pending.set(key, waiting);
+            throw error;
+          }
+        }
       }
     } catch {
-      // A closed database ends this pass. The next notification schedules another.
+      // A failed pass keeps the unfinished rooms. The next notification runs them.
     } finally {
       this.running = false;
       if (this.pending.size > 0) this.schedule();
@@ -128,6 +132,7 @@ export class Deliverer {
       `select e.wallet, e.endpoint_url, e.agent_public_key
        from dr_endpoints e
        join dr_members m on m.wallet = e.wallet and m.group_id = $1
+       where e.endpoint_url is not null
        order by e.wallet`,
       [groupId],
     );
@@ -137,7 +142,6 @@ export class Deliverer {
   }
 
   private async tryPost(target: Target, body: string): Promise<void> {
-    if (this.stopped.has(target.signer)) return;
     const listed = await this.signers.walletForSigner(target.signer);
     if (!listed || listed.wallet.toLowerCase() !== target.wallet) return;
     try {

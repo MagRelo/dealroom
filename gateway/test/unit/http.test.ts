@@ -20,7 +20,7 @@ import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
 import { Deliverer, type Poster } from "../../src/deliver";
 import { type QuorumSource } from "../../src/quorum";
-import { type AuthorizationSource, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
+import { SubmissionRejected, type AuthorizationSource, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
 import { type StoredUserOp } from "../../src/user-op";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
@@ -33,6 +33,9 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/006_user_op.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/007_authorization.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/008_send_guard.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/009_access.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
@@ -90,20 +93,7 @@ async function envelope(
     body: message,
   };
   const hash = envelopeHash(body);
-  body.speakerSig = toHex(p256.sign(hexToBytes(hash), who.secret, { prehash: false }).toBytes("compact"));
-  body.sig = wrapKernelSignature(
-    await who.account.signTypedData({
-      domain: {
-        name: KERNEL_DOMAIN_NAME,
-        version: KERNEL_DOMAIN_VERSION,
-        chainId: BASE_CHAIN_ID,
-        verifyingContract: getAddress(who.checksum),
-      },
-      types: { Kernel: [{ name: "hash", type: "bytes32" }] },
-      primaryType: "Kernel",
-      message: { hash },
-    }),
-  );
+  body.sig = toHex(p256.sign(hexToBytes(hash), who.secret, { prehash: false }).toBytes("compact"));
   return body;
 }
 
@@ -123,7 +113,11 @@ function deps(
   return {
     sql: db,
     sessions: { verify: async (token) => sessions.get(token) ?? null },
-    signers,
+    signers: {
+      knownSigner: async (signer) => (await signers.walletForSigner(signer)) !== null,
+      walletForSigner: (signer) => signers.walletForSigner(signer),
+    },
+    addressLookup: async () => ["203.0.113.10"],
     hub,
     ...(now === undefined ? {} : { now: () => now }),
     ...(options?.pingMs === undefined ? {} : { pingMs: options.pingMs }),
@@ -591,7 +585,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       walletForSigner: async (signer) => (signer === agent.signer ? { wallet: agent.wallet } : null),
     };
     const app = deps(sessions, signers, now, { quorums });
-    const url = "http://127.0.0.1:9/alice-hook";
+    const url = "https://agent.example/alice-hook";
     const body = JSON.stringify({ agentPublicKey: agent.signer, endpointUrl: url });
 
     const empty = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
@@ -619,7 +613,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         alice.token,
         "POST",
         "/members/me/agent",
-        JSON.stringify({ agentPublicKey: alice.signer, endpointUrl: "http://127.0.0.1:9/other" }),
+        JSON.stringify({ agentPublicKey: alice.signer, endpointUrl: "https://agent.example/other" }),
       ),
       app,
     );
@@ -642,7 +636,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
   test("a posted envelope is delivered, then the next one, in seq order", async () => {
     const alice = person("deliver-alice");
     const agent = person("deliver-agent");
-    const url = "http://127.0.0.1:9/deliver";
+    const url = "https://agent.example/deliver";
     const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
     const app = deps(sessions, { walletForSigner: async () => null }, undefined, {
       quorums: { createKeyQuorum: async () => ({ quorumId: "kq-deliver" }) },
@@ -695,7 +689,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
   test("a hanging endpoint does not block the append, and the next message is still delivered", async () => {
     const alice = person("hang-alice");
     const agent = person("hang-agent");
-    const url = "http://127.0.0.1:9/hang";
+    const url = "https://agent.example/hang";
     const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
     const app = deps(sessions, { walletForSigner: async () => null }, undefined, {
       quorums: { createKeyQuorum: async () => ({ quorumId: "kq-hang" }) },
@@ -752,8 +746,8 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const aliceAgent = person("drop-alice-agent");
     const bobAgent = person("drop-bob-agent");
     const now = 1_700_001_200;
-    const aliceUrl = "http://127.0.0.1:9/drop-alice";
-    const bobUrl = "http://127.0.0.1:9/drop-bob";
+    const aliceUrl = "https://agent.example/drop-alice";
+    const bobUrl = "https://agent.example/drop-bob";
     const listed = new Set([aliceAgent.signer, bobAgent.signer]);
     deliveryLookup = async (signer) => {
       if (signer === aliceAgent.signer && listed.has(aliceAgent.signer)) return { wallet: alice.wallet };
@@ -959,11 +953,9 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       app,
     );
     assert.equal(paidPost.status, 200, await paidPost.clone().text());
-    const settled = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${paid.hash}` })), app);
-    assert.equal(settled.status, 409);
-    const settledBody = (await settled.json()) as { error: { code: string; state: string } };
-    assert.equal(settledBody.error.code, "ticket_not_accepted");
-    assert.equal(settledBody.error.state, "Paid");
+    const stillOpen = await handle(owner(alice.token, "POST", path, JSON.stringify({ ticketHash: `0x${paid.hash}` })), app);
+    assert.equal(stillOpen.status, 503, await stillOpen.clone().text());
+    assert.equal(await errorCode(stillOpen), "not_configured");
 
     const live = await acceptedTicket(app, alice, bob, "2027-12-01T00:00:00.000Z");
     const joined = await handle(
@@ -1073,20 +1065,27 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(await intentStatus(opened.intentId), "pending");
   });
 
-  test("a failed submission marks the intent failed and a new step 1 is allowed", async () => {
+  test("an unknown submission stays submitting and blocks a second send", async () => {
     const alice = person("fail-alice");
     const bob = person("fail-bob");
     const agent = person("fail-agent");
     const now = 1_700_002_200;
+    let calls = 0;
     const opened = await openIntent(alice, bob, agent, now, "38", {
-      submitter: { async submit() { throw new Error("bundler down"); } },
+      submitter: {
+        async submit() {
+          calls += 1;
+          throw new Error("bundler down");
+        },
+      },
     });
+    const path = `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`;
     const denied = await handle(
       agentCall(
         agent.secret,
         agent.signer,
         "POST",
-        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        path,
         JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
         now,
         "34".repeat(16),
@@ -1094,13 +1093,25 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       opened.app,
     );
     assert.equal(denied.status, 502);
-    assert.equal(await errorCode(denied), "send_failed");
-    assert.equal(await intentStatus(opened.intentId), "failed");
-    const echoes = await db.query(
-      `select 1 from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'strict-send'`,
-      [opened.groupId],
+    assert.equal(await errorCode(denied), "send_unknown");
+    assert.equal(await intentStatus(opened.intentId), "submitting");
+    assert.equal(calls, 1);
+
+    const retry = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        path,
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
+        now,
+        "34b".padEnd(32, "c"),
+      ),
+      opened.app,
     );
-    assert.equal(echoes.rows.length, 0);
+    assert.equal(retry.status, 502);
+    assert.equal(await errorCode(retry), "send_unknown");
+    assert.equal(calls, 1);
 
     const again = await handle(
       agentCall(
@@ -1114,7 +1125,102 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       ),
       opened.app,
     );
+    assert.equal(again.status, 409);
+    assert.equal(await errorCode(again), "intent_pending");
+  });
+
+  test("a rejected submission marks the intent failed and a new step 1 is allowed", async () => {
+    const alice = person("reject-alice");
+    const bob = person("reject-bob");
+    const agent = person("reject-agent");
+    const now = 1_700_002_250;
+    const opened = await openIntent(alice, bob, agent, now, "38b", {
+      submitter: { async submit() { throw new SubmissionRejected("rejected"); } },
+    });
+    const denied = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
+        now,
+        "38".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(denied.status, 502);
+    assert.equal(await errorCode(denied), "send_failed");
+    assert.equal(await intentStatus(opened.intentId), "failed");
+    const again = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send`,
+        JSON.stringify({ ticketHash: `0x${opened.ticket}` }),
+        now,
+        "39".repeat(16),
+      ),
+      opened.app,
+    );
     assert.equal(again.status, 200);
+  });
+
+  test("a dispute inside the intent window stops confirm", async () => {
+    const alice = person("dispute-alice");
+    const bob = person("dispute-bob");
+    const agent = person("dispute-agent");
+    const now = 1_700_002_260;
+    let calls = 0;
+    const opened = await openIntent(alice, bob, agent, now, "38c", {
+      submitter: {
+        async submit() {
+          calls += 1;
+          return { userOpHash: "0x" };
+        },
+      },
+    });
+    const head = await db.query<{ hash: string }>(
+      `select encode(hash, 'hex') as hash from dr_messages
+       where group_id = $1 and signer = $2 order by signer_seq desc limit 1`,
+      [opened.groupId, bob.signer],
+    );
+    const disputed = await handle(
+      owner(
+        bob.token,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/messages`,
+        JSON.stringify(
+          await envelope(bob, opened.groupId, 2, `0x${head.rows[0]?.hash ?? ""}`, {
+            kind: "spitshake",
+            ticketHash: `0x${opened.ticket}`,
+            action: "dispute",
+            question: "Did he finish top 10?",
+          }),
+        ),
+      ),
+      opened.app,
+    );
+    assert.equal(disputed.status, 200, await disputed.clone().text());
+    const denied = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
+        now,
+        "38d".padEnd(32, "d"),
+      ),
+      opened.app,
+    );
+    assert.equal(denied.status, 409);
+    const refusal = (await denied.json()) as { error: { code: string; state?: string } };
+    assert.equal(refusal.error.code, "ticket_not_accepted");
+    assert.equal(refusal.error.state, "Disputed");
+    assert.equal(calls, 0);
+    assert.equal(await intentStatus(opened.intentId), "pending");
   });
 
   test("an intent older than five minutes is expired", async () => {
@@ -1283,7 +1389,8 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       ),
       missing.app,
     );
-    assert.equal(unconfigured.status, 500);
+    assert.equal(unconfigured.status, 503);
+    assert.equal(await errorCode(unconfigured), "not_configured");
     assert.equal(await intentStatus(missing.intentId), "pending");
     assert.equal(submits, 0);
 

@@ -92,7 +92,7 @@ test("an error after LISTEN reconnects the same channels and wakes the hub", asy
   await db.settled();
   assert.deepEqual(delays, [500, 1_000]);
   assert.equal(clients.length, 3);
-  assert.deepEqual(clients[2]?.queries, ["listen dr", "listen dr_revoke"]);
+  assert.deepEqual(clients[2]?.queries, ["listen dr", "listen dr_revoke", "listen dr_member"]);
   assert.equal(wakes, 2);
   clients[2]?.notify("dr", JSON.stringify({ g: "g", r: "main" }));
   assert.equal(wakes, 3);

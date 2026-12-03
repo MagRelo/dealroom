@@ -58,7 +58,7 @@ test("a clock past expiresAt expires an open offer", async () => {
   assert.equal(folded?.status, "Expired");
 });
 
-test("paid and dispute move an accepted ticket", async () => {
+test("a client paid action does not pay, and a dispute still disputes", async () => {
   const alice = member();
   const bob = member();
   const fields = ticket(alice.wallet);
@@ -75,7 +75,7 @@ test("paid and dispute move an accepted ticket", async () => {
   };
   const disputed: FoldMessage = { seq: 3, sender: bob.wallet, action: "dispute", question: "Did he finish top 10?" };
 
-  assert.equal((await foldTicket([offer.message, accept.message, paid], ticketHash(fields), now))?.status, "Paid");
+  assert.equal((await foldTicket([offer.message, accept.message, paid], ticketHash(fields), now))?.status, "Accepted");
   assert.equal((await foldTicket([offer.message, accept.message, disputed], ticketHash(fields), now))?.status, "Disputed");
 });
 

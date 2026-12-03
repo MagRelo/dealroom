@@ -5,15 +5,8 @@ import { after, before, describe, test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { PGlite } from "@electric-sql/pglite";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { getAddress, hexToBytes, toHex, type Hex } from "viem";
-import {
-  BASE_CHAIN_ID,
-  KERNEL_DOMAIN_NAME,
-  KERNEL_DOMAIN_VERSION,
-  envelopeHash,
-  kernelWalletAddress,
-  wrapKernelSignature,
-} from "@dealroom/protocol";
+import { hexToBytes, toHex, type Hex } from "viem";
+import { envelopeHash, kernelWalletAddress } from "@dealroom/protocol";
 import { appendMessage, constraintCode, type AppendResult, type Sql } from "../../src/log";
 
 const schema = readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8");
@@ -67,22 +60,7 @@ async function signed(input: {
     body: input.body ?? { kind: "chat", text: "hi" },
   };
   const hash = envelopeHash(envelope);
-  envelope.speakerSig = toHex(
-    p256.sign(hexToBytes(hash), input.secret, { prehash: false }).toBytes("compact"),
-  );
-  envelope.sig = wrapKernelSignature(
-    await input.account.signTypedData({
-      domain: {
-        name: KERNEL_DOMAIN_NAME,
-        version: KERNEL_DOMAIN_VERSION,
-        chainId: BASE_CHAIN_ID,
-        verifyingContract: getAddress(input.wallet),
-      },
-      types: { Kernel: [{ name: "hash", type: "bytes32" }] },
-      primaryType: "Kernel",
-      message: { hash },
-    }),
-  );
+  envelope.sig = toHex(p256.sign(hexToBytes(hash), input.secret, { prehash: false }).toBytes("compact"));
   return envelope;
 }
 
@@ -223,9 +201,9 @@ describe("log append", { timeout: 60_000 }, () => {
       signerSeq: 2,
       prevSelf: "error" in opened ? null : opened.hash,
     });
-    delete unsigned.speakerSig;
+    delete unsigned.sig;
     const missing = await appendMessage(db as Sql, { groupId, room, envelope: unsigned, actor });
-    assert.equal(code(missing), "missing_speaker_sig");
+    assert.equal(code(missing), "missing_sig");
 
     const forged = await signed({
       ...who,
@@ -234,8 +212,8 @@ describe("log append", { timeout: 60_000 }, () => {
       signerSeq: 2,
       prevSelf: "error" in opened ? null : opened.hash,
     });
-    forged.speakerSig = `0x${"ab".repeat(64)}`;
-    assert.equal(code(await appendMessage(db as Sql, { groupId, room, envelope: forged, actor })), "invalid_speaker_sig");
+    forged.sig = `0x${"ab".repeat(64)}`;
+    assert.equal(code(await appendMessage(db as Sql, { groupId, room, envelope: forged, actor })), "invalid_sig");
 
     const huge = await signed({
       ...who,

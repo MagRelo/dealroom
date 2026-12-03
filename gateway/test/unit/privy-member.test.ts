@@ -74,6 +74,12 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   );
   const listed = privyDirectory(db, rpc(true), client());
   assert.deepEqual(await listed.walletForSigner(speaker), { wallet: kernel });
+  await db.exec(`alter table dr_endpoints alter column endpoint_url drop not null`);
+  await db.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [kernel]);
+  const knows = listed.knownSigner;
+  if (!knows) throw new Error("directory has no known-signer read");
+  assert.equal(await knows(speaker), true);
+  assert.deepEqual(await listed.walletForSigner(speaker), { wallet: kernel });
   const removed = privyDirectory(db, rpc(false), client());
   assert.equal(await removed.walletForSigner(speaker), null);
   assert.equal(await listed.walletForSigner("0x04" + "cd".repeat(64)), null);

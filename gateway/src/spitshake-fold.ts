@@ -212,7 +212,7 @@ async function reduce(book: OpenBook | null, message: FoldMessage, ticket: strin
   if (book.status === "Open" && now >= book.expiresAt) return { ...book, status: "Expired" };
   if (book.status === "Expired") return book;
   if (message.action === "accept") return accept(book, message);
-  if (message.action === "paid") return paid(book, message);
+  if (message.action === "paid") return book;
   if (message.action === "dispute") return dispute(book, message);
   if (message.action === "settle") return settle(book, message);
   return book;
@@ -257,13 +257,6 @@ async function accept(book: OpenBook, message: FoldMessage): Promise<OpenBook> {
     signedA: true,
     signedB: true,
   };
-}
-
-function paid(book: OpenBook, message: FoldMessage): OpenBook {
-  if (book.status !== "Accepted") return book;
-  if (!isParty(book, message.sender)) return book;
-  if (!present(message.txHash) || !present(message.amount) || !present(message.to)) return book;
-  return { ...book, status: "Paid" };
 }
 
 function dispute(book: OpenBook, message: FoldMessage): OpenBook {
@@ -317,8 +310,4 @@ function isParty(book: OpenBook, wallet: string): boolean {
 function sameAddress(left: string, right: string): boolean {
   if (!ADDRESS.test(left) || !ADDRESS.test(right)) return false;
   return left.toLowerCase() === right.toLowerCase();
-}
-
-function present(value: unknown): boolean {
-  return typeof value === "string" && value.length > 0;
 }
