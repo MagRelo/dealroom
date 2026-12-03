@@ -6,6 +6,7 @@ import { roomParties } from "@dealroom/protocol";
 import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
+import { subscribeStream, type NotifyHub } from "./subscribe";
 
 export type Database = Sql & Queryable;
 
@@ -13,7 +14,9 @@ export type HttpDeps = {
   sql: Database;
   sessions: SessionSource;
   signers: SignerDirectory;
+  hub?: NotifyHub;
   now?: () => number;
+  pingMs?: number;
 };
 
 const APPEND_STATUS: Record<AppendCode, number> = {
@@ -40,6 +43,8 @@ type Route =
   | { name: "post-message"; groupId: string; room: string }
   | { name: "get-messages"; groupId: string; room: string }
   | { name: "head"; groupId: string; room: string }
+  | { name: "subscribe"; groupId: string; room: string }
+  | { name: "revoke" }
   | { name: "rooms" };
 
 export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
@@ -59,29 +64,34 @@ export async function handle(request: Request, deps: HttpDeps): Promise<Response
 
   const route = match(request.method, url.pathname);
   if (!route) return json(404, { error: { code: "unknown_room", message: "not found" } });
-  return dispatch(deps.sql, resolved.actor, route, body, url);
+  return dispatch(deps, resolved.actor, route, body, url, request);
 }
 
 async function dispatch(
-  sql: Database,
+  deps: HttpDeps,
   actor: Actor,
   route: Route,
   body: string,
   url: URL,
+  request: Request,
 ): Promise<Response> {
+  const sql = deps.sql;
   if (route.name === "create-group") return createGroup(sql, actor, body);
   if (route.name === "add-member") return addMember(sql, actor, route.groupId, body);
   if (route.name === "remove-member") return removeMember(sql, actor, route.groupId, route.wallet);
   if (route.name === "rooms") return listRooms(sql, actor);
+  if (route.name === "revoke") return revokeSigner(deps, actor, body);
   const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
   if (access !== "ok") return access;
   if (route.name === "post-message") return postMessage(sql, actor, route.groupId, route.room, body);
   if (route.name === "head") return roomHead(sql, route.groupId, route.room);
+  if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
   return readMessages(sql, route.groupId, route.room, url);
 }
 
 function match(method: string, pathname: string): Route | null {
   if (method === "GET" && pathname === "/rooms") return { name: "rooms" };
+  if (method === "POST" && pathname === "/signers/revoke") return { name: "revoke" };
   if (method === "POST" && pathname === "/groups") return { name: "create-group" };
   const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
   if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
@@ -89,7 +99,7 @@ function match(method: string, pathname: string): Route | null {
   if (method === "DELETE" && removal?.[1] && removal[2]) {
     return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
   }
-  const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head)$`).exec(pathname);
+  const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head|subscribe)$`).exec(pathname);
   if (!room?.[1] || !room[2] || !room[3]) return null;
   if (room[3] === "messages" && method === "POST") {
     return { name: "post-message", groupId: room[1], room: room[2] };
@@ -98,6 +108,9 @@ function match(method: string, pathname: string): Route | null {
     return { name: "get-messages", groupId: room[1], room: room[2] };
   }
   if (room[3] === "head" && method === "GET") return { name: "head", groupId: room[1], room: room[2] };
+  if (room[3] === "subscribe" && method === "GET") {
+    return { name: "subscribe", groupId: room[1], room: room[2] };
+  }
   return null;
 }
 
@@ -191,6 +204,53 @@ async function readMessages(sql: Database, groupId: string, room: string, url: U
   }));
   const nextAfter = messages.length === 0 ? after : messages[messages.length - 1]!.seq;
   return json(200, { messages, nextAfter });
+}
+
+async function openSubscribe(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  url: URL,
+  request: Request,
+): Promise<Response> {
+  if (!deps.hub) return json(500, { error: { code: "unknown_room", message: "subscribe is not listening" } });
+  const after = cursor(request.headers.get("last-event-id") ?? url.searchParams.get("after"));
+  if (after === "bad") return json(400, { error: { code: "invalid_query", message: "after is out of range" } });
+  return subscribeStream({
+    sql: deps.sql,
+    hub: deps.hub,
+    signers: deps.signers,
+    actor,
+    groupId,
+    room,
+    after,
+    ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
+  });
+}
+
+function cursor(raw: string | null): number | "bad" {
+  if (raw === null) return 0;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) return "bad";
+  return value;
+}
+
+async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let signer: string;
+  try {
+    const parsed = JSON.parse(body) as { signer?: unknown };
+    if (typeof parsed.signer !== "string" || parsed.signer.length === 0) throw new Error("signer required");
+    signer = parsed.signer;
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "signer is required" } });
+  }
+  const listed = await deps.signers.walletForSigner(signer);
+  if (!listed) {
+    await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);
+  }
+  return listRooms(deps.sql, actor);
 }
 
 async function roomHead(sql: Database, groupId: string, room: string): Promise<Response> {

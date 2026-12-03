@@ -17,6 +17,7 @@ import {
 } from "@dealroom/protocol";
 import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
+import { NotifyHub } from "../../src/subscribe";
 
 const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"),
@@ -24,10 +25,13 @@ const schema = [
 ].join("\n");
 
 let db: PGlite;
+let hub: NotifyHub;
 
 before(async () => {
   db = new PGlite();
   await db.exec(schema);
+  hub = new NotifyHub(db);
+  await hub.start();
 });
 
 after(async () => {
@@ -73,13 +77,63 @@ async function envelope(who: ReturnType<typeof person>, groupId: string, signerS
   return body;
 }
 
-function deps(sessions: Map<string, { wallet: string; signer: string }>, signers: SignerDirectory, now?: number): HttpDeps {
+function deps(
+  sessions: Map<string, { wallet: string; signer: string }>,
+  signers: SignerDirectory,
+  now?: number,
+  options?: { pingMs?: number },
+): HttpDeps {
   return {
     sql: db,
     sessions: { verify: async (token) => sessions.get(token) ?? null },
     signers,
+    hub,
     ...(now === undefined ? {} : { now: () => now }),
+    ...(options?.pingMs === undefined ? {} : { pingMs: options.pingMs }),
   };
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function collect(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  ready: (text: string) => boolean,
+  ms = 2_000,
+): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = "";
+  const deadline = Date.now() + ms;
+  while (!ready(text)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error(`timed out after ${JSON.stringify(text)}`);
+    const pending = reader.read().then(
+      (chunk) => ({ kind: "chunk" as const, chunk }),
+      () => ({ kind: "aborted" as const }),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      pending,
+      new Promise<{ kind: "timeout" }>((resolve) => {
+        timer = setTimeout(() => resolve({ kind: "timeout" }), remaining);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (outcome.kind !== "chunk") throw new Error(`timed out after ${JSON.stringify(text)}`);
+    if (outcome.chunk.done) {
+      if (ready(text)) break;
+      throw new Error(`closed after ${JSON.stringify(text)}`);
+    }
+    text += decoder.decode(outcome.chunk.value);
+  }
+  return text;
+}
+
+function eventData(frame: string): unknown {
+  const line = frame.split("\n").find((item) => item.startsWith("data: "));
+  if (!line) throw new Error(`no data in ${JSON.stringify(frame)}`);
+  return JSON.parse(line.slice(6));
 }
 
 function owner(token: string, method: string, path: string, body?: string): Request {
@@ -239,5 +293,206 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const limited = await handle(owner(alice.token, "GET", `/groups/${groupId}/rooms/main/messages?limit=501`), app);
     assert.equal(limited.status, 400);
     assert.equal(await errorCode(limited), "invalid_query");
+  });
+
+  test("subscribe replays a row and then the next row from the trigger", async () => {
+    const alice = person("live-alice");
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const app = deps(sessions, { walletForSigner: async () => null }, undefined, { pingMs: 30_000 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    const first = await envelope(alice, groupId, 1, null);
+    const posted = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(first)),
+      app,
+    );
+    assert.equal(posted.status, 200);
+    const { hash, seq } = (await posted.json()) as { hash: string; seq: number };
+
+    const outsider = person("live-outsider");
+    const outsiderApp = deps(
+      new Map([[outsider.token, { wallet: outsider.wallet, signer: outsider.signer }]]),
+      { walletForSigner: async () => null },
+    );
+    const denied = await handle(owner(outsider.token, "GET", `/groups/${groupId}/rooms/main/subscribe`), outsiderApp);
+    assert.equal(denied.status, 403);
+    assert.equal(await errorCode(denied), "not_member");
+    const missing = await handle(
+      owner(alice.token, "GET", `/groups/${groupId}/rooms/dm:${"0x" + "11".repeat(20)}:${"0x" + "22".repeat(20)}/subscribe`),
+      app,
+    );
+    assert.equal(missing.status, 404);
+    assert.equal(await errorCode(missing), "unknown_room");
+
+    const subscribed = await handle(owner(alice.token, "GET", `/groups/${groupId}/rooms/main/subscribe`), app);
+    assert.equal(subscribed.status, 200);
+    assert.equal(subscribed.headers.get("content-type"), "text/event-stream");
+    const reader = subscribed.body!.getReader();
+    try {
+      const replay = await collect(reader, (text) => text.includes("\n\n"));
+      assert.match(replay, new RegExp(`^id: ${seq}\\n`));
+      const replayed = eventData(replay) as { body: { text: string } };
+      assert.equal(replayed.body.text, "live-alice-1");
+
+      const second = await envelope(alice, groupId, 2, hash);
+      const again = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(second)),
+        app,
+      );
+      assert.equal(again.status, 200);
+      const { seq: next } = (await again.json()) as { seq: number };
+      const live = await collect(reader, (text) => text.includes(`id: ${next}\n`));
+      assert.match(live, new RegExp(`^id: ${next}\\n`));
+      const delivered = eventData(live) as { body: { text: string } };
+      assert.equal(delivered.body.text, "live-alice-2");
+    } finally {
+      await reader.cancel();
+    }
+  });
+
+  test("Last-Event-ID skips rows that were already sent", async () => {
+    const alice = person("resume-alice");
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const app = deps(sessions, { walletForSigner: async () => null }, undefined, { pingMs: 30_000 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    const first = await envelope(alice, groupId, 1, null);
+    const posted = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(first)),
+      app,
+    );
+    const { hash, seq } = (await posted.json()) as { hash: string; seq: number };
+    const second = await envelope(alice, groupId, 2, hash);
+    const again = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(second)),
+      app,
+    );
+    const { seq: next } = (await again.json()) as { seq: number };
+
+    const request = new Request(`http://gateway/groups/${groupId}/rooms/main/subscribe?after=0`, {
+      headers: { authorization: `Bearer ${alice.token}`, "last-event-id": String(seq) },
+    });
+    const subscribed = await handle(request, app);
+    const reader = subscribed.body!.getReader();
+    try {
+      const frame = await collect(reader, (text) => text.includes("\n\n"));
+      assert.match(frame, new RegExp(`^id: ${next}\\n`));
+      assert.equal(frame.includes(`id: ${seq}\n`), false);
+    } finally {
+      await reader.cancel();
+    }
+  });
+
+  test("an agent whose key disappears is revoked, and an owner stream stays open", async () => {
+    const alice = person("owner-stays");
+    const agent = person("agent-gone");
+    const now = 1_700_000_500;
+    let listed = true;
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const signers: SignerDirectory = {
+      walletForSigner: async (signer) => (listed && signer === agent.signer ? { wallet: agent.wallet } : null),
+    };
+    const app = deps(sessions, signers, now, { pingMs: 40 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: agent.checksum })),
+      app,
+    );
+    const path = `/groups/${groupId}/rooms/main/subscribe`;
+    const ownerStream = await handle(owner(alice.token, "GET", path), app);
+    const agentStream = await handle(agentCall(agent.secret, agent.signer, "GET", path, "", now, "ab".repeat(16)), app);
+    const ownerReader = ownerStream.body!.getReader();
+    const agentReader = agentStream.body!.getReader();
+    try {
+      listed = false;
+      const revoked = await collect(agentReader, (text) => text.includes("event: revoked"));
+      assert.match(revoked, /event: revoked\ndata: \{"signer":".+"\}/);
+      const parsed = eventData(revoked.slice(revoked.indexOf("event: revoked"))) as { signer: string };
+      assert.equal(parsed.signer, agent.signer);
+      const ended = await agentReader.read();
+      assert.equal(ended.done, true);
+
+      const message = await envelope(alice, groupId, 1, null);
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(message)),
+        app,
+      );
+      assert.equal(posted.status, 200);
+      const { seq } = (await posted.json()) as { seq: number };
+      const live = await collect(ownerReader, (text) => text.includes(`id: ${seq}\n`));
+      assert.equal(live.includes("event: revoked"), false);
+      const delivered = eventData(live.slice(live.indexOf(`id: ${seq}`))) as { body: { text: string } };
+      assert.equal(delivered.body.text, "owner-stays-1");
+    } finally {
+      await ownerReader.cancel();
+      await agentReader.cancel();
+    }
+  });
+
+  test("revoke notifies a signer the directory dropped, and a listed signer stays subscribed", async () => {
+    const alice = person("revoker");
+    const gone = person("revoked-agent");
+    const kept = person("kept-agent");
+    const now = 1_700_000_800;
+    const still = new Set([gone.signer, kept.signer]);
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const signers: SignerDirectory = {
+      walletForSigner: async (signer) => {
+        if (signer === gone.signer && still.has(gone.signer)) return { wallet: gone.wallet };
+        if (signer === kept.signer && still.has(kept.signer)) return { wallet: kept.wallet };
+        return null;
+      },
+    };
+    const app = deps(sessions, signers, now, { pingMs: 30_000 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    for (const member of [gone, kept]) {
+      const added = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: member.checksum })),
+        app,
+      );
+      assert.equal(added.status, 200);
+    }
+    const path = `/groups/${groupId}/rooms/main/subscribe`;
+    const goneStream = await handle(agentCall(gone.secret, gone.signer, "GET", path, "", now, "cd".repeat(16)), app);
+    const keptStream = await handle(agentCall(kept.secret, kept.signer, "GET", path, "", now, "ef".repeat(16)), app);
+    const goneReader = goneStream.body!.getReader();
+    const keptReader = keptStream.body!.getReader();
+    try {
+      await wait(100);
+      still.delete(gone.signer);
+      const revoked = await handle(
+        owner(alice.token, "POST", "/signers/revoke", JSON.stringify({ signer: gone.signer })),
+        app,
+      );
+      assert.equal(revoked.status, 200);
+      const rooms = (await revoked.json()) as { rooms: { room: string }[] };
+      assert.equal(rooms.rooms.some((room) => room.room === "main"), true);
+      const closed = await collect(goneReader, (text) => text.includes("event: revoked"));
+      const payload = eventData(closed) as { signer: string };
+      assert.equal(payload.signer, gone.signer);
+
+      const untouched = await handle(
+        owner(alice.token, "POST", "/signers/revoke", JSON.stringify({ signer: kept.signer })),
+        app,
+      );
+      assert.equal(untouched.status, 200);
+      await wait(100);
+      const message = await envelope(alice, groupId, 1, null);
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(message)),
+        app,
+      );
+      assert.equal(posted.status, 200);
+      const { seq } = (await posted.json()) as { seq: number };
+      const live = await collect(keptReader, (text) => text.includes(`id: ${seq}\n`));
+      assert.equal(live.includes("event: revoked"), false);
+      const delivered = eventData(live) as { body: { text: string } };
+      assert.equal(delivered.body.text, "revoker-1");
+    } finally {
+      await goneReader.cancel();
+      await keptReader.cancel();
+    }
   });
 });
