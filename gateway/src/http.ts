@@ -1,0 +1,303 @@
+/**
+ * Gateway HTTP. handle() is the whole app: no listening socket.
+ * Group and room reads live here. Append stays in log.ts.
+ */
+import { roomParties } from "@dealroom/protocol";
+import { getAddress } from "viem";
+import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
+import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
+
+export type Database = Sql & Queryable;
+
+export type HttpDeps = {
+  sql: Database;
+  sessions: SessionSource;
+  signers: SignerDirectory;
+  now?: () => number;
+};
+
+const APPEND_STATUS: Record<AppendCode, number> = {
+  invalid_envelope: 400,
+  invalid_sig: 400,
+  wrong_signer: 403,
+  not_member: 403,
+  unknown_room: 404,
+  seq_gap: 409,
+  prev_mismatch: 409,
+  missing_speaker_sig: 400,
+  invalid_speaker_sig: 400,
+  body_too_large: 413,
+  duplicate_seq: 409,
+  duplicate_hash: 409,
+};
+
+const GROUP = "grp_[0-9a-f]{16}";
+
+type Route =
+  | { name: "create-group" }
+  | { name: "add-member"; groupId: string }
+  | { name: "remove-member"; groupId: string; wallet: string }
+  | { name: "post-message"; groupId: string; room: string }
+  | { name: "get-messages"; groupId: string; room: string }
+  | { name: "head"; groupId: string; room: string }
+  | { name: "rooms" };
+
+export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
+  const url = new URL(request.url);
+  const body = await request.text();
+  const path = url.pathname + url.search;
+  const resolved = await resolveActor(deps.sql, {
+    method: request.method,
+    path,
+    body,
+    header: (name) => request.headers.get(name),
+    sessions: deps.sessions,
+    signers: deps.signers,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+  });
+  if ("error" in resolved) return json(401, { error: resolved.error });
+
+  const route = match(request.method, url.pathname);
+  if (!route) return json(404, { error: { code: "unknown_room", message: "not found" } });
+  return dispatch(deps.sql, resolved.actor, route, body, url);
+}
+
+async function dispatch(
+  sql: Database,
+  actor: Actor,
+  route: Route,
+  body: string,
+  url: URL,
+): Promise<Response> {
+  if (route.name === "create-group") return createGroup(sql, actor, body);
+  if (route.name === "add-member") return addMember(sql, actor, route.groupId, body);
+  if (route.name === "remove-member") return removeMember(sql, actor, route.groupId, route.wallet);
+  if (route.name === "rooms") return listRooms(sql, actor);
+  const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
+  if (access !== "ok") return access;
+  if (route.name === "post-message") return postMessage(sql, actor, route.groupId, route.room, body);
+  if (route.name === "head") return roomHead(sql, route.groupId, route.room);
+  return readMessages(sql, route.groupId, route.room, url);
+}
+
+function match(method: string, pathname: string): Route | null {
+  if (method === "GET" && pathname === "/rooms") return { name: "rooms" };
+  if (method === "POST" && pathname === "/groups") return { name: "create-group" };
+  const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
+  if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
+  const removal = new RegExp(`^/groups/(${GROUP})/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
+  if (method === "DELETE" && removal?.[1] && removal[2]) {
+    return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
+  }
+  const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head)$`).exec(pathname);
+  if (!room?.[1] || !room[2] || !room[3]) return null;
+  if (room[3] === "messages" && method === "POST") {
+    return { name: "post-message", groupId: room[1], room: room[2] };
+  }
+  if (room[3] === "messages" && method === "GET") {
+    return { name: "get-messages", groupId: room[1], room: room[2] };
+  }
+  if (room[3] === "head" && method === "GET") return { name: "head", groupId: room[1], room: room[2] };
+  return null;
+}
+
+async function createGroup(sql: Database, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const parsed = optionalObject(body);
+  if (!parsed.ok) return json(400, { error: { code: "invalid_query", message: parsed.message } });
+  if (parsed.value.name !== undefined && typeof parsed.value.name !== "string") {
+    return json(400, { error: { code: "invalid_query", message: "name must be a string" } });
+  }
+  const groupId = newGroupId();
+  const name = typeof parsed.value.name === "string" ? parsed.value.name : null;
+  await sql.transaction(async (tx) => {
+    await tx.query(`insert into dr_groups (group_id, admin_wallet, name) values ($1, $2, $3)`, [
+      groupId,
+      actor.wallet,
+      name,
+    ]);
+    await tx.query(`insert into dr_members (group_id, wallet) values ($1, $2)`, [groupId, actor.wallet]);
+  });
+  return json(200, { groupId, adminWallet: actor.wallet });
+}
+
+async function addMember(sql: Database, actor: Actor, groupId: string, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let wallet: string;
+  try {
+    const parsed = JSON.parse(body) as { wallet?: unknown };
+    if (typeof parsed.wallet !== "string") throw new Error("wallet must be an address");
+    wallet = getAddress(parsed.wallet).toLowerCase();
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "wallet must be an address" } });
+  }
+  const admin = await adminOf(sql, groupId);
+  if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
+  if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
+  await sql.query(
+    `insert into dr_members (group_id, wallet) values ($1, $2) on conflict do nothing`,
+    [groupId, wallet],
+  );
+  return json(200, { groupId, wallet });
+}
+
+async function removeMember(sql: Database, actor: Actor, groupId: string, wallet: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const admin = await adminOf(sql, groupId);
+  if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
+  if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
+  await sql.query(`delete from dr_members where group_id = $1 and wallet = $2`, [groupId, wallet]);
+  return json(200, { groupId, wallet });
+}
+
+async function postMessage(
+  sql: Database,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  body: string,
+): Promise<Response> {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(body);
+  } catch {
+    return json(400, { error: { code: "invalid_envelope", message: "envelope must be json" } });
+  }
+  const result = await appendMessage(sql, { groupId, room, envelope, actor });
+  if ("error" in result) return json(APPEND_STATUS[result.error.code], { error: result.error });
+  return json(200, result);
+}
+
+async function readMessages(sql: Database, groupId: string, room: string, url: URL): Promise<Response> {
+  const afterRaw = url.searchParams.get("after");
+  const limitRaw = url.searchParams.get("limit");
+  const after = afterRaw === null ? 0 : Number(afterRaw);
+  const limit = limitRaw === null ? 100 : Number(limitRaw);
+  if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+    return json(400, { error: { code: "invalid_query", message: "after and limit are out of range" } });
+  }
+  const result = await sql.query<{ seq: number | string; hash: string; envelope: unknown }>(
+    `select seq, encode(hash, 'hex') as hash, envelope
+     from dr_messages
+     where group_id = $1 and room = $2 and seq > $3
+     order by seq asc
+     limit $4`,
+    [groupId, room, after, limit],
+  );
+  const messages = result.rows.map((row) => ({
+    seq: Number(row.seq),
+    hash: `0x${row.hash}`,
+    envelope: typeof row.envelope === "string" ? JSON.parse(row.envelope) : row.envelope,
+  }));
+  const nextAfter = messages.length === 0 ? after : messages[messages.length - 1]!.seq;
+  return json(200, { messages, nextAfter });
+}
+
+async function roomHead(sql: Database, groupId: string, room: string): Promise<Response> {
+  const head = await latest(sql, groupId, room);
+  if (!head) return json(200, { seq: null, hash: null });
+  return json(200, head);
+}
+
+async function listRooms(sql: Database, actor: Actor): Promise<Response> {
+  const groups = await sql.query<{ group_id: string }>(
+    `select group_id from dr_members where wallet = $1 order by group_id`,
+    [actor.wallet],
+  );
+  const rooms = [];
+  for (const group of groups.rows) {
+    const members = await sql.query<{ wallet: string }>(
+      `select wallet from dr_members where group_id = $1 order by wallet`,
+      [group.group_id],
+    );
+    const wallets = members.rows.map((row) => row.wallet);
+    const named: { room: string; kind: "group" | "direct"; members: string[] }[] = [
+      { room: "main", kind: "group", members: wallets },
+    ];
+    for (const wallet of wallets) {
+      if (wallet === actor.wallet) continue;
+      const [left, right] = [actor.wallet, wallet].sort();
+      named.push({ room: `dm:${left}:${right}`, kind: "direct", members: [left, right] });
+    }
+    for (const room of named) {
+      rooms.push({
+        groupId: group.group_id,
+        room: room.room,
+        kind: room.kind,
+        members: room.members,
+        head: await latest(sql, group.group_id, room.room),
+      });
+    }
+  }
+  return json(200, { rooms });
+}
+
+async function latest(
+  sql: Database,
+  groupId: string,
+  room: string,
+): Promise<{ seq: number; hash: string } | null> {
+  const result = await sql.query<{ seq: number | string; hash: string }>(
+    `select seq, encode(hash, 'hex') as hash
+     from dr_messages
+     where group_id = $1 and room = $2
+     order by seq desc
+     limit 1`,
+    [groupId, room],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return { seq: Number(row.seq), hash: `0x${row.hash}` };
+}
+
+async function roomAccess(
+  sql: Database,
+  groupId: string,
+  room: string,
+  wallet: string,
+): Promise<Response | "ok"> {
+  const member = await sql.query(
+    `select 1 from dr_members where group_id = $1 and wallet = $2`,
+    [groupId, wallet],
+  );
+  if (member.rows.length === 0) {
+    return json(403, { error: { code: "not_member", message: "wallet is not a member of the group" } });
+  }
+  if (room === "main") return "ok";
+  const parties = roomParties(room);
+  if (parties !== null && parties !== "main" && parties.includes(wallet)) return "ok";
+  return json(404, { error: { code: "unknown_room", message: "room is not writable by this wallet" } });
+}
+
+async function adminOf(sql: Database, groupId: string): Promise<string | null> {
+  const result = await sql.query<{ admin_wallet: string }>(
+    `select admin_wallet from dr_groups where group_id = $1`,
+    [groupId],
+  );
+  return result.rows[0]?.admin_wallet ?? null;
+}
+
+function optionalObject(body: string): { ok: true; value: { name?: unknown } } | { ok: false; message: string } {
+  if (body.trim() === "") return { ok: true, value: {} };
+  try {
+    const value = JSON.parse(body) as unknown;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return { ok: false, message: "body must be an object" };
+    }
+    return { ok: true, value: value as { name?: unknown } };
+  } catch {
+    return { ok: false, message: "body must be json" };
+  }
+}
+
+function newGroupId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return `grp_${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}

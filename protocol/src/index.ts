@@ -31,3 +31,4 @@ export {
   type Envelope,
   type EnvelopeBody,
 } from "./envelope";
+export { agentRequestMessage, agentRequestSigValid, sha256Hex, signAgentRequest } from "./agent-request";
