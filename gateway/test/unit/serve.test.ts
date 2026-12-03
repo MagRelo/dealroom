@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { type HttpDeps } from "../../src/http";
-import { serve } from "../../src/serve";
+import { BODY_LIMIT, serve } from "../../src/serve";
 import { NotifyHub } from "../../src/subscribe";
 
 const schema = readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8");
@@ -38,6 +38,35 @@ test("a socket serves a group and a live subscribe frame", async () => {
     assert.equal(stream.headers.get("content-type"), "text/event-stream");
     const text = await readUntil(stream, ": ping");
     assert.match(text, /: ping/);
+  } finally {
+    await server.close();
+    await db.close();
+  }
+});
+
+test("a body over 64 KiB is refused before the handler", async () => {
+  let called = false;
+  const db = new PGlite();
+  const server = await serve({
+    sql: db,
+    sessions: {
+      verify: async () => {
+        called = true;
+        return null;
+      },
+    },
+    signers: { walletForSigner: async () => null },
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.port}/groups`, {
+      method: "POST",
+      headers: { authorization: "Bearer serve", "content-type": "application/json" },
+      body: "x".repeat(BODY_LIMIT + 1),
+    });
+    assert.equal(response.status, 413);
+    const body = (await response.json()) as { error: { code: string } };
+    assert.equal(body.error.code, "payload_too_large");
+    assert.equal(called, false);
   } finally {
     await server.close();
     await db.close();

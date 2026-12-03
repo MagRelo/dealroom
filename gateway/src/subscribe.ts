@@ -10,6 +10,7 @@ export const PING_MS = 25_000;
 
 export type Listener = {
   listen(channel: string, onPayload: (payload: string) => void): Promise<unknown>;
+  onReconnect?(callback: () => void): void;
 };
 
 type Sub = {
@@ -21,7 +22,8 @@ type Sub = {
 };
 
 export class NotifyHub {
-  private subs: Sub[] = [];
+  private readonly rooms = new Map<string, Set<Sub>>();
+  private readonly signers = new Map<string, Set<Sub>>();
 
   constructor(private listener: Listener) {}
 
@@ -31,26 +33,54 @@ export class NotifyHub {
       const groupId = note?.g;
       const room = note?.r;
       if (typeof groupId !== "string" || typeof room !== "string") return;
-      for (const sub of this.subs) {
-        if (sub.groupId === groupId && sub.room === room) sub.wake();
-      }
+      this.wakeRoom(groupId, room);
     });
     await this.listener.listen("dr_revoke", (payload) => {
       const signer = parse(payload)?.signer;
       if (typeof signer !== "string") return;
-      for (const sub of this.subs) {
-        if (sub.signer === signer) sub.revoke();
+      const set = this.signers.get(signer);
+      if (!set) return;
+      for (const sub of [...set]) sub.revoke();
+    });
+    this.listener.onReconnect?.(() => {
+      for (const set of this.rooms.values()) {
+        for (const sub of [...set]) sub.wake();
       }
     });
   }
 
   subscribe(input: { groupId: string; room: string; signer: string; wake: () => void; revoke: () => void }): () => void {
     const sub: Sub = { ...input };
-    this.subs.push(sub);
+    const room = bucket(this.rooms, roomKey(sub.groupId, sub.room));
+    const signers = bucket(this.signers, sub.signer);
+    room.add(sub);
+    signers.add(sub);
     return () => {
-      this.subs = this.subs.filter((item) => item !== sub);
+      room.delete(sub);
+      if (room.size === 0) this.rooms.delete(roomKey(sub.groupId, sub.room));
+      signers.delete(sub);
+      if (signers.size === 0) this.signers.delete(sub.signer);
     };
   }
+
+  private wakeRoom(groupId: string, room: string): void {
+    const set = this.rooms.get(roomKey(groupId, room));
+    if (!set) return;
+    for (const sub of [...set]) sub.wake();
+  }
+}
+
+function bucket<T>(map: Map<string, Set<T>>, key: string): Set<T> {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set();
+    map.set(key, set);
+  }
+  return set;
+}
+
+function roomKey(groupId: string, room: string): string {
+  return `${groupId}/${room}`;
 }
 
 export function subscribeStream(input: {

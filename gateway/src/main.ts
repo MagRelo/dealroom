@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   const client = new PrivyClient({ appId: required("PRIVY_APP_ID"), appSecret: required("PRIVY_APP_SECRET") });
   const db = postgres(databaseUrl);
   const rpc = privyWalletRpc(client);
-  const hub = new NotifyHub({ listen: db.listen });
+  const hub = new NotifyHub(db);
   await hub.start();
   const wired = gatewayDeps({
     sql: db.sql,
@@ -107,10 +107,14 @@ async function main(): Promise<void> {
     ...(process.env.PIMLICO_API_KEY ? { pimlicoApiKey: process.env.PIMLICO_API_KEY } : {}),
     chain: baseChain(process.env.BASE_RPC_URL || DEFAULT_RPC),
   });
-  const deliverer = new Deliverer({ listen: db.listen }, db.sql, wired.signers, postJson);
+  const deliverer = new Deliverer(db, db.sql, wired.signers, postJson);
   await deliverer.start();
   const port = Number(process.env.PORT ?? "8787");
-  const server = await serve({ sql: db.sql, hub, ...wired }, Number.isInteger(port) && port > 0 ? port : 8787);
+  const server = await serve(
+    { sql: db.sql, hub, ...wired },
+    Number.isInteger(port) && port > 0 ? port : 8787,
+    process.env.HOST || "127.0.0.1",
+  );
   console.log(`gateway listening on ${server.port}`);
 }
 

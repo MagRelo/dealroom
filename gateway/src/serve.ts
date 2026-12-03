@@ -5,12 +5,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Readable } from "node:stream";
 import { handle, type HttpDeps } from "./http";
 
-export async function serve(deps: HttpDeps, port = 0): Promise<{ port: number; close(): Promise<void> }> {
+export const BODY_LIMIT = 64 * 1024;
+
+export async function serve(deps: HttpDeps, port = 0, host = "127.0.0.1"): Promise<{ port: number; close(): Promise<void> }> {
   const server = createServer((req, res) => {
     void respond(deps, req, res);
   });
   await new Promise<void>((resolve) => {
-    server.listen(port, "127.0.0.1", () => resolve());
+    server.listen(port, host, () => resolve());
   });
   const address = server.address();
   const bound = typeof address === "object" && address !== null ? address.port : port;
@@ -28,9 +30,15 @@ async function respond(deps: HttpDeps, req: IncomingMessage, res: ServerResponse
   try {
     const response = await handle(await toRequest(req), deps);
     await writeResponse(res, response);
-  } catch {
+  } catch (error) {
     if (res.headersSent || res.writableEnded) {
       res.destroy();
+      return;
+    }
+    if (error instanceof PayloadTooLargeError) {
+      res.writeHead(413, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "payload_too_large", message: "body is larger than 64 KiB" } }));
+      req.resume();
       return;
     }
     res.writeHead(500, { "content-type": "application/json" });
@@ -55,12 +63,39 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
 
 const HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "content-length"]);
 
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super("body is larger than 64 KiB");
+    this.name = "PayloadTooLargeError";
+  }
+}
+
 function readBody(req: IncomingMessage): Promise<string> {
+  const declared = req.headers["content-length"];
+  if (declared !== undefined && Number(declared) > BODY_LIMIT) return Promise.reject(new PayloadTooLargeError());
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    let size = 0;
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > BODY_LIMIT) {
+        fail(new PayloadTooLargeError());
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("error", (error: Error) => fail(error));
   });
 }
 

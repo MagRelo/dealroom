@@ -15,8 +15,10 @@ export type Poster = (url: string, body: string, signal: AbortSignal) => Promise
 type Target = { wallet: string; url: string; signer: string };
 type Job = { groupId: string; room: string };
 
+type Cursor = { seq: number; groupId: string; room: string };
+
 export class Deliverer {
-  private readonly cursors = new Map<string, number>();
+  private readonly cursors = new Map<string, Cursor>();
   private readonly pending = new Map<string, Job>();
   private readonly stopped = new Set<string>();
   private readonly timeoutMs: number;
@@ -46,13 +48,21 @@ export class Deliverer {
       const signer = parse(payload)?.signer;
       if (typeof signer === "string") this.stopped.add(signer);
     });
+    this.listener.onReconnect?.(() => this.catchUp());
   }
 
   private enqueue(groupId: string, room: string, seq: number): void {
     const key = roomKey(groupId, room);
-    if (!this.cursors.has(key)) this.cursors.set(key, seq - 1);
+    if (!this.cursors.has(key)) this.cursors.set(key, { seq: seq - 1, groupId, room });
     this.pending.set(key, { groupId, room });
     this.schedule();
+  }
+
+  private catchUp(): void {
+    for (const cursor of this.cursors.values()) {
+      this.pending.set(roomKey(cursor.groupId, cursor.room), { groupId: cursor.groupId, room: cursor.room });
+    }
+    if (this.pending.size > 0) this.schedule();
   }
 
   private schedule(): void {
@@ -82,7 +92,7 @@ export class Deliverer {
 
   private async deliverRoom(groupId: string, room: string): Promise<void> {
     const key = roomKey(groupId, room);
-    const after = this.cursors.get(key) ?? 0;
+    const after = this.cursors.get(key)?.seq ?? 0;
     const result = await this.sql.query<{ seq: number | string; hash: string; envelope: unknown }>(
       `select seq, encode(hash, 'hex') as hash, envelope
        from dr_messages
@@ -106,7 +116,7 @@ export class Deliverer {
         deliveredAt: this.clock().toISOString(),
       });
       for (const target of targets) await this.tryPost(target, body);
-      this.cursors.set(key, seq);
+      this.cursors.set(key, { seq, groupId, room });
     }
     if (result.rows.length === BATCH) this.enqueue(groupId, room, Number(result.rows[result.rows.length - 1]!.seq) + 1);
   }
