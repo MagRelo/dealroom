@@ -13,7 +13,7 @@ export type Actor = {
 };
 
 export type SessionSource = {
-  verify(token: string): Promise<{ wallet: string; signer: string } | null>;
+  verify(token: string, header?: (name: string) => string | null): Promise<{ wallet: string; signer: string } | null>;
 };
 
 export type SignerDirectory = {
@@ -41,7 +41,7 @@ export async function resolveActor(
   const authorization = input.header("authorization");
   if (authorization && /^bearer\s+/i.test(authorization)) {
     const token = authorization.replace(/^bearer\s+/i, "").trim();
-    const session = await input.sessions.verify(token);
+    const session = await input.sessions.verify(token, input.header);
     if (!session) return { error: { code: "unauthorized", message: "unknown session" } };
     return {
       actor: {
