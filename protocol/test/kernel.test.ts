@@ -175,3 +175,27 @@ test("a user-op hash accepts raw and eth_sign signatures, and rejects the kernel
   );
   assert.equal(kernelTypedDataHash(hash, BASE_CHAIN_ID, wallet).length, 66);
 });
+
+test("paymaster fields change the user-op hash", async () => {
+  const { wallet, digest } = await fixture();
+  const base = {
+    sender: wallet,
+    nonce: 0n,
+    callData: digest,
+    callGasLimit: 100_000n,
+    verificationGasLimit: 200_000n,
+    preVerificationGas: 50_000n,
+    maxFeePerGas: 1_000_000n,
+    maxPriorityFeePerGas: 1_000_000n,
+  };
+  const plain = userOpHash(base);
+  assert.equal(userOpHash({ ...base, paymaster: undefined }), plain);
+  const sponsored = userOpHash({
+    ...base,
+    paymaster: "0x0000000000000000000000000000000000000001",
+    paymasterData: "0x1234",
+    paymasterVerificationGasLimit: 50_000n,
+    paymasterPostOpGasLimit: 20_000n,
+  });
+  assert.notEqual(sponsored, plain);
+});

@@ -19,7 +19,8 @@ import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
 import { Deliverer, type Poster } from "../../src/deliver";
 import { type QuorumSource } from "../../src/quorum";
-import { type EchoSigner, type TransferPreparer, type UserOpSubmitter } from "../../src/strict-send";
+import { type EchoSigner, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
+import { type StoredUserOp } from "../../src/user-op";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
 
@@ -28,6 +29,8 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/002_nonces.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/004_send_intents.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/006_user_op.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
@@ -111,6 +114,7 @@ function deps(
     quorums?: QuorumSource;
     preparer?: TransferPreparer;
     echoSigner?: EchoSigner;
+    userOpSigner?: UserOpSigner;
     submitter?: UserOpSubmitter;
   },
 ): HttpDeps {
@@ -124,6 +128,7 @@ function deps(
     ...(options?.quorums === undefined ? {} : { quorums: options.quorums }),
     ...(options?.preparer === undefined ? {} : { preparer: options.preparer }),
     ...(options?.echoSigner === undefined ? {} : { echoSigner: options.echoSigner }),
+    ...(options?.userOpSigner === undefined ? {} : { userOpSigner: options.userOpSigner }),
     ...(options?.submitter === undefined ? {} : { submitter: options.submitter }),
   };
 }
@@ -1147,7 +1152,180 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(calls, 0);
     assert.equal(await intentStatus(opened.intentId), "expired");
   });
+
+  test("an owner records a summary score or one action, and an agent cannot score", async () => {
+    const alice = person("score-alice");
+    const agent = person("score-agent");
+    const now = 1_700_003_000;
+    const app = deps(
+      new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]),
+      { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
+      now,
+      { pingMs: 30_000 },
+    );
+    const summary = await handle(owner(alice.token, "POST", "/scores", JSON.stringify({ score: 1 })), app);
+    assert.equal(summary.status, 200);
+    const summaryBody = (await summary.json()) as { ok: boolean; id: number };
+    assert.equal(summaryBody.ok, true);
+    const summaryRow = await db.query<{ score: number; signer: string | null; room: string | null; signer_seq: number | string | null }>(
+      `select score, signer, room, signer_seq from dr_scores where id = $1`,
+      [summaryBody.id],
+    );
+    assert.equal(Number(summaryRow.rows[0]?.score), 1);
+    assert.equal(summaryRow.rows[0]?.signer, null);
+    assert.equal(summaryRow.rows[0]?.room, null);
+    assert.equal(summaryRow.rows[0]?.signer_seq, null);
+
+    const action = await handle(
+      owner(
+        alice.token,
+        "POST",
+        "/scores",
+        JSON.stringify({ score: -1, signer: agent.signer, room: "main", signerSeq: 2 }),
+      ),
+      app,
+    );
+    assert.equal(action.status, 200);
+    const actionId = ((await action.json()) as { id: number }).id;
+    const actionRow = await db.query<{ score: number; signer: string; room: string; signer_seq: number | string }>(
+      `select score, signer, room, signer_seq from dr_scores where id = $1`,
+      [actionId],
+    );
+    assert.equal(Number(actionRow.rows[0]?.score), -1);
+    assert.equal(actionRow.rows[0]?.signer, agent.signer);
+    assert.equal(actionRow.rows[0]?.room, "main");
+    assert.equal(Number(actionRow.rows[0]?.signer_seq), 2);
+
+    const partial = await handle(
+      owner(alice.token, "POST", "/scores", JSON.stringify({ score: 0, signer: agent.signer })),
+      app,
+    );
+    assert.equal(partial.status, 400);
+    assert.equal(await errorCode(partial), "invalid_query");
+
+    const denied = await handle(
+      agentCall(agent.secret, agent.signer, "POST", "/scores", JSON.stringify({ score: 1 }), now, "50".repeat(16)),
+      app,
+    );
+    assert.equal(denied.status, 403);
+    assert.equal(await errorCode(denied), "forbidden");
+  });
+
+  test("confirm signs the stored user op and does not put that signature on the echo", async () => {
+    const alice = person("op-alice");
+    const bob = person("op-bob");
+    const agent = person("op-agent");
+    const now = 1_700_003_100;
+    const userOp = sampleUserOp(alice.wallet);
+    const digests: string[] = [];
+    const sent: { userOp?: StoredUserOp; signature?: string }[] = [];
+    const opened = await openIntent(alice, bob, agent, now, "51", {
+      echoSigner: kernelEchoSigner(alice, []),
+      userOpSigner: {
+        async signUserOp({ digest }) {
+          digests.push(digest);
+          return `0x${"11".repeat(65)}`;
+        },
+      },
+      submitter: {
+        async submit(input) {
+          sent.push({ ...(input.userOp === undefined ? {} : { userOp: input.userOp }), ...(input.signature === undefined ? {} : { signature: input.signature }) });
+          return { userOpHash: input.userOpHash };
+        },
+      },
+      userOp,
+    });
+    const confirmed = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ speakerSig: speak(agent.secret, opened.echoHash) }),
+        now,
+        "52".repeat(16),
+      ),
+      opened.app,
+    );
+    assert.equal(confirmed.status, 200, await confirmed.clone().text());
+    assert.deepEqual(digests, [`0x${"ce".repeat(32)}`]);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]?.signature, `0x${"11".repeat(65)}`);
+    assert.equal(sent[0]?.userOp?.sender, alice.wallet);
+    const listed = await handle(owner(alice.token, "GET", `/groups/${opened.groupId}/rooms/main/messages`), opened.app);
+    const messages = ((await listed.json()) as { messages: { envelope: { body: Record<string, unknown>; sig?: string } }[] }).messages;
+    const echo = messages.find((message) => message.envelope.body.kind === "strict-send");
+    assert.equal(echo?.envelope.body.signature, undefined);
+    assert.notEqual(echo?.envelope.sig, `0x${"11".repeat(65)}`);
+  });
+
+  test("a missing user-op signer stays pending, and a thrown signer does not submit", async () => {
+    const alice = person("opsign-alice");
+    const bob = person("opsign-bob");
+    const agent = person("opsign-agent");
+    const now = 1_700_003_200;
+    let submits = 0;
+    const missing = await openIntent(alice, bob, agent, now, "53", {
+      echoSigner: kernelEchoSigner(alice, []),
+      submitter: { async submit() { submits += 1; return { userOpHash: "0x" }; } },
+      userOp: sampleUserOp(alice.wallet),
+    });
+    const unconfigured = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${missing.groupId}/rooms/main/strict-send/${missing.intentId}/confirm`,
+        JSON.stringify({ speakerSig: speak(agent.secret, missing.echoHash) }),
+        now,
+        "54".repeat(16),
+      ),
+      missing.app,
+    );
+    assert.equal(unconfigured.status, 500);
+    assert.equal(await intentStatus(missing.intentId), "pending");
+    assert.equal(submits, 0);
+
+    const carol = person("opsign-carol");
+    const dave = person("opsign-dave");
+    const other = person("opsign-other");
+    const failed = await openIntent(carol, dave, other, now, "55", {
+      echoSigner: kernelEchoSigner(carol, []),
+      userOpSigner: { async signUserOp() { throw new Error("privy down"); } },
+      submitter: { async submit() { submits += 1; return { userOpHash: "0x" }; } },
+      userOp: sampleUserOp(carol.wallet),
+    });
+    const denied = await handle(
+      agentCall(
+        other.secret,
+        other.signer,
+        "POST",
+        `/groups/${failed.groupId}/rooms/main/strict-send/${failed.intentId}/confirm`,
+        JSON.stringify({ speakerSig: speak(other.secret, failed.echoHash) }),
+        now,
+        "56".repeat(16),
+      ),
+      failed.app,
+    );
+    assert.equal(denied.status, 502);
+    assert.equal(await errorCode(denied), "sign_failed");
+    assert.equal(await intentStatus(failed.intentId), "failed");
+    assert.equal(submits, 0);
+  });
 });
+
+function sampleUserOp(sender: string): StoredUserOp {
+  return {
+    sender,
+    nonce: "0",
+    callData: "0x",
+    callGasLimit: "1",
+    verificationGasLimit: "1",
+    preVerificationGas: "1",
+    maxFeePerGas: "1",
+    maxPriorityFeePerGas: "1",
+  };
+}
 
 function speak(secret: Uint8Array, hash: string): string {
   return toHex(p256.sign(hexToBytes(hash as Hex), secret, { prehash: false }).toBytes("compact"));
@@ -1185,9 +1363,15 @@ async function openIntent(
   agent: ReturnType<typeof person>,
   now: number,
   stepNonce: string,
-  extra: { echoSigner: EchoSigner; submitter: UserOpSubmitter },
+  extra: { echoSigner: EchoSigner; submitter: UserOpSubmitter; userOpSigner?: UserOpSigner; userOp?: StoredUserOp },
 ) {
-  const preparer: TransferPreparer = { async prepare() { return { userOpHash: `0x${"ce".repeat(32)}` }; } };
+  const preparer: TransferPreparer = {
+    async prepare() {
+      return extra.userOp === undefined
+        ? { userOpHash: `0x${"ce".repeat(32)}` }
+        : { userOpHash: `0x${"ce".repeat(32)}`, userOp: extra.userOp };
+    },
+  };
   const sessions = new Map([
     [alice.token, { wallet: alice.wallet, signer: alice.signer }],
     [bob.token, { wallet: bob.wallet, signer: bob.signer }],
@@ -1196,7 +1380,13 @@ async function openIntent(
     sessions,
     { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
     now,
-    { preparer, echoSigner: extra.echoSigner, submitter: extra.submitter, pingMs: 30_000 },
+    {
+      preparer,
+      echoSigner: extra.echoSigner,
+      submitter: extra.submitter,
+      ...(extra.userOpSigner === undefined ? {} : { userOpSigner: extra.userOpSigner }),
+      pingMs: 30_000,
+    },
   );
   const { groupId, hash } = await acceptedTicket(app, alice, bob, "2027-01-01T00:00:00.000Z");
   const requested = await handle(

@@ -7,7 +7,14 @@ import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
 import { type QuorumSource } from "./quorum";
-import { confirmStrictSend, openStrictSend, type EchoSigner, type TransferPreparer, type UserOpSubmitter } from "./strict-send";
+import {
+  confirmStrictSend,
+  openStrictSend,
+  type EchoSigner,
+  type TransferPreparer,
+  type UserOpSigner,
+  type UserOpSubmitter,
+} from "./strict-send";
 import { subscribeStream, type NotifyHub } from "./subscribe";
 
 export type Database = Sql & Queryable;
@@ -20,6 +27,7 @@ export type HttpDeps = {
   quorums?: QuorumSource;
   preparer?: TransferPreparer;
   echoSigner?: EchoSigner;
+  userOpSigner?: UserOpSigner;
   submitter?: UserOpSubmitter;
   now?: () => number;
   pingMs?: number;
@@ -56,6 +64,7 @@ type Route =
   | { name: "connect-agent" }
   | { name: "read-agent" }
   | { name: "delete-agent" }
+  | { name: "score" }
   | { name: "rooms" };
 
 export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
@@ -95,6 +104,7 @@ async function dispatch(
   if (route.name === "connect-agent") return connectAgent(deps, actor, body);
   if (route.name === "read-agent") return readAgent(sql, actor);
   if (route.name === "delete-agent") return deleteAgent(sql, actor);
+  if (route.name === "score") return recordScore(sql, actor, body);
   const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
   if (access !== "ok") return access;
   if (route.name === "post-message") return postMessage(sql, actor, route.groupId, route.room, body);
@@ -113,6 +123,7 @@ function match(method: string, pathname: string): Route | null {
   if (pathname === "/members/me/agent" && method === "POST") return { name: "connect-agent" };
   if (pathname === "/members/me/agent" && method === "GET") return { name: "read-agent" };
   if (pathname === "/members/me/agent" && method === "DELETE") return { name: "delete-agent" };
+  if (method === "POST" && pathname === "/scores") return { name: "score" };
   if (method === "POST" && pathname === "/groups") return { name: "create-group" };
   const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
   if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
@@ -269,6 +280,7 @@ async function confirmSend(
     body,
     now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
     ...(deps.echoSigner === undefined ? {} : { echoSigner: deps.echoSigner }),
+    ...(deps.userOpSigner === undefined ? {} : { userOpSigner: deps.userOpSigner }),
     ...(deps.submitter === undefined ? {} : { submitter: deps.submitter }),
   });
   return json(result.status, result.body);
@@ -485,6 +497,51 @@ async function adminOf(sql: Database, groupId: string): Promise<string | null> {
     [groupId],
   );
   return result.rows[0]?.admin_wallet ?? null;
+}
+
+async function recordScore(sql: Database, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let value: unknown;
+  try {
+    value = JSON.parse(body) as unknown;
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "body must be json" } });
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return json(400, { error: { code: "invalid_query", message: "body must be an object" } });
+  }
+  const record = value as { score?: unknown; signer?: unknown; room?: unknown; signerSeq?: unknown };
+  if (record.score !== -1 && record.score !== 0 && record.score !== 1) {
+    return json(400, { error: { code: "invalid_query", message: "score must be -1, 0, or 1" } });
+  }
+  const cited = [record.signer, record.room, record.signerSeq].filter((item) => item !== undefined && item !== null);
+  if (cited.length !== 0 && cited.length !== 3) {
+    return json(400, { error: { code: "invalid_query", message: "score citation must include signer, room, and signerSeq" } });
+  }
+  let signer: string | null = null;
+  let room: string | null = null;
+  let signerSeq: number | null = null;
+  if (cited.length === 3) {
+    if (typeof record.signer !== "string" || record.signer.length === 0) {
+      return json(400, { error: { code: "invalid_query", message: "signer must be a string" } });
+    }
+    if (typeof record.room !== "string" || record.room.length === 0) {
+      return json(400, { error: { code: "invalid_query", message: "room must be a string" } });
+    }
+    if (typeof record.signerSeq !== "number" || !Number.isInteger(record.signerSeq) || record.signerSeq < 1) {
+      return json(400, { error: { code: "invalid_query", message: "signerSeq must be an integer >= 1" } });
+    }
+    signer = record.signer;
+    room = record.room;
+    signerSeq = record.signerSeq;
+  }
+  const inserted = await sql.query<{ id: number | string }>(
+    `insert into dr_scores (wallet, score, signer, room, signer_seq) values ($1, $2, $3, $4, $5) returning id`,
+    [actor.wallet, record.score, signer, room, signerSeq],
+  );
+  const id = inserted.rows[0]?.id;
+  if (id === undefined) throw new Error("insert did not return id");
+  return json(200, { ok: true, id: Number(id) });
 }
 
 function optionalObject(body: string): { ok: true; value: { name?: unknown } } | { ok: false; message: string } {

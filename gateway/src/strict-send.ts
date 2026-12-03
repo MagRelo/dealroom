@@ -5,21 +5,30 @@
 import { checkChain, envelopeHash, speakerSigValid } from "@dealroom/protocol";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
 import { foldTicket, type FoldMessage } from "./spitshake-fold";
+import { type StoredUserOp } from "./user-op";
 import { type Hex } from "viem";
 
 const TICKET = /^(?:0x)?([0-9a-fA-F]{64})$/;
 const INTENT_TTL_SECONDS = 300;
 
 export type TransferPreparer = {
-  prepare(input: { from: string; to: string; amount: string }): Promise<{ userOpHash: string }>;
+  prepare(input: { from: string; to: string; amount: string }): Promise<{ userOpHash: string; userOp?: StoredUserOp }>;
 };
 
 export type EchoSigner = {
   signEcho(input: { wallet: string; digest: Hex }): Promise<Hex>;
 };
 
+export type UserOpSigner = {
+  signUserOp(input: { wallet: string; digest: Hex }): Promise<Hex>;
+};
+
 export type UserOpSubmitter = {
-  submit(input: { userOpHash: string }): Promise<{ userOpHash: string; txHash?: string }>;
+  submit(input: {
+    userOpHash: string;
+    userOp?: StoredUserOp;
+    signature?: Hex;
+  }): Promise<{ userOpHash: string; txHash?: string }>;
 };
 
 const APPEND_STATUS: Record<AppendCode, number> = {
@@ -136,8 +145,10 @@ export async function openStrictSend(
   await sql.query(
     `insert into dr_send_intents (
        id, ticket_hash, group_id, room, requester_wallet, requester_signer,
-       echo_envelope, echo_hash, status, user_op_hash, expires_at
-     ) values ($1, $2, $3, $4, $5, $6, $7::jsonb, decode($8, 'hex'), 'pending', $9, to_timestamp($10))`,
+       echo_envelope, echo_hash, status, user_op_hash, user_op, expires_at
+     ) values (
+       $1, $2, $3, $4, $5, $6, $7::jsonb, decode($8, 'hex'), 'pending', $9, $10::jsonb, to_timestamp($11)
+     )`,
     [
       intentId,
       `0x${ticket}`,
@@ -148,6 +159,7 @@ export async function openStrictSend(
       JSON.stringify(echoEnvelope),
       echoHash.slice(2),
       prepared.userOpHash,
+      prepared.userOp === undefined ? null : JSON.stringify(prepared.userOp),
       input.now + INTENT_TTL_SECONDS,
     ],
   );
@@ -164,6 +176,7 @@ type IntentRow = {
   echo_envelope: unknown;
   echo_hash: string;
   user_op_hash: string | null;
+  user_op: unknown;
   tx_hash: string | null;
   echo_seq: number | string | null;
   expired: boolean;
@@ -180,12 +193,13 @@ export async function confirmStrictSend(
     body: string;
     now: number;
     echoSigner?: EchoSigner;
+    userOpSigner?: UserOpSigner;
     submitter?: UserOpSubmitter;
   },
 ): Promise<StrictSendResult> {
   const found = await sql.query<IntentRow>(
     `select id, status, group_id, room, requester_wallet, requester_signer, echo_envelope,
-            encode(echo_hash, 'hex') as echo_hash, user_op_hash, tx_hash, echo_seq,
+            encode(echo_hash, 'hex') as echo_hash, user_op_hash, user_op, tx_hash, echo_seq,
             expires_at <= to_timestamp($4) as expired
      from dr_send_intents
      where id = $1 and group_id = $2 and room = $3`,
@@ -236,9 +250,24 @@ export async function confirmStrictSend(
     await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
     return refuse(502, "sign_failed", "echo signature failed");
   }
+  const userOp = storedUserOp(intent.user_op);
+  let signature: Hex | undefined;
+  if (userOp) {
+    if (!input.userOpSigner) return refuse(500, "forbidden", "strict send is not configured");
+    try {
+      const digest = (intent.user_op_hash?.startsWith("0x") ? intent.user_op_hash : `0x${intent.user_op_hash ?? ""}`) as Hex;
+      signature = await input.userOpSigner.signUserOp({ wallet: intent.requester_wallet, digest });
+    } catch {
+      await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
+      return refuse(502, "sign_failed", "user op signature failed");
+    }
+  }
   let submitted: { userOpHash: string; txHash?: string };
   try {
-    submitted = await input.submitter.submit({ userOpHash: intent.user_op_hash ?? "" });
+    submitted = await input.submitter.submit({
+      userOpHash: intent.user_op_hash ?? "",
+      ...(userOp === null || signature === undefined ? {} : { userOp, signature }),
+    });
   } catch {
     await sql.query(`update dr_send_intents set status = 'failed' where id = $1`, [intent.id]);
     return refuse(502, "send_failed", "submission failed");
@@ -251,6 +280,14 @@ export async function confirmStrictSend(
     [intent.id, submitted.userOpHash, submitted.txHash ?? null, JSON.stringify(signed)],
   );
   return landEcho(sql, { ...intent, user_op_hash: submitted.userOpHash, tx_hash: submitted.txHash ?? null }, signed);
+}
+
+function storedUserOp(value: unknown): StoredUserOp | null {
+  if (value == null) return null;
+  const parsed = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  if (typeof (parsed as { sender?: unknown }).sender !== "string") return null;
+  return parsed as StoredUserOp;
 }
 
 function submittedResult(intent: IntentRow, echoSeq: number): StrictSendResult {

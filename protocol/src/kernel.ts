@@ -76,6 +76,10 @@ export type UserOpParts = {
   maxPriorityFeePerGas: bigint;
   factory?: Address;
   factoryData?: Hex;
+  paymaster?: Address;
+  paymasterData?: Hex;
+  paymasterVerificationGasLimit?: bigint;
+  paymasterPostOpGasLimit?: bigint;
 };
 
 export function kernelDomain(chainId: number, wallet: Address): KernelDomain {
@@ -184,6 +188,14 @@ export function userOpHash(op: UserOpParts, chainId = BASE_CHAIN_ID): Hex {
     maxPriorityFeePerGas: op.maxPriorityFeePerGas,
     factory: op.factory,
     factoryData: op.factoryData,
+    ...(op.paymaster === undefined
+      ? {}
+      : {
+          paymaster: getAddress(op.paymaster),
+          paymasterData: op.paymasterData ?? "0x",
+          paymasterVerificationGasLimit: op.paymasterVerificationGasLimit ?? 0n,
+          paymasterPostOpGasLimit: op.paymasterPostOpGasLimit ?? 0n,
+        }),
     signature: "0x",
   };
   return getUserOperationHash({
