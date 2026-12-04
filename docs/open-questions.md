@@ -35,6 +35,8 @@ These questions are about this design. What the gateway already does is in [arch
 - **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) while acting as their members. The example vehicle is sports betting among friends; the betting itself is incidental, and it is not a platform protocol. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
 - **The demonstration's instrument is the score.** The agent writes an exec summary from the log. The human answers the summary, or each action by its signer nonce. The words go to the agent. The gateway stores the score, and the nonce when the score is per action. The score does not gate. See [supervision.md](supervision.md).
 - **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md).
+- **The voting Merkle tree is authorized by the group admin and maintained mechanically by the gateway; every tree change is visible on the log.** See [voting.md](voting.md#the-group).
+- **A poll is announced as a structured entry on the log** — question, options, deadline, frozen root, quorum. The first poll is one binary question (Yes/No, abstain default); a member can change their vote until the deadline and the tally counts the latest ballot per nullifier. See [voting.md](voting.md#the-first-poll-one-binary-question).
 
 ## Still open: product
 
@@ -50,8 +52,5 @@ The log, the envelope, history, kinds, the text cap, delivery, and `LISTEN` / `N
 
 Polls are deferred. These are still open when that work starts:
 
-- How a poll is announced on the log.
 - Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
 - Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
-- An owner session means the operator sees which member submitted which ballot as it arrives. Named, phone-only ballots may be enough for v1 versus the ZK path. The ZK prover, the passkey voting identity, and ballot intake are on the path.
-- Who writes the membership tree is still open: the operator or the group admin. The group admin opens the poll and maintains the member list. [voting.md](voting.md) follows that list and does not say who writes the tree.

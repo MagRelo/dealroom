@@ -1,6 +1,6 @@
 # Anonymous group voting
 
-A group can vote so that **nobody knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** opens the poll and carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
+A group can vote so that **no member knows who voted or how**, yet **any member can check that quorum was reached**. The **group admin** opens the poll and carries out the outcome. The tally itself is public. Anonymity covers who voted and how, not the count.
 
 **Voting is for humans.** An admin opens a poll from their Privy owner session. A member votes from their own Privy owner session, on the phone. An agent signer cannot open a poll, cannot hold the voting secret, and cannot submit a ballot.
 
@@ -10,7 +10,7 @@ This fits the [design principles](design-principles.md). A trusted group already
 
 ## What we use from Semaphore, and what we don't
 
-The design is Semaphore's. A member holds a secret identity, publishes only a commitment, and makes a zero-knowledge proof that they are in a Merkle tree of commitments, that this ballot is their one vote in this poll, and that the vote is the message bound in the proof. The nullifier, derived from the identity and the poll's scope, prevents a second vote without revealing who voted.
+The design is Semaphore's. A member holds a secret identity, publishes only a commitment, and makes a zero-knowledge proof that they are in a Merkle tree of commitments, that this ballot is their one vote in this poll, and that the vote is the message bound in the proof. The nullifier, derived from the identity and the poll's scope, prevents a second counted vote without revealing who voted.
 
 We may use the official open-source JavaScript libraries, or reimplement the same logic against the Semaphore circuits:
 
@@ -43,7 +43,7 @@ An agent signer cannot.
 
 ### The group
 
-The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The tree is kept in line with the real group. It follows the member list the group admin maintains; deciding who belongs is that admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). Who writes the tree — the operator or the group admin — is still open (see [open-questions.md](open-questions.md#still-open-voting)).
+The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The tree is kept in line with the real group. It follows the member list the group admin maintains; deciding who belongs is that admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). **The admin authorizes tree changes; the gateway maintains the tree mechanically.** Whoever writes the tree can add commitments for fake members and vote with them — the proofs would still verify — so the tree must not be the operator's to change alone. Every tree change is visible on the log, and members can check that the number of identities matches the number of people.
 
 When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 
@@ -54,7 +54,7 @@ The phone makes a Semaphore-style ZK proof:
 - the Merkle root is the poll's frozen root
 - the **message** is the vote (for example no, yes, or abstain)
 - the **scope** is the poll id, which must be unique across DealRoom (for example it includes the group id), so nullifiers from different polls can't collide or be linked
-- the **nullifier** is determined by the identity and the scope: one per member per poll, which blocks double votes without naming the voter
+- the **nullifier** is determined by the identity and the scope: one per member per poll, so the tally counts at most one vote per member without naming the voter. A member can change their vote until the deadline — a later ballot with the same nullifier supersedes the earlier one, and the tally counts only the latest.
 
 The proof binds the vote, so the gateway cannot change it.
 
@@ -66,7 +66,7 @@ The ingest then:
 
 1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the vote is in the option range.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/dealroom/issues/3) measurements).
-3. Inserts the nullifier into a Postgres table with a unique constraint on `(poll_id, nullifier)`. That table takes the place of a contract's nullifier set. A second insert with the same pair is a double vote and is rejected.
+3. Inserts the nullifier into a Postgres table keyed on `(poll_id, nullifier)`. A ballot with an existing pair is a changed vote, not a double vote: the row is updated to the latest ballot, the ballot is appended to the poll room, and the tally counts only the latest per nullifier. That table takes the place of a contract's nullifier set.
 4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
 
 The poll room (for example `poll:<pollId>`) is readable by the group's members and their agents. Only the gateway appends to it. The gateway is the room's single writer: `signer` is its well-known speaker id (never the literal `"owner"`), and `sig` is that key's signature over the envelope hash. Members do not treat the gateway's `sig` as proof that a ballot is valid. They re-verify the ZK proof.
@@ -75,11 +75,23 @@ Ballot records are stored in the clear in that room. The tally is meant to be pu
 
 ### The tally
 
-Every member's phone submits a ballot. Abstain is the default. The tally is a count of the accepted ballots in the poll room: for, against, and abstain. Quorum is reached when the non-abstain ballots are at least `q`. `passed` is computed from that count. The admin executes the result.
+Every member's phone submits a ballot. Abstain is the default. The tally counts the latest ballot per nullifier in the poll room: for, against, and abstain. Quorum is reached when the non-abstain ballots are at least `q`. `passed` is computed from that count. The admin executes the result.
 
 Privacy is thinner in a smaller group. Each ballot stays unnamed. A public tally among a few people can be enough for the group to assume who voted how. In a group of 5, a 5–0 or a 4–1 count can do that. That is an attribute of voting in a small trusted group.
 
 This is part of the **verification** cost: a group vote gets cast, tallied and re-checked without anyone chasing anyone.
+
+### The first poll: one binary question
+
+The first poll to build is the smallest one that exercises the whole loop: one question, two options. The admin writes the question — for the demonstration, "Run the Hero contest this week?" — with the options Yes and No. Abstain is the default for a member who does not vote.
+
+- **Quorum:** at least half the group casts a non-abstain ballot.
+- **Passes:** Yes votes outnumber No votes among the ballots counted.
+- **Close:** the poll closes at the deadline in its announcement; the admin then executes the result. If it passes, the contest runs.
+- **Changing a vote:** a member can change their vote until the deadline; the tally counts the latest ballot per nullifier (see [The ballot](#the-ballot)).
+- **Announcement:** the admin opens the poll with a structured entry on the log — question, options, deadline, frozen root, and quorum — so members and their agents can read it and the agent can do the reminding.
+
+More elaborate polls — multiple options, ranked choices — come later, after this proves the loop.
 
 ## Trust model
 
@@ -107,9 +119,9 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 
 - **The admin has a role.** The admin maintains the Merkle tree, freezes membership when a poll opens, and executes the outcome. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 - **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays unnamed on the ballot. In a smaller group, members may be able to assume who voted how from that tally. That is an attribute of the setting. See [The tally](#the-tally).
-- **The gateway can omit or split.** It cannot change a ballot or make up a valid one for a non-member, and it cannot accept a second vote under the same nullifier. Dropped ballots and split views are visible through inclusion checks and head-hash comparison. Completeness still depends on the operator.
+- **The gateway can omit or split.** It cannot change a ballot or make up a valid one for a non-member, and it cannot count a second vote under the same nullifier. Dropped ballots and split views are visible through inclusion checks and head-hash comparison. Completeness still depends on the operator.
 - **Membership is fixed while a poll is open.**
-- **DealRoom doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
+- **The record doesn't link a ballot to a voter, but the server can at arrival.** Identities stay on phones, and no ballot on the log names its voter. The gateway still authenticates the Privy session as the ballot arrives, so it can link a ballot to a session in real time — it records no such link. It sees the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
 - **Polls do not import anything from `body`.** Group polls are this module.
 
@@ -120,6 +132,8 @@ Offchain verification has no gas cost. A 50-person poll does not need a funded r
 Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/dealroom/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
 
 ## Next steps (nothing deployed)
+
+The first poll to build is the binary one in [The first poll](#the-first-poll-one-binary-question).
 
 1. Offchain prototype: build a group with `@semaphore-protocol/group`, make a proof, verify it with `verifyProof`, insert a nullifier, and append the ballot to a poll room.
 2. Postgres: the membership tree, frozen roots, the `dr_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
