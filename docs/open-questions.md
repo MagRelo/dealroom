@@ -38,7 +38,7 @@ These questions are about this design. Slice 1 choices are recorded in [spec/fir
 
 ## Still open: product
 
-- What exactly do we expect the agent to do in the first demonstration? How much it does, and how much human time it takes, are still undecided. They are not the instrument. The score is. More activity alone doesn't count as value. See [supervision.md](supervision.md).
+- What exactly do we expect the agent to do in the first demonstration? How much it does, and how much human time it takes, are still undecided. They are not the instrument. The score is. More activity alone doesn't count as value. See [supervision.md](supervision.md). [framing.md](framing.md) makes the case that the work is coordination work — reminding, encouraging, talking things up — and names what would count as evidence that it is worth doing.
 
 ## To build with
 
