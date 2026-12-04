@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { hexToBytes, keccak256, toHex, type Address, type Hex } from "viem";
+import { keccak256, toHex, type Address, type Hex } from "viem";
 import {
   BASE_CHAIN_ID,
   kernelEnvelopeSignatureValid,
@@ -15,19 +15,12 @@ import {
   kernelTypedData,
   readSignerList,
   requireListedSigner,
-  signEnvelope,
   signUserOp,
   WalletAccessError,
   type KernelTypedData,
   type WalletRecord,
   type WalletRpc,
 } from "../../src/wallet";
-
-function tamper(hash: Hex): Hex {
-  const bytes = hexToBytes(hash);
-  bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0xff;
-  return toHex(bytes);
-}
 
 function owner() {
   const account = privateKeyToAccount(generatePrivateKey());
@@ -76,53 +69,6 @@ const openSigners: WalletRecord = {
     { signerId: "quorum-b", policyIds: [] },
   ],
 };
-
-test("envelope signature is kernel typed data for the smart wallet", async () => {
-  const { account, wallet, digest } = owner();
-  const local = localRpc(account, openSigners);
-  const signature = await signEnvelope(local.rpc, {
-    walletId: "wallet-1",
-    authorizationSignature: "caller-signature",
-    requestExpiryMs: 1_700_000_000_000,
-    digest,
-    wallet,
-  });
-  const requested = local.typedData();
-  assert.deepEqual(requested, kernelTypedData(wallet, digest));
-  assert.equal(requested?.domain.verifyingContract, wallet);
-  assert.equal(
-    await kernelEnvelopeSignatureValid({ digest, chainId: BASE_CHAIN_ID, wallet, signature }),
-    true,
-  );
-  assert.equal(
-    await kernelEnvelopeSignatureValid({
-      digest: tamper(digest),
-      chainId: BASE_CHAIN_ID,
-      wallet,
-      signature,
-    }),
-    false,
-  );
-
-  const boundToOwner = wrapKernelSignature(
-    await account.signTypedData({
-      domain: { ...kernelTypedData(wallet, digest).domain, verifyingContract: account.address },
-      types: { Kernel: [{ name: "hash", type: "bytes32" }] },
-      primaryType: "Kernel",
-      message: { hash: digest },
-    }),
-  );
-  assert.equal(
-    await kernelEnvelopeSignatureValid({
-      digest,
-      chainId: BASE_CHAIN_ID,
-      wallet,
-      signature: boundToOwner,
-    }),
-    false,
-  );
-  assert.deepEqual(local.calls, ["signTypedData"]);
-});
 
 test("a strict-send user op is a raw secp256k1 signature of its hash", async () => {
   const { account, wallet } = owner();
@@ -273,16 +219,20 @@ test("the privy adapter forwards the caller's signature and does not update or e
   };
 
   const rpc = privyWalletRpc(client);
-  const signature = await signEnvelope(rpc, {
+  const ownerSignature = await rpc.signTypedData({
     walletId,
     authorizationSignature: "echo-signature",
     requestExpiryMs: 1_700_000_000_000,
-    digest,
-    wallet,
+    typedData: kernelTypedData(wallet, digest),
   });
   assert.deepEqual(signatures, ["echo-signature"]);
   assert.equal(
-    await kernelEnvelopeSignatureValid({ digest, chainId: BASE_CHAIN_ID, wallet, signature }),
+    await kernelEnvelopeSignatureValid({
+      digest,
+      chainId: BASE_CHAIN_ID,
+      wallet,
+      signature: wrapKernelSignature(ownerSignature),
+    }),
     true,
   );
 

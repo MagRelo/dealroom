@@ -1,18 +1,12 @@
 /**
  * Wallet signatures the first slice asks Privy for.
  *
- * Envelope `sig` is eth_signTypedData_v4 on the Kernel 0.3.1 domain, then the
- * validator wrap. A strict-send user operation is secp256k1_sign of the
- * EntryPoint 0.7 hash. Callers pass the digest and an authorization signature
- * someone else produced. This module holds no key. It does not hash
- * envelopes, fold tickets, or submit user operations.
+ * A strict-send user operation is secp256k1_sign of the EntryPoint 0.7 hash.
+ * Callers pass that hash and an authorization signature someone else produced.
+ * This module holds no key. It does not sign envelopes, fold tickets, or submit
+ * user operations.
  */
-import {
-  BASE_CHAIN_ID,
-  KERNEL_DOMAIN_NAME,
-  KERNEL_DOMAIN_VERSION,
-  wrapKernelSignature,
-} from "@dealroom/protocol";
+import { BASE_CHAIN_ID, KERNEL_DOMAIN_NAME, KERNEL_DOMAIN_VERSION } from "@dealroom/protocol";
 import { getAddress, isHex, type Address, type Hex } from "viem";
 
 export type KernelTypedData = {
@@ -94,27 +88,6 @@ export function kernelTypedData(wallet: Address, digest: Hex): KernelTypedData {
     primary_type: "Kernel",
     message: { hash: digest },
   };
-}
-
-/** Kernel-wrapped signature of an envelope hash. The wrap is applied here; Privy returns the owner signature. */
-export async function signEnvelope(
-  rpc: WalletRpc,
-  input: {
-    walletId: string;
-    authorizationSignature: string;
-    requestExpiryMs: number;
-    digest: Hex;
-    wallet: Address;
-  },
-): Promise<Hex> {
-  const ownerSignature = await rpc.signTypedData({
-    walletId: input.walletId,
-    authorizationSignature: input.authorizationSignature,
-    requestExpiryMs: input.requestExpiryMs,
-    typedData: kernelTypedData(input.wallet, input.digest),
-  });
-  if (!isHex(ownerSignature)) throw new Error("typed data signature is not hex");
-  return wrapKernelSignature(ownerSignature);
 }
 
 /** Owner signature of a strict-send user-operation hash. Not wrapped. */

@@ -1,5 +1,6 @@
--- A strict-send that passed the check and is waiting for the echo signature.
--- Confirm and submission are a later step. An unconfirmed intent expires.
+-- Original strict-send intent. The echo columns are leftovers. Later
+-- migrations make them optional (007) and store the user-op signature
+-- before submit (011). An unconfirmed intent expires.
 
 create table dr_send_intents (
   id               text primary key,

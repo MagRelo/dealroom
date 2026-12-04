@@ -1,7 +1,7 @@
 /**
  * Pimlico bundler and verifying paymaster on Base. Sponsorship happens while
  * the user operation is quoted, because the paymaster fields are inside the
- * hash the echo freezes. Submit does not wait for inclusion.
+ * user-op hash the caller checks before signing. Submit does not wait for inclusion.
  */
 import { ENTRYPOINT_V07, userOpHash } from "@dealroom/protocol";
 import { getAddress, toHex, type Hex } from "viem";

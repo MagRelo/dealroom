@@ -1,10 +1,11 @@
 /**
  * The gateway process. Reads the environment, listens on PORT, and does not migrate.
  */
+import https from "node:https";
 import { pathToFileURL } from "node:url";
 import { PrivyClient } from "@privy-io/node";
 import { sweepNonces, type SessionSource, type SignerDirectory } from "./auth";
-import { defaultAddressLookup, publicEndpointUrl } from "./endpoint-url";
+import { defaultAddressLookup, pinnedLookup, resolvePublicEndpoint } from "./endpoint-url";
 import { gatewaySignerFromEnv } from "./gateway-signer";
 import { settleReceipts } from "./receipt";
 import { baseChain } from "./chain";
@@ -147,30 +148,54 @@ function required(name: string): string {
 const DELIVERY_CAP = 64 * 1024;
 
 async function postJson(url: string, body: string, signal: AbortSignal): Promise<void> {
-  const allowed = await publicEndpointUrl(url, defaultAddressLookup);
-  if (allowed === null) throw new Error("endpoint is not a public https url");
-  const response = await fetch(allowed, {
-    method: "POST",
-    redirect: "error",
-    headers: { "content-type": "application/json" },
-    body,
-    signal,
+  const endpoint = await resolvePublicEndpoint(url, defaultAddressLookup);
+  if (endpoint === null) throw new Error("endpoint is not a public https url");
+  const status = await pinnedPost(endpoint.href, endpoint.addresses, body, signal);
+  if (status < 200 || status >= 300) throw new Error(`delivery status ${status}`);
+}
+
+function pinnedPost(href: string, addresses: readonly string[], body: string, signal: AbortSignal): Promise<number> {
+  const target = new URL(href);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error: Error | null, status = 0) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve(status);
+    };
+    const req = https.request(
+      target,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body),
+        },
+        lookup: pinnedLookup(addresses),
+        signal,
+      },
+      (response) => {
+        let seen = 0;
+        let capped = false;
+        response.on("data", (chunk: Buffer) => {
+          seen += chunk.byteLength;
+          if (seen > DELIVERY_CAP && !capped) {
+            capped = true;
+            response.destroy();
+          }
+        });
+        response.on("error", (error) => {
+          if (capped) finish(null, response.statusCode ?? 0);
+          else finish(error);
+        });
+        response.on("end", () => finish(null, response.statusCode ?? 0));
+        response.on("close", () => finish(null, response.statusCode ?? 0));
+      },
+    );
+    req.on("error", (error) => finish(error));
+    req.end(body);
   });
-  if (response.body) {
-    const reader = response.body.getReader();
-    let seen = 0;
-    try {
-      while (seen <= DELIVERY_CAP) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        seen += chunk.value.byteLength;
-        if (seen > DELIVERY_CAP) break;
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined);
-    }
-  }
-  if (!response.ok) throw new Error(`delivery status ${response.status}`);
 }
 
 const entry = process.argv[1];

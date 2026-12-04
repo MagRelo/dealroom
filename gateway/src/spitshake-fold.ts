@@ -212,6 +212,7 @@ async function reduce(book: OpenBook | null, message: FoldMessage, ticket: strin
   if (book.status === "Open" && now >= book.expiresAt) return { ...book, status: "Expired" };
   if (book.status === "Expired") return book;
   if (message.action === "accept") return accept(book, message);
+  // This fold never produces Paid. A submitted intent is Paid outside the fold.
   if (message.action === "paid") return book;
   if (message.action === "dispute") return dispute(book, message);
   if (message.action === "settle") return settle(book, message);
@@ -260,14 +261,14 @@ async function accept(book: OpenBook, message: FoldMessage): Promise<OpenBook> {
 }
 
 function dispute(book: OpenBook, message: FoldMessage): OpenBook {
-  if (book.status !== "Accepted" && book.status !== "Paid") return book;
+  if (book.status !== "Accepted") return book;
   if (!isParty(book, message.sender)) return book;
   if (typeof message.question !== "string" || message.question.length === 0) return book;
   return { ...book, status: "Disputed" };
 }
 
 async function settle(book: OpenBook, message: FoldMessage): Promise<OpenBook> {
-  if (book.status !== "Accepted" && book.status !== "Paid") return book;
+  if (book.status !== "Accepted") return book;
   const owed = signatures(message).find((item) => item.party === "owed" && isParty(book, item.address));
   if (!owed) return book;
   const valid = await kernelEnvelopeSignatureValid({

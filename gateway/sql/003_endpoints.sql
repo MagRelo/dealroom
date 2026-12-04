@@ -1,6 +1,6 @@
 -- One agent endpoint per member. The row is where to deliver events.
 -- Privy's signer list is the grant. A URL left here grants nothing.
--- The owner can delete the row. That does not remove the Privy signer.
+-- The owner clears the endpoint URL. The row stays, and that does not remove the Privy signer.
 
 create table dr_endpoints (
   wallet           text primary key,

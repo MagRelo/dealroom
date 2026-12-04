@@ -155,7 +155,7 @@ create table dr_send_intents (
   user_op_hash             text,
   user_op                  jsonb,
   user_op_signature        text,
-  tx_hash                  text,
+  tx_hash                  text,             -- set when the user-op receipt succeeds; absent on bundler accept
   authorization_payload    bytea,
   authorization_expiry_ms  bigint,
   created_at               timestamptz default now(),
@@ -389,7 +389,7 @@ exist in slice 1; there is no read-only room type yet.
 | `GET` | `/members/me/agent` | Owner session: read the connected agent record | `{ agentPublicKey, endpointUrl, quorumId } \| null` |
 | `DELETE` | `/members/me/agent` | Owner session: drop the endpoint record. Does not touch Privy — revoke is separate (§7.5) | `{ ok: true }` |
 | `POST` | `/signers/revoke` | Owner session: `{ signer }`. Re-reads Privy; if the key is gone, closes that signer's subscriptions and stops delivery (§7.5) | The current room list, same payload as `GET /rooms` |
-| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, userOpHash, userOp, authorizationPayload }`; step 2: `{ userOpHash, txHash? }`; or a refusal (§9.2) |
+| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, userOpHash, userOp, authorizationPayload }`; step 2: `{ userOpHash }`, plus `txHash` once the receipt check has stored it; or a refusal (§9.2) |
 | `POST` | `/scores` | Owner session records a score (§7.4) | `{ ok: true, id }` |
 
 Groups are minimal by design: the admin is the creator; there is no
@@ -626,7 +626,7 @@ request with the named reason, and nothing is prepared or submitted.
 | --- | --- | --- | --- |
 | 1 | A ticket with this hash is on the log | At least one envelope in the room whose `body.ticketHash` equals the request, with a well-formed ticket (both parties, stakes, terms) | `ticket_not_found` |
 | 2 | Both parties have signed it | The fold finds a valid offer signature from party A and a valid acceptance signature from party B (EIP-712, §9.5) | `ticket_not_signed` |
-| 3 | The fold state is `Accepted` | The fold over the ticket's envelopes in the room yields `Accepted`. Slice 1 states are `Open`, `Accepted`, `Paid`, `Settled`, `Expired`, and `Disputed`. Any of those except `Accepted` refuses. An expired ticket refuses even if it was once `Accepted` (`tick` by wall-clock) | `ticket_not_accepted` (response includes the fold state) |
+| 3 | The fold state is `Accepted` | The fold over the ticket's envelopes in the room yields `Accepted`. Slice 1 states are `Open`, `Accepted`, `Paid`, `Settled`, `Expired`, and `Disputed`. Any of those except `Accepted` refuses. An `Open` ticket past `expiresAt` is `Expired`. An `Accepted` ticket stays `Accepted` past that time. `Paid` is a submitted intent, not a fold transition | `ticket_not_accepted` (response includes the fold state) |
 | 4 | The requester is a party to the ticket | `requester_wallet` equals party A's or party B's wallet | `not_a_party` |
 | 5 | The transfer goes to the other party, and nowhere else | The gateway computes the recipient as the *other* party. The requester never names a recipient, so there is no wrong-recipient input to refuse — but the check is listed because the transfer is only valid if the other party is a known wallet | `no_counterparty` (defensive; unreachable if 1–4 pass) |
 | 6 | The amount is exactly the requester's stake, in USDC base units | The gateway reads the stake from the signed ticket and builds the transfer for exactly that amount. The requester never names an amount | `wrong_amount` (defensive; unreachable if 1–4 pass) |
@@ -702,8 +702,10 @@ The gateway then calls Privy with `authorization_context.signatures` set
 to that signature and the same `request_expiry`. It does not pass
 `authorization_private_keys`. Privy returns the embedded wallet's
 secp256k1 signature of the user-operation hash. The gateway submits that
-user operation, marks the intent `submitted`, and returns
-`{ userOpHash, txHash? }`.
+user operation, marks the intent `submitted`, and returns `{ userOpHash }`.
+Bundler acceptance has no transaction hash. `txHash` is stored when the
+user-op receipt says the transfer succeeded, and a later confirm of that
+submitted intent includes it.
 
 Confirm re-runs the fold before it claims the intent. A dispute posted
 inside the five-minute window leaves the intent `pending` and refuses with
