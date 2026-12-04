@@ -427,6 +427,7 @@ async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise
   } catch {
     return json(400, { error: { code: "invalid_query", message: "signer is required" } });
   }
+  deps.signers.forgetSigner?.(signer);
   const listed = await deps.signers.walletForSigner(signer);
   if (!listed) {
     await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);

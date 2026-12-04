@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { type Hex } from "viem";
 import { gatewayDeps } from "../../src/main";
-import { privyDirectory, privySessions, type PrivyMemberApi } from "../../src/privy-member";
+import { Deliverer } from "../../src/deliver";
+import { privyDirectory, privySessions, SIGNER_CACHE_TTL_MS, type PrivyMemberApi } from "../../src/privy-member";
 import { type WalletRpc } from "../../src/wallet";
 
 const schema = readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8");
@@ -83,6 +84,101 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   const removed = privyDirectory(db, rpc(false), client());
   assert.equal(await removed.walletForSigner(speaker), null);
   assert.equal(await listed.walletForSigner("0x04" + "cd".repeat(64)), null);
+  await db.close();
+});
+
+test("delivery asks Privy once per signer, and revoke drops that answer", async () => {
+  const db = new PGlite();
+  await db.exec(readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"));
+  await db.exec(schema);
+  const alice = "0xaaa0000000000000000000000000000000000001";
+  const bob = "0xbbb0000000000000000000000000000000000002";
+  const aliceKey = "0x04" + "aa".repeat(64);
+  const bobKey = "0x04" + "bb".repeat(64);
+  await db.query(`insert into dr_groups (group_id, admin_wallet) values ('g', $1)`, [alice]);
+  await db.query(`insert into dr_members (group_id, wallet) values ('g', $1), ('g', $2)`, [alice, bob]);
+  await db.query(
+    `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values
+     ($1, 'https://agent.example/a', $2, 'quorum-a'),
+     ($3, 'https://agent.example/b', $4, 'quorum-b')`,
+    [alice, aliceKey, bob, bobKey],
+  );
+  for (let seq = 1; seq <= 10; seq += 1) {
+    await db.query(
+      `insert into dr_messages (group_id, room, wallet, signer, signer_seq, hash, envelope)
+       values ('g', 'main', $1, $2, $3, decode($4, 'hex'), '{}')`,
+      [alice, aliceKey, seq, seq.toString(16).padStart(64, "0")],
+    );
+  }
+  let lookups = 0;
+  let listed = true;
+  const clock = { now: 1_000 };
+  const directory = privyDirectory(
+    db,
+    {
+      async signTypedData() {
+        return "0x01" as Hex;
+      },
+      async signSecp256k1() {
+        return "0x02" as Hex;
+      },
+      async getWallet(walletId) {
+        lookups += 1;
+        const quorum = walletId === `id-${alice}` ? "quorum-a" : "quorum-b";
+        return {
+          delegated: listed,
+          additionalSigners: listed ? [{ signerId: quorum, policyIds: [] }] : [],
+        };
+      },
+    },
+    {
+      utils: () => ({ auth: () => ({ verifyAccessToken: async () => ({ user_id: "user-1" }) }) }),
+      users: () => ({
+        _get: async () => ({ linked_accounts: accounts() }),
+        getBySmartWalletAddress: async ({ address }) => ({
+          linked_accounts: [
+            { type: "smart_wallet", address },
+            { type: "wallet", chain_type: "ethereum", connector_type: "embedded", id: `id-${address}`, address: owner },
+          ],
+        }),
+      }),
+    },
+    { now: () => clock.now },
+  );
+  const posts: string[] = [];
+  const deliverer = new Deliverer(
+    {
+      listen: async (_channel, onPayload) => {
+        onPayload(JSON.stringify({ g: "g", r: "main", s: 1 }));
+        return () => undefined;
+      },
+    },
+    db,
+    directory,
+    async (url) => {
+      posts.push(url);
+    },
+  );
+  await deliverer.start();
+  const deadline = Date.now() + 2_000;
+  while (posts.length < 20 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+  await deliverer.stop();
+  assert.equal(posts.length, 20);
+  assert.equal(lookups, 2);
+
+  listed = false;
+  assert.deepEqual(await directory.walletForSigner(aliceKey), { wallet: alice });
+  assert.equal(lookups, 2);
+  directory.forgetSigner?.(aliceKey);
+  assert.equal(await directory.walletForSigner(aliceKey), null);
+  assert.equal(await directory.walletForSigner(aliceKey), null);
+  assert.equal(lookups, 4);
+
+  listed = true;
+  assert.deepEqual(await directory.walletForSigner(bobKey), { wallet: bob });
+  clock.now += SIGNER_CACHE_TTL_MS;
+  assert.deepEqual(await directory.walletForSigner(bobKey), { wallet: bob });
+  assert.equal(lookups, 5);
   await db.close();
 });
 

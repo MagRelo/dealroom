@@ -2,6 +2,7 @@
  * Owner sessions and the agent directory for the running process.
  * The phone speaker is not in the access token. It arrives as X-DR-Signer.
  * An agent key is authorized only while Privy still lists its quorum.
+ * A positive answer is remembered for 15 minutes. Revoke drops that memory.
  */
 import { type PrivyClient } from "@privy-io/node";
 import { type Queryable } from "./log";
@@ -29,6 +30,11 @@ export type PrivyMemberApi = {
 const privyMemberApiOk: PrivyClient extends PrivyMemberApi ? true : never = true;
 void privyMemberApiOk;
 
+/** A granted signer stays cached this long. Revoke deletes the entry immediately. */
+export const SIGNER_CACHE_TTL_MS = 15 * 60 * 1000;
+
+type CachedGrant = { wallet: string; expiresAt: number };
+
 export function privySessions(client: PrivyMemberApi): SessionSource {
   return {
     async verify(token, header) {
@@ -46,8 +52,19 @@ export function privySessions(client: PrivyMemberApi): SessionSource {
   };
 }
 
-export function privyDirectory(sql: Queryable, rpc: WalletRpc, client: PrivyMemberApi): SignerDirectory {
+export function privyDirectory(
+  sql: Queryable,
+  rpc: WalletRpc,
+  client: PrivyMemberApi,
+  options?: { now?: () => number; ttlMs?: number },
+): SignerDirectory {
+  const now = options?.now ?? Date.now;
+  const ttlMs = options?.ttlMs ?? SIGNER_CACHE_TTL_MS;
+  const grants = new Map<string, CachedGrant>();
   return {
+    forgetSigner(signer) {
+      grants.delete(signer.toLowerCase());
+    },
     async knownSigner(signer) {
       const found = await sql.query(
         `select 1 from dr_endpoints where agent_public_key = $1 and quorum_id is not null`,
@@ -56,9 +73,13 @@ export function privyDirectory(sql: Queryable, rpc: WalletRpc, client: PrivyMemb
       return found.rows.length > 0;
     },
     async walletForSigner(signer) {
+      const key = signer.toLowerCase();
+      const cached = grants.get(key);
+      if (cached && cached.expiresAt > now()) return { wallet: cached.wallet };
+      grants.delete(key);
       const found = await sql.query<{ wallet: string; quorum_id: string | null }>(
         `select wallet, quorum_id from dr_endpoints where agent_public_key = $1`,
-        [signer.toLowerCase()],
+        [key],
       );
       const row = found.rows[0];
       if (!row?.quorum_id) return null;
@@ -69,6 +90,7 @@ export function privyDirectory(sql: Queryable, rpc: WalletRpc, client: PrivyMemb
       } catch {
         return null;
       }
+      grants.set(key, { wallet: row.wallet, expiresAt: now() + ttlMs });
       return { wallet: row.wallet };
     },
   };

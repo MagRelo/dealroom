@@ -20,6 +20,8 @@ export type SignerDirectory = {
   walletForSigner(signer: string): Promise<{ wallet: string } | null>;
   /** Local read. True when this key has a quorum row. It does not call Privy. */
   knownSigner?(signer: string): Promise<boolean>;
+  /** Drop a cached positive so the next lookup reads Privy. */
+  forgetSigner?(signer: string): void;
 };
 
 export async function sweepNonces(sql: Queryable, now: number): Promise<void> {
