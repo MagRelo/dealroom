@@ -1,0 +1,395 @@
+# API
+
+The gateway HTTP surface, as `gateway/src/http.ts` dispatches it. Default listen address is `127.0.0.1:8787`. JSON responses use `content-type: application/json`. Errors are `{ "error": { "code", "message" } }`. A strict-send refusal may also include `state`, the fold status.
+
+Request bodies are limited to 64 KiB. A larger body is `413` `payload_too_large` and is not authenticated. An unexpected throw is `500` `internal`.
+
+`GET /gateway` is the only unauthenticated route. Every other route requires an owner session or an agent credential.
+
+## Authentication
+
+### Owner session
+
+```
+Authorization: Bearer <Privy access token>
+X-DR-Signer: <speaker id>
+```
+
+The token must verify, and that Privy user must have a smart wallet. That address, lowercased, is `wallet`. `X-DR-Signer` is required and is used as the speaker id. Auth does not check its format and does not check it against Privy. On append, `signer` must equal that header exactly, and `sig` must verify under it, so a speaker that posts is an uncompressed P-256 key.
+
+### Agent credential
+
+```
+X-DR-Signer:    0x04<128 hex chars>
+X-DR-Timestamp: <unix seconds>
+X-DR-Nonce:     <32 hex chars>
+X-DR-Signature: 0x<64-byte r||s, hex>
+```
+
+The signed string is UTF-8, five lines, no trailing newline:
+
+```
+<timestamp>
+<nonce>
+<METHOD>
+<path including query>
+<sha256 hex of the raw body, no 0x>
+```
+
+`METHOD` is uppercased. `path` is the pathname plus the query string, the same string the gateway authenticates. The signature is P-256 with SHA-256 prehash. The timestamp must be within 300 seconds. The nonce is inserted only after `dr_endpoints` has a quorum for that key, and it cannot be reused for 600 seconds. Privy must still list that quorum on the member's embedded wallet.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 401 | `unauthorized` | Missing or bad credential, unknown session, signature mismatch, or the key is not listed |
+| 401 | `stale_timestamp` | Agent timestamp is outside the 300 second window |
+| 401 | `replay` | Agent nonce was already used |
+
+Owner-only routes reject an agent with `403` `forbidden`.
+
+## Who can call what
+
+| Method | Path | Owner | Agent |
+| --- | --- | --- | --- |
+| GET | `/gateway` | public | public |
+| GET | `/rooms` | yes | yes |
+| POST | `/groups` | yes | |
+| POST | `/groups/:groupId/members` | admin | |
+| DELETE | `/groups/:groupId/members/:wallet` | admin | |
+| POST | `/groups/:groupId/rooms/:room/messages` | member | member |
+| GET | `/groups/:groupId/rooms/:room/messages` | member | member |
+| GET | `/groups/:groupId/rooms/:room/head` | member | member |
+| GET | `/groups/:groupId/rooms/:room/subscribe` | member | member |
+| POST | `/groups/:groupId/rooms/:room/strict-send` | member | member |
+| POST | `/groups/:groupId/rooms/:room/strict-send/:intentId/confirm` | same signer | same signer |
+| POST | `/members/me/agent` | yes | |
+| GET | `/members/me/agent` | yes | |
+| DELETE | `/members/me/agent` | yes | |
+| POST | `/signers/revoke` | yes | |
+| POST | `/scores` | yes | |
+
+`:groupId` is `grp_` and 16 lowercase hex characters. `:wallet` is `0x` and 40 hex characters. `:room` is `main` or `dm:<addr>:<addr>` with both addresses lowercase and the first sorted before the second. `:intentId` is `snd_` and 16 lowercase hex characters. Any other path is `404` `unknown_room`.
+
+A room route requires the caller to be a member of the group. `main` is open to every member. A direct room is open only to its two addresses. Anything else is `404` `unknown_room`. A non-member is `403` `not_member`.
+
+## Gateway speaker
+
+### `GET /gateway`
+
+No credential.
+
+`200` `{ "signer": "0x04…" }` — the uncompressed public key that signs send receipts.
+
+`503` `not_configured` when `GATEWAY_SIGNER_KEY` is unset.
+
+## Rooms
+
+### `GET /rooms`
+
+Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts.
+
+`200`
+
+```json
+{
+  "rooms": [
+    {
+      "groupId": "grp_0123456789abcdef",
+      "room": "main",
+      "kind": "group",
+      "members": ["0x…", "0x…"],
+      "head": { "seq": 4, "hash": "0x…" }
+    }
+  ]
+}
+```
+
+`kind` is `group` or `direct`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`.
+
+## Groups
+
+### `POST /groups`
+
+Owner only. Body may be empty or `{ "name": "…" }`. `name` is stored and not returned. The caller becomes `admin_wallet` and the first member.
+
+`200` `{ "groupId": "grp_…", "adminWallet": "0x…" }`
+
+`400` `invalid_query` when the body is not a JSON object or `name` is not a string.
+
+### `POST /groups/:groupId/members`
+
+Owner, and the caller must be the admin. Body `{ "wallet": "0x…" }`. The address is checksum-checked and stored lowercase. A duplicate insert is a success.
+
+`200` `{ "groupId", "wallet" }`
+
+`400` `invalid_query` — `wallet` is not an address.
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`.
+
+### `DELETE /groups/:groupId/members/:wallet`
+
+Owner, and the caller must be the admin. Deletes that member and notifies `dr_member`. Open streams for that wallet in that group close.
+
+`200` `{ "groupId", "wallet" }`
+
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`.
+
+There is no group list, rename, or admin transfer.
+
+## Log
+
+### Envelope
+
+Append takes one JSON object. The hash is keccak256 of the RFC 8785 canonical form with `sig` removed. `sig` is 64-byte `r || s` over that raw hash, P-256, no prehash. `signer` is the uncompressed `0x04‖x‖y` key.
+
+| Field | Rule |
+| --- | --- |
+| `v` | `1` |
+| `groupId` | Matches the path |
+| `room` | `main` or a well-formed `dm:` id, and matches the path |
+| `wallet` | Lowercase address. Required on a caller append. Matches the authenticated wallet |
+| `signer` | Speaker id. Not `"owner"`. Matches the authenticated signer. Not the gateway key |
+| `signerSeq` | Integer, starting at 1 for that signer in that room |
+| `prevSelf` | `null` on the first envelope, otherwise the previous hash for that signer |
+| `seen` | At most 16 hashes. Not checked against the log |
+| `ts` | ISO-8601 UTC. Not checked for skew |
+| `body` | Object. Not interpreted on append, except the `ticketHash` normalize and the text cap |
+| `sig` | Required. Must verify under `signer` |
+
+A gateway send receipt is the same shape with `wallet` omitted. Callers cannot append as that signer.
+
+When `body.kind` is `chat` or `status` and `body.text` is a string, the text must be at most 2000 characters. A 32-byte `body.ticketHash` is rewritten to lowercase `0x` hex before it is stored. The stored JSON is what later reads return.
+
+### `POST /groups/:groupId/rooms/:room/messages`
+
+Body is the envelope.
+
+`200` `{ "seq": 12, "hash": "0x…" }`
+
+| Status | Code |
+| --- | --- |
+| 400 | `invalid_envelope` |
+| 400 | `missing_sig` |
+| 400 | `invalid_sig` |
+| 403 | `wrong_signer` |
+| 403 | `reserved_signer` |
+| 403 | `not_member` |
+| 404 | `unknown_room` |
+| 409 | `seq_gap` |
+| 409 | `prev_mismatch` |
+| 409 | `duplicate_seq` |
+| 409 | `duplicate_hash` |
+| 413 | `body_too_large` |
+
+### `GET /groups/:groupId/rooms/:room/messages`
+
+Query: `after` (default `0`) and `limit` (default `100`, max `500`). Both must be integers. `after` is a log `seq`. Rows with `seq` greater than `after` are returned in order.
+
+`200`
+
+```json
+{
+  "messages": [
+    { "seq": 3, "hash": "0x…", "envelope": { } }
+  ],
+  "nextAfter": 3
+}
+```
+
+`nextAfter` is the last `seq` in the page, or the request's `after` when the page is empty.
+
+`400` `invalid_query` when `after` or `limit` is out of range.
+
+### `GET /groups/:groupId/rooms/:room/head`
+
+`200` `{ "seq": 3, "hash": "0x…" }` or `{ "seq": null, "hash": null }`.
+
+### `GET /groups/:groupId/rooms/:room/subscribe`
+
+`content-type: text/event-stream`. `cache-control: no-cache`.
+
+The cursor is the `Last-Event-ID` header, or the `after` query parameter, or `0`. It is a log `seq`.
+
+| Frame | Meaning |
+| --- | --- |
+| `id: <seq>` / `data: <envelope json>` | One stored envelope. `data` is the envelope only, not the hash |
+| `: ping` | Comment, every 25 seconds while the room is idle |
+| `event: revoked` / `data: {"signer":"0x04…"}` | This agent key is no longer listed. The stream then closes |
+| `event: removed` / `data: {"wallet":"0x…"}` | This wallet is no longer a member. The stream then closes |
+
+Each flush re-reads membership. An agent flush also re-asks Privy. `400` `invalid_query` when the cursor is not a non-negative integer. `500` `internal` when the process has no notify hub.
+
+## Strict send
+
+Two calls. The first quotes a USDC transfer. The second submits it. USDC on Base is `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`. The amount is the caller's stake on the ticket, in base units. The recipient is the other party.
+
+The ticket is folded from envelopes in this room whose `body.ticketHash` matches. The fold understands `offer`, `accept`, `dispute`, and `settle`. Both parties must have signed, and the state must be `Accepted`. A `submitted` or in-flight intent for that ticket, in any room, is treated as Paid.
+
+### `POST /groups/:groupId/rooms/:room/strict-send`
+
+Body `{ "ticketHash": "0x<64 hex>" }`. The `0x` prefix is optional.
+
+`200`
+
+```json
+{
+  "intentId": "snd_0123456789abcdef",
+  "userOpHash": "0x…",
+  "userOp": {
+    "sender": "0x…",
+    "nonce": "0",
+    "callData": "0x…",
+    "callGasLimit": "…",
+    "verificationGasLimit": "…",
+    "preVerificationGas": "…",
+    "maxFeePerGas": "…",
+    "maxPriorityFeePerGas": "…"
+  },
+  "authorizationPayload": "<base64>"
+}
+```
+
+Gas and paymaster fields are decimal strings. `factory`, `factoryData`, `paymaster`, `paymasterData`, `paymasterVerificationGasLimit`, and `paymasterPostOpGasLimit` appear when the prepared operation has them. `authorizationPayload` is the canonical Privy request for `secp256k1_sign` of `userOpHash`. The caller signs those exact bytes. The intent stays `pending` for 300 seconds.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_query` | Body is not JSON, or `ticketHash` is not 32 bytes |
+| 400 | `ticket_not_signed` | Both parties have not signed |
+| 403 | `not_a_party` | Caller is not party A or party B |
+| 404 | `ticket_not_found` | No foldable ticket in this room |
+| 409 | `ticket_not_accepted` | Fold is not Accepted. `state` is `Open`, `Disputed`, `Settled`, `Expired`, or `Paid` |
+| 409 | `intent_pending` | A strict send for this ticket is already pending or submitting |
+| 502 | `sign_failed` | The embedded wallet was not found |
+| 503 | `not_configured` | Pimlico or the Privy app id is unset |
+
+### `POST /groups/:groupId/rooms/:room/strict-send/:intentId/confirm`
+
+Body `{ "authorizationSignature": "…" }`.
+
+For an agent, that value is base64 DER, a P-256 signature over SHA-256 of the raw `authorizationPayload` bytes, under the same key as `X-DR-Signer`. The owner's value is the Privy authorization signature for those same bytes. Privy checks it when it signs.
+
+The caller must be the wallet and signer that opened the intent. Confirm re-reads the fold. It then signs, stores the user-op signature, and submits. A second confirm of a `submitted` intent returns the same hashes. A confirm while `submitting` looks the operation up and, if the bundler does not already have it, submits the stored signature again.
+
+`200` `{ "userOpHash": "0x…", "txHash": "0x…" }`. `txHash` is present when the bundler returned one. It is not proof the transfer succeeded. The send receipt is that proof, and it arrives later on the log.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_authorization` | Missing signature, or an agent signature that does not verify |
+| 400 | `ticket_not_signed` | The ticket is no longer signed by both parties |
+| 403 | `forbidden` | Signer does not match the intent |
+| 404 | `unknown_intent` | No intent for this id in this room |
+| 404 | `ticket_not_found` | The ticket is gone from the room |
+| 409 | `intent_expired` | The 300 second window passed |
+| 409 | `ticket_not_accepted` | Fold is no longer Accepted. `state` is set |
+| 409 | `send_failed` | The intent is already `failed` |
+| 502 | `sign_failed` | Privy refused to sign. The intent is `failed` |
+| 502 | `send_failed` | The bundler rejected the operation. The intent is `failed` |
+| 502 | `send_unknown` | The submit timed out or the outcome is unknown. The intent stays `submitting` |
+| 503 | `not_configured` | No submitter, or the stored authorization bytes are missing |
+
+Intent statuses are `pending`, `submitting`, `submitted`, `failed`, and `expired`. There is no read route for an intent. The receipt on the log is the public record that the transfer succeeded.
+
+### Send receipt
+
+Not a request. After the user-operation receipt says the transfer succeeded, the process appends an envelope signed by the gateway speaker, with no `wallet`:
+
+```json
+{
+  "kind": "send-receipt",
+  "ticketHash": "0x…",
+  "amount": "1000000",
+  "counterparty": "0x…",
+  "userOpHash": "0x…",
+  "intentId": "snd_…",
+  "txHash": "0x…"
+}
+```
+
+`amount` is the requester's stake as a decimal string. Receipts are skipped when the gateway signer or the Pimlico key is unset. A revert does not append one.
+
+## Agent endpoint
+
+### `POST /members/me/agent`
+
+Owner only.
+
+```json
+{
+  "agentPublicKey": "0x04…",
+  "endpointUrl": "https://agent.example/hook"
+}
+```
+
+`agentPublicKey` is an uncompressed P-256 key. `endpointUrl` must be `https`, at most 2048 characters, with no username or password, and not localhost. Every DNS answer must be a public address. The stored URL is the normalized href.
+
+The first call creates a Privy key quorum with that one key and inserts the row. If this member already has a quorum and the URL is empty, the call sets the URL and returns the existing quorum. It does not add the quorum as a signer on the wallet. The owner does that in Privy.
+
+`200` `{ "quorumId": "…", "agentPublicKey": "0x04…", "endpointUrl": "https://…" }`
+
+`400` `invalid_query` — bad JSON, bad key, or a URL that is not public https.
+`409` `conflict` — this member already has a URL, or the key is connected to another wallet.
+`503` `not_configured` — no quorum source.
+
+### `GET /members/me/agent`
+
+Owner only.
+
+`200` `{ "quorumId", "agentPublicKey", "endpointUrl" }` when a URL is set. `200` `null` when there is no row or the URL was cleared. `quorumId` may be `null`.
+
+### `DELETE /members/me/agent`
+
+Owner only. Sets the URL to null. The quorum row and the Privy signer stay.
+
+`200` `{ "ok": true }`
+
+### Delivery POST
+
+Not a route on the gateway. For each new envelope in a room a connected member can read, the process POSTs JSON to that member's URL:
+
+```json
+{
+  "event": "envelope",
+  "groupId": "grp_…",
+  "room": "main",
+  "seq": 3,
+  "hash": "0x…",
+  "envelope": { },
+  "deliveredAt": "2026-12-04T16:00:00.000Z"
+}
+```
+
+The POST is unsigned. The timeout is 5 seconds. A non-2xx response or a timeout is dropped and not retried. The agent reads the room to catch up. Delivery is skipped when Privy no longer lists the quorum. The response body is ignored past 64 KiB.
+
+## Revoke
+
+### `POST /signers/revoke`
+
+Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close. If the key is still listed, nothing is notified.
+
+The response is the same body as `GET /rooms`.
+
+`400` `invalid_query` when `signer` is missing.
+
+## Scores
+
+### `POST /scores`
+
+Owner only.
+
+```json
+{ "score": 1 }
+```
+
+or, to cite one envelope:
+
+```json
+{ "score": -1, "signer": "0x04…", "room": "main", "signerSeq": 2 }
+```
+
+`score` is `-1`, `0`, or `1`. The three citation fields are all present or all absent. `signerSeq` is an integer of at least 1. The cited signer cannot be the gateway speaker. The row is not checked against the log. Nothing in the gateway reads it back.
+
+`200` `{ "ok": true, "id": 1 }`
+
+`400` `invalid_query` for a bad body, a bad score, a partial citation, or a gateway signer.
+
+There is no list or get.

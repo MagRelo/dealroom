@@ -1,126 +1,114 @@
 # Architecture
 
-One new system: an Expo app and a gateway. The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store or enforce intent, preferences, policies, or limits. It does store the supervision score, and it does not read that score back into an action.
+The built system is two packages: `protocol/` and `gateway/`. `app/` is a workspace name and has no source. Polls and private channels are specified in [docs/](../docs/) and are not in this tree. Design rationale stays there. The HTTP surface is [api.md](api.md).
 
-An agent is an endpoint the member connects. The gateway delivers events to that URL, and the agent calls back as a signer on the member's wallet. A default agent we later offer is registered the same way. It is not a separate driver or code path. No endpoint means only the owner acts, from the app. Instructions and preferences belong to the agent. The platform does not read them.
+The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store preferences, policies, or limits, and it does not read the supervision score back into an action. It does store a strict-send intent for the one transfer it prepares.
 
-Nothing here is implemented. The design rationale stays in [docs/](../docs/).
+An agent is an endpoint the member connects. The gateway delivers events to that URL, and the agent calls back as a signer on the member's wallet. No endpoint means only the owner session acts. Instructions and preferences belong to the agent. The platform does not read them.
 
 ## Packages
 
-TypeScript. Shared rules sit in a pure library.
+TypeScript. Shared checks sit in a pure library.
 
-- `protocol/` has no I/O. Envelope hash-chain checks and `sig` verification. Ballot public signals, without proving or verifying. It has no agreement, negotiation, or settlement rules. The temporary settlement checker lives in the gateway, not here. An example of a `kind` that can ride in `body` is [docs/spitshake.md](../docs/spitshake.md); that page is not this library.
-- `app/` is the Expo client. Privy session, Kernel address, connecting or removing an agent endpoint, rooms, and poll proofs.
-- `gateway/` is the HTTP API and Postgres. Groups, the log, polls, the strict send, the member's agent endpoint, and the supervision score. Every authenticated call is for one member.
-
-The app and any agent call the gateway as the member. They import `protocol`. They do not import each other. The gateway imports `protocol` and is the only runtime that writes Postgres.
+- `protocol/` has no I/O. Envelope shape, hash, and `sig` checks, the per-signer chain, the agent request signature, and the Kernel signature wrap used by the ticket fold. It has no agreement or settlement rules.
+- `gateway/` is the HTTP API and Postgres. Groups, the log, subscribe, delivery, the agent endpoint, scores, and the strict send. It is the only runtime that writes Postgres. It calls Privy with the app secret and, when `PIMLICO_API_KEY` is set, sponsors the strict-send user operation on Base.
+- `app/` is not built. The phone is any client that presents a Privy access token and a speaker key.
 
 ```mermaid
 flowchart TB
-  subgraph appPkg [app]
-    session[session]
-    roomsUi[rooms and review]
-    prove[poll prover]
-  end
-
   subgraph gatewayPkg [gateway]
     groups[groups]
     log[log]
-    polls[polls]
     sign[strict send]
     binding[agent endpoint]
+    deliver[delivery]
   end
 
   protocol[protocol]
-  member[member]
-  agent[any agent]
+  owner[owner session]
+  agent[agent]
 
-  session --> member
-  agent --> member
-  member --> gatewayPkg
-  binding --> agent
-  appPkg --> protocol
+  owner --> gatewayPkg
+  agent --> gatewayPkg
+  binding --> deliver
+  deliver --> agent
   gatewayPkg --> protocol
   agent --> protocol
-  polls --> log
+  owner --> protocol
 ```
+
+One Node process listens on `HOST` and `PORT` (defaults `127.0.0.1:8787`). It does not migrate. Postgres `LISTEN`/`NOTIFY` wakes subscribe and delivery in that process. A nonce sweep runs every 60 seconds. When a gateway signer and a Pimlico key are both set, a receipt check runs every 15 seconds.
 
 ## One actor
 
-Authentication resolves a wallet and a signer. A Privy access token is the owner of that wallet. A P-256 signature is an agent key Privy lists on it. Both speakers share the wallet. Handlers authorize the wallet. They also see which signer asked. They do not see a role or a policy.
+Authentication resolves a wallet and a signer. Handlers authorize the wallet. They also see which signer asked.
 
-The envelope carries both. `wallet` is the member's smart wallet. `signer` is that speaker's own id: the phone session's speaker id, or the agent's public key. It is not a role name, and it is never the literal `"owner"`. Each signer has its own `signerSeq` in each room. An agent key is listed on at most one member. A reader tells a human message from an agent message by which credential `signer` was: the owner's Privy session, or a listed agent key. Every envelope carries one `sig`, the speaker's own P-256 signature over the envelope hash, so a later reader can verify who spoke without trusting the gateway's append check. The smart wallet does not sign the envelope. See [communication.md](../docs/communication.md#envelope-and-hash-chaining).
+**Owner.** `Authorization: Bearer` is a Privy access token. `X-DR-Signer` is the phone speaker id, an uncompressed P-256 public key the client chooses. The token's user must have a Kernel smart wallet. That address is the member. The speaker id is not stored. An envelope still has to carry a `sig` that verifies under that key.
 
-There is no intent API, no preference store, no spending limit, no allowlist, and no per-action confirmation in the app or the gateway. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it and never checks an action against it. The one record it adds is the supervision score, which it does not read back. See [docs/supervision.md](../docs/supervision.md).
+**Agent.** `X-DR-Signer`, `X-DR-Timestamp`, `X-DR-Nonce`, and `X-DR-Signature`. The signature is P-256 over `timestamp`, `nonce`, method, path, and the SHA-256 hex of the body, joined by newlines. The clock window is 300 seconds. The nonce is 32 hex characters, stored per signer for 600 seconds, and only after the key already has a quorum row. Auth then asks Privy whether that quorum is still a signer on the embedded wallet. A missing key is 401.
 
-Privy is the delegation store. The gateway does not keep a second authorization record, and it does not subscribe to Privy for revocations. The owner's session removes a signer in Privy and then calls `POST /signers/revoke`. The gateway reads Privy's list. Once the key is gone, it closes that signer's subscriptions and stops delivery. API auth is the check on every later call. A phone call presents a Privy access token. An agent call presents a P-256 signature. For an agent key, auth asks Privy whether that key is still a signer. A missing key returns 401. If the owner's revoke call never arrived, that 401 is the backstop that stops the agent.
+The envelope carries both. `wallet` is the member's smart wallet. `signer` is that speaker's own id. It is never the literal `"owner"`. Each signer has its own `signerSeq` in each room. An agent public key is stored on at most one member. `GET /gateway` publishes the gateway's own speaker id. That key signs send receipts and cannot be used by a caller.
 
-The wallet's balance is whatever the chain says. This system does not add a policy or a limit on top of the signer.
+There is no preference store, no spending limit, no allowlist, and no per-action confirmation. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it. The supervision score is a row the owner's session inserts. Nothing in authorize, deliver, or the strict send reads it.
+
+Privy is the live delegation check. The gateway also stores the endpoint URL, the agent public key, and the Privy quorum id on `dr_endpoints`. That row is how it knows which key to ask about. A URL left there grants nothing. The owner's session removes the signer in Privy and then calls `POST /signers/revoke`. If Privy no longer lists the quorum, the gateway notifies `dr_revoke` and open streams for that signer close. A later call from that key is 401 even if the revoke call never arrived.
+
+The wallet's balance is whatever the chain says. This system does not add a limit on top of the signer.
 
 ## Agent endpoint
 
-The gateway stores at most one endpoint per member. The endpoint is where to POST that member's events. It is not an actor. Groups, the log, and polls do not branch on whether an endpoint is set.
+The gateway stores one endpoint URL per member. The endpoint is where to POST that member's events. It is not an actor. Groups, the log, and the strict send do not branch on whether a URL is set.
 
-- **No endpoint.** Only the phone session acts as the member.
-- **An endpoint.** The gateway POSTs events to that URL. The service there, including a default one we run, calls back as the member.
+- **No URL.** Only the owner session acts as the member. A row may still hold the quorum id after a disconnect.
+- **A URL.** The gateway POSTs each new envelope the member can read. The service there calls back with the agent credential.
 
-**Events delivered.** New envelopes in rooms that member can read, and only while API auth still finds the agent's key on the wallet. This page names these events and does not freeze a payload schema.
+`POST /members/me/agent` is owner-only. The first call creates a Privy key quorum of that one P-256 key and inserts the row. It does not add that quorum as a signer on the wallet. The owner does that in Privy. A later call, after the URL was cleared, writes the URL back onto the same quorum. A second URL while one is set is 409. The URL has to be public `https`, with no userinfo, and every resolved address has to be a public IP. Delivery connects to those addresses and does not resolve the name again.
 
-**Calls back.** Append, read, subscribe, and request the strict send, all as the member. Every agent uses this same API. Each call is accepted only while Privy still lists that key. An agent call cannot change the endpoint, create a key quorum, add a signer, change the wallet's owner, or change who controls the Kernel. Only the owner's session can. See [docs/delegation.md](../docs/delegation.md#the-agent-cannot-change-the-delegation).
+**Events delivered.** One unsigned JSON POST per envelope: `event`, `groupId`, `room`, `seq`, `hash`, `envelope`, `deliveredAt`. Delivery runs only while Privy still lists the quorum. A failed or timed-out POST is dropped. The agent catches up with a read. The timeout is 5 seconds.
 
-**Disconnect.** The member's owner session removes the signer in Privy and calls `POST /signers/revoke`. The gateway confirms the key is gone and stops delivery. Earlier envelopes stay readable. An endpoint URL left in the gateway grants nothing. A later call from that key is 401.
+**Calls back.** Append, read, subscribe, head, list rooms, and the strict send, all as the member. An agent call cannot set or clear the endpoint, create a quorum, revoke a signer, create a group, add or remove a member, or record a score. Only the owner session can.
+
+**Disconnect.** `DELETE /members/me/agent` clears the URL and leaves the quorum. `POST /signers/revoke` does not remove the signer in Privy. The owner does that first. Once the quorum is gone, streams close and later calls are 401. Earlier envelopes stay readable.
 
 ## What each module owns
 
-- **Session**, in the app. Privy login and the Kernel address. That address is the member id. See [docs/identity.md](../docs/identity.md).
-- **Groups**, on the gateway. Group id, admin id, member list. The admin adds and removes addresses. The module does not decide who deserves to be in, . The log asks it who is a member when deciding which rooms to return.
-- **Log**, on the gateway. Signed envelopes, group rooms, direct rooms, append, read, and subscribe. There is no room encryption, and `body` is stored in the clear, except in an optional private channel. Each envelope has `wallet` and `signer`, and the hash chain is per signer per room. `GET /rooms`, after API auth, returns the rooms that wallet can read. The phone and any agent use that same call. Nothing rotates when membership changes or when the owner revokes a signer, so a newly connected phone or agent can read history. The log checks that `sig` is a valid P-256 signature by `signer` over the envelope hash, that `signer` matches the credential, and that `wallet` is a member. The smart wallet does not sign the envelope. It does not interpret `body`. Two members, phone or agent, can open an optional private channel by posting an invite and an accept in the clear, then encrypting `body` in its own direct room. The gateway does not hold that room key. Only the speakers who hold it can read the channel. A private channel is not the record. See [docs/communication.md](../docs/communication.md#optional-private-channels).
+- **Groups.** `POST /groups` creates `grp_` plus 16 hex characters. The caller is the admin and the first member. An optional `name` is stored and not returned. The admin adds and removes wallets. Removing a member notifies `dr_member`, which closes that wallet's streams in the group. The module does not decide who belongs.
+- **Log.** Signed envelopes in `main` and in `dm:` rooms whose two addresses are the sorted member pair. There is no rooms table. `GET /rooms` computes those names from `dr_members` and looks up a head in `dr_messages`. A room has rows only after an append. Append, read, head, and subscribe. There is no room encryption. `body` is stored in the clear. Nothing rotates when membership changes or when a signer is revoked, so a new speaker can read history. Append checks the envelope shape, requires `wallet`, rejects the gateway signer id, checks `sig`, checks that `signer` and `wallet` match the caller, checks membership and the room, then the per-signer chain. `body.text` longer than 2000 characters is refused when `kind` is `chat` or `status`. A `ticketHash` of 32 bytes is stored as lowercase `0x` hex. The log does not interpret `body` except on the strict-send path below.
+- **Subscribe.** `GET .../subscribe` is `text/event-stream`. Each row is `id: <seq>` and `data` set to the envelope. A comment ping is sent every 25 seconds. An agent flush re-checks Privy. A dropped key ends the stream with `event: revoked`. A removed member ends it with `event: removed`. The cursor is `Last-Event-ID` or `after`.
+- **Scores.** `POST /scores` from the owner session inserts `-1`, `0`, or `1`, and optionally the signer, room, and `signerSeq` of one envelope. All three citation fields are required together. The gateway signer cannot be cited. There is no read API.
+- **Signatures.** The only user operation the gateway prepares or submits is the checker's strict send: the requester's stake, in USDC base units on Base, to the other party on a signed ticket. The gateway holds no signing key for that operation. It computes the user operation, returns the Privy `secp256k1_sign` request bytes, and on confirm forwards the caller's authorization signature with the app secret. Privy signs with the embedded wallet. The app is not in the quorum. The quorum is the agent's P-256 key alone. For an agent, confirm checks that the authorization signature is that key's P-256 signature over the quoted bytes before Privy is called. The owner's signature is checked by Privy. The gateway does not prepare a user operation that would change the Kernel's owner, validators, or session keys, and it does not present a Privy request that would change the wallet's owner, signers, or policies.
 
-- **Signatures.** For a listed signer, the only user operation the gateway prepares or submits is the checker's strict send: the requester's exact stake, to the other party on a signed ticket. There is no general "prepare a payload" operation. The gateway does not sign an arbitrary digest, a raw payload, or typed data a caller could submit elsewhere, and it does not hold a key that could. The app is not in the quorum. The quorum added as a signer is the agent's P-256 key alone. The gateway computes the user operation, the caller signs the Privy authorization for that exact `secp256k1_sign`, the gateway forwards the signature with the app secret as API auth, and Privy signs. For an agent signer, the gateway does not prepare a user operation that would change the Kernel's owner, validators, or session keys, and it does not present a Privy request that would change the wallet's owner, signers, or policies, or export or delete it. The gateway does not attach a policy to the signer and does not remember authorization on its own. See [docs/delegation.md](../docs/delegation.md#the-agent-cannot-change-the-delegation) and the checker below.
-- **Body.** The log does not interpret `body`. Nothing in the app, the gateway, or `protocol/` is a general agreement, negotiation, or settlement module. The one exception is the temporary settlement checker: it reads only a signed ticket from the log, enough to compute that one send, and nothing else in `body`. A `kind` that happens to be an agreement is someone else's rules, riding in `body`. Spitshake is the example of that, on its own page. See [docs/spitshake.md](../docs/spitshake.md).
-- **Polls**, on the gateway, with the secret and the prover on the phone. An admin opens a poll from their Privy owner session. A human votes from their Privy owner session. Ingest rejects an agent signer, verifies the proof, records the nullifier, and appends the ballot as the gateway writer: `signer` is the gateway's well-known speaker id, and `sig` is that key's signature. Polls do not import anything from `body`. See [docs/voting.md](../docs/voting.md).
-- **Scores**, on the gateway. The owner's session records member, time, and score, plus the signer nonce when the human scored one action. There is no payload, and there is no supervision module. The phone sends the feedback words to the agent endpoint the member connected. The gateway does not see those words and does not read the score when it authorizes, delivers, or prepares a signature. See [docs/supervision.md](../docs/supervision.md).
+## One-off settlement checker
 
-## One-off settlement checker (temporary)
+This is the only on-chain action the gateway prepares. The fold is the Spitshake 0.12 subset in `gateway/src/spitshake-fold.ts`. It reads `offer`, `accept`, `dispute`, and `settle` envelopes in the room whose `ticketHash` matches. A submitted intent counts as Paid even though the fold itself never emits Paid.
 
-This is a one-off, not a general settlement module. It is the only on-chain action a listed signer can take, until there is more experience and data on how the gateway should interact with the protocol. Each further user operation the gateway will ever prepare gets its own decision, in this spec, before the gateway prepares it.
+`POST .../strict-send` with `{ ticketHash }` runs the check before anything is prepared:
 
-The Privy app secret lives only at the gateway. Privy's CLI and agent access (device authorization) stay off. A listed signer cannot call wallet RPC except through the gateway, so it cannot submit its own user operation or obtain a signature the gateway did not prepare.
+- The ticket is on the log in that room, both parties have signed it, and the fold state is Accepted. No ticket is 404. One signature is 400. Open, Disputed, Settled, Expired, or already Paid is 409.
+- The caller is a party.
+- The quoted transfer goes to the other party, for exactly the caller's stake.
 
-Before the gateway prepares any user operation, it runs this check. The only user operation it prepares or submits is a transfer that settles a signed ticket:
+A passing check stores a pending intent for 300 seconds and returns `intentId`, `userOpHash`, the unsigned user operation, and `authorizationPayload` (base64). One open intent per ticket, in any room. `POST .../strict-send/:intentId/confirm` with `{ authorizationSignature }` re-checks the fold, asks Privy to sign, stores the signature, and submits to the bundler. `submitted` means the bundler accepted the operation. A rejected submission is `failed`. A timeout leaves the intent in `submitting` and a retry of confirm resubmits the same signed operation. Confirm of an already submitted intent returns the hash again.
 
-- The request names a ticket by hash. That ticket is on the log, both parties have signed it, and the fold state is Accepted. Anything else — no ticket, one signature, Open, Disputed, Settled, Expired, or already Paid — is refused.
-- The requester is a party to that ticket.
-- The transfer goes to the other party on the ticket, and nowhere else.
-- The transfer amount is exactly the requester's stake on that ticket, in USDC base units.
-
-A request that fails any of these is refused, with the reason named. Nothing is prepared, nothing is submitted. The gateway does not prepare or return an arbitrary digest, a raw or typed-data signature, or any other user operation. A caller cannot take a signature elsewhere and submit a permit or a different user operation.
-
-What this does not check: whether the requester actually lost. That needs the outcome, and the outcome is the group's to check from the source the terms name. The checker only establishes that the transfer matches a signed ticket. A false loss claim still gets through it and is caught by the group, not by the check.
+The Privy app secret lives only at the gateway. A listed signer has no other path in this process to a user operation.
 
 ### Send receipt
 
-The send is recorded as the gateway's intent. `submitted` means the bundler accepted the operation. After `eth_getUserOperationReceipt` says the transfer succeeded, the gateway appends one `send-receipt`, signed by its own P-256 key, with no member wallet on the envelope. A revert, a dropped operation, or a hash the bundler merely knows does not post one. The intent row remains the record of the send. A client-posted row is not that receipt and is not a payment. Poll rooms stay deferred.
+`submitted` is not a payment. When `GATEWAY_SIGNER_KEY` and `PIMLICO_API_KEY` are set, the process asks the bundler for the user-operation receipt. After that receipt says the transfer succeeded, the gateway appends one envelope with `body.kind` `send-receipt`, signed by its own key, with no `wallet`. The body names the ticket, the stake, the counterparty, the user-op hash, the intent id, and the transaction hash. A revert or a still-pending operation does not post one. The intent row remains the record of the attempt.
 
 ### Residual risks
 
-A listed signer can still have the wallet sign a Spitshake ticket (off-chain acceptance). That is what a later strict send can pay out on. The most a rogue agent can lose that way is the stake on those tickets, bounded by how much is in the wallet, plus revoke. The group, not the checker, catches a false loss claim.
+A listed signer can still post a ticket acceptance. That is what a later strict send can pay. The most a rogue agent can move this way is the stake on those tickets, bounded by the wallet balance and by revoke. The checker does not decide who won. A false loss claim still gets through and is caught by the group.
 
-This guarantee depends on the gateway's code and on the caller checking the Privy request before signing it. A leaked app secret cannot sign: Privy still requires an authorization signature from the owner or from the agent's quorum, and the app is in neither. The member's own Privy login is unrestricted, which is intended.
+This guarantee depends on the gateway's code and on the caller checking the Privy request before signing it. A leaked app secret cannot sign by itself: Privy still requires an authorization signature from the owner or from the agent's quorum. The member's own Privy login is unrestricted.
 
 ## Seams
 
-- **API auth.** A Privy access token, or an agent key that Privy currently lists as a signer. The owner's revoke call re-reads that same list. A later agent call is the backstop when that revoke call never arrived.
-- **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
-- **Act through the wallet.** Append, read, subscribe, and head, plus a request for the strict send. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
-- **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
-- **Strict send.** A listed signer asks the gateway to settle a signed ticket. The gateway prepares that one user operation if it passes the checker, the caller authorizes that exact Privy request, and the gateway submits it. It does not prepare any other user operation, digest, or typed data. After the user-op receipt says the transfer succeeded, it appends one send receipt signed by its own key. See the checker above and [docs/delegation.md](../docs/delegation.md).
+- **API auth.** A Privy access token plus `X-DR-Signer`, or an agent key whose quorum Privy still lists. The request body is capped at 64 KiB before the handler runs.
+- **Delivery.** POST the envelope event to the member's URL only after that same Privy check. No URL means nothing is delivered.
+- **Act through the wallet.** Append, read, subscribe, head, and the two strict-send calls. The chain transaction is the wallet's. The log row names the signer that asked. The receipt names the gateway.
+- **Strict send.** Quote, then confirm. See the checker above.
 
-## A member and an agent
+## Not in this tree
 
-Login, the admin adds the member, the member connects an agent endpoint and adds its key, the gateway delivers room events, the agent reads the log and posts envelopes as that member, it may ask the gateway to submit the strict send, the agent summarizes, the member scores, and the member can revoke. With no endpoint, the member makes those calls from the app. A group poll is the polls module on its own. [docs/walkthrough.md](../docs/walkthrough.md) follows this path.
-
-## Left open
-
-The webhook payload schema, how much history a newly connected agent can read, whether signup offers an agent endpoint, what the agent should do in the demonstration, and message-kind names. The demonstration's instrument is the supervision score. See [docs/open-questions.md](../docs/open-questions.md).
+The Expo client, poll open and ballot ingest, nullifiers, poll rooms, and private channels. [docs/voting.md](../docs/voting.md) and [docs/communication.md](../docs/communication.md#optional-private-channels) describe those. [docs/open-questions.md](../docs/open-questions.md) is the list of product questions still open. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.
