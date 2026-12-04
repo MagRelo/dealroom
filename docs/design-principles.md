@@ -2,13 +2,13 @@
 
 **Delegated autonomy: an agent acts as you. You can read what it did and take the key away. The platform does not approve, limit, or instruct it.**
 
-This page is a hierarchy. The purpose comes first, and each level below follows from the one above it: the purpose leads to the core argument, the argument picks the setting, and the setting justifies the specific principles. Every other doc in this repo assumes the principles on this page.
+This page is a hierarchy. The purpose comes first, and each level below follows from the one above it: the purpose leads to the core argument, the argument picks the setting, and the setting justifies the specific principles. Every other doc in this repo assumes the principles on this page. The case for why this setup might work — the frames this design borrows from — is in [framing.md](framing.md).
 
 ## 1. Purpose: an environment for discovery
 
 **LightForest puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** It is an environment for finding out, not proof of a claim.
 
-**Where we expect to look: transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out.
+**Where we expect to look: transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out. The reason is social as much as economic: the person who organizes bears the full cost of the reminding and following up, while the benefit is spread across the group, so the work is worth less than the coordination it requires. [framing.md](framing.md) makes that case in full.
 
 These are the roles we'll watch agents take on. They are where we expect to look, not proven gains:
 
@@ -86,7 +86,7 @@ The wallet is the member. The phone owner and each agent key are speakers on tha
 
 - **Privy is the delegation store.** The member adds the agent's key as a signer. The owner's session removes it in Privy and tells the gateway, which closes that signer's subscriptions and stops that signer. A later call from a key Privy no longer lists returns 401. See [delegation.md](delegation.md).
 - **Voting is the owner's.** An admin opens a poll from their Privy session. A human votes from theirs. An agent cannot open a poll or cast a ballot. See [voting.md](voting.md).
-- **The log is the record.** What was done as the member is on the signed, hash-chained log, so the member can read it. See [communication.md](communication.md).
+- **The log is the record.** What was done as the member is on the signed, hash-chained log, so the member can read it. It is also the group's common ground: what everyone heard, in the open, so the agent and the human can build on it. See [communication.md](communication.md).
 - **Review does not gate.** The agent summarizes its work from that log. The human's feedback goes to the agent. The gateway records a score and does not read it when authorizing an action. See [supervision.md](supervision.md).
 
 ### The admin role is primarily social
