@@ -1,0 +1,592 @@
+/**
+ * Gateway HTTP. handle() is the whole app: no listening socket.
+ * Group and room reads live here. Append stays in log.ts.
+ */
+import { roomParties } from "@dealroom/protocol";
+import { defaultAddressLookup, publicEndpointUrl, type AddressLookup } from "./endpoint-url";
+import { getAddress } from "viem";
+import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
+import { type GatewaySigner } from "./gateway-signer";
+import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
+import { type QuorumSource } from "./quorum";
+import {
+  confirmStrictSend,
+  openStrictSend,
+  type AuthorizationSource,
+  type TransferPreparer,
+  type UserOpSigner,
+  type UserOpSubmitter,
+} from "./strict-send";
+import { subscribeStream, type NotifyHub } from "./subscribe";
+
+export type Database = Sql & Queryable;
+
+export type HttpDeps = {
+  sql: Database;
+  sessions: SessionSource;
+  signers: SignerDirectory;
+  hub?: NotifyHub;
+  quorums?: QuorumSource;
+  preparer?: TransferPreparer;
+  authorization?: AuthorizationSource;
+  userOpSigner?: UserOpSigner;
+  submitter?: UserOpSubmitter;
+  gateway?: GatewaySigner;
+  now?: () => number;
+  pingMs?: number;
+  addressLookup?: AddressLookup;
+};
+
+const APPEND_STATUS: Record<AppendCode, number> = {
+  invalid_envelope: 400,
+  missing_sig: 400,
+  invalid_sig: 400,
+  wrong_signer: 403,
+  reserved_signer: 403,
+  not_member: 403,
+  unknown_room: 404,
+  seq_gap: 409,
+  prev_mismatch: 409,
+  body_too_large: 413,
+  duplicate_seq: 409,
+  duplicate_hash: 409,
+};
+
+const GROUP = "grp_[0-9a-f]{16}";
+
+type Route =
+  | { name: "create-group" }
+  | { name: "add-member"; groupId: string }
+  | { name: "remove-member"; groupId: string; wallet: string }
+  | { name: "post-message"; groupId: string; room: string }
+  | { name: "get-messages"; groupId: string; room: string }
+  | { name: "head"; groupId: string; room: string }
+  | { name: "subscribe"; groupId: string; room: string }
+  | { name: "strict-send"; groupId: string; room: string }
+  | { name: "confirm-send"; groupId: string; room: string; intentId: string }
+  | { name: "revoke" }
+  | { name: "connect-agent" }
+  | { name: "read-agent" }
+  | { name: "delete-agent" }
+  | { name: "score" }
+  | { name: "rooms" };
+
+export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method === "GET" && url.pathname === "/gateway") return gatewaySpeaker(deps);
+  const body = await request.text();
+  const path = url.pathname + url.search;
+  const resolved = await resolveActor(deps.sql, {
+    method: request.method,
+    path,
+    body,
+    header: (name) => request.headers.get(name),
+    sessions: deps.sessions,
+    signers: deps.signers,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+  });
+  if ("error" in resolved) return json(401, { error: resolved.error });
+
+  const route = match(request.method, url.pathname);
+  if (!route) return json(404, { error: { code: "unknown_room", message: "not found" } });
+  return dispatch(deps, resolved.actor, route, body, url, request);
+}
+
+async function dispatch(
+  deps: HttpDeps,
+  actor: Actor,
+  route: Route,
+  body: string,
+  url: URL,
+  request: Request,
+): Promise<Response> {
+  const sql = deps.sql;
+  if (route.name === "create-group") return createGroup(sql, actor, body);
+  if (route.name === "add-member") return addMember(sql, actor, route.groupId, body);
+  if (route.name === "remove-member") return removeMember(sql, actor, route.groupId, route.wallet);
+  if (route.name === "rooms") return listRooms(sql, actor);
+  if (route.name === "revoke") return revokeSigner(deps, actor, body);
+  if (route.name === "connect-agent") return connectAgent(deps, actor, body);
+  if (route.name === "read-agent") return readAgent(sql, actor);
+  if (route.name === "delete-agent") return deleteAgent(sql, actor);
+  if (route.name === "score") return recordScore(deps, actor, body);
+  const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
+  if (access !== "ok") return access;
+  if (route.name === "post-message") return postMessage(deps, actor, route.groupId, route.room, body);
+  if (route.name === "head") return roomHead(sql, route.groupId, route.room);
+  if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
+  if (route.name === "strict-send") return strictSend(deps, actor, route.groupId, route.room, body);
+  if (route.name === "confirm-send") {
+    return confirmSend(deps, actor, route.groupId, route.room, route.intentId, body);
+  }
+  return readMessages(sql, route.groupId, route.room, url);
+}
+
+function match(method: string, pathname: string): Route | null {
+  if (method === "GET" && pathname === "/rooms") return { name: "rooms" };
+  if (method === "POST" && pathname === "/signers/revoke") return { name: "revoke" };
+  if (pathname === "/members/me/agent" && method === "POST") return { name: "connect-agent" };
+  if (pathname === "/members/me/agent" && method === "GET") return { name: "read-agent" };
+  if (pathname === "/members/me/agent" && method === "DELETE") return { name: "delete-agent" };
+  if (method === "POST" && pathname === "/scores") return { name: "score" };
+  if (method === "POST" && pathname === "/groups") return { name: "create-group" };
+  const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
+  if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
+  const removal = new RegExp(`^/groups/(${GROUP})/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
+  if (method === "DELETE" && removal?.[1] && removal[2]) {
+    return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
+  }
+  const confirm = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send/(snd_[0-9a-f]{16})/confirm$`).exec(pathname);
+  if (method === "POST" && confirm?.[1] && confirm[2] && confirm[3]) {
+    return { name: "confirm-send", groupId: confirm[1], room: confirm[2], intentId: confirm[3] };
+  }
+  const send = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send$`).exec(pathname);
+  if (method === "POST" && send?.[1] && send[2]) return { name: "strict-send", groupId: send[1], room: send[2] };
+  const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head|subscribe)$`).exec(pathname);
+  if (!room?.[1] || !room[2] || !room[3]) return null;
+  if (room[3] === "messages" && method === "POST") {
+    return { name: "post-message", groupId: room[1], room: room[2] };
+  }
+  if (room[3] === "messages" && method === "GET") {
+    return { name: "get-messages", groupId: room[1], room: room[2] };
+  }
+  if (room[3] === "head" && method === "GET") return { name: "head", groupId: room[1], room: room[2] };
+  if (room[3] === "subscribe" && method === "GET") {
+    return { name: "subscribe", groupId: room[1], room: room[2] };
+  }
+  return null;
+}
+
+async function createGroup(sql: Database, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const parsed = optionalObject(body);
+  if (!parsed.ok) return json(400, { error: { code: "invalid_query", message: parsed.message } });
+  if (parsed.value.name !== undefined && typeof parsed.value.name !== "string") {
+    return json(400, { error: { code: "invalid_query", message: "name must be a string" } });
+  }
+  const groupId = newGroupId();
+  const name = typeof parsed.value.name === "string" ? parsed.value.name : null;
+  await sql.transaction(async (tx) => {
+    await tx.query(`insert into dr_groups (group_id, admin_wallet, name) values ($1, $2, $3)`, [
+      groupId,
+      actor.wallet,
+      name,
+    ]);
+    await tx.query(`insert into dr_members (group_id, wallet) values ($1, $2)`, [groupId, actor.wallet]);
+  });
+  return json(200, { groupId, adminWallet: actor.wallet });
+}
+
+async function addMember(sql: Database, actor: Actor, groupId: string, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let wallet: string;
+  try {
+    const parsed = JSON.parse(body) as { wallet?: unknown };
+    if (typeof parsed.wallet !== "string") throw new Error("wallet must be an address");
+    wallet = getAddress(parsed.wallet).toLowerCase();
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "wallet must be an address" } });
+  }
+  const admin = await adminOf(sql, groupId);
+  if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
+  if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
+  await sql.query(
+    `insert into dr_members (group_id, wallet) values ($1, $2) on conflict do nothing`,
+    [groupId, wallet],
+  );
+  return json(200, { groupId, wallet });
+}
+
+async function removeMember(sql: Database, actor: Actor, groupId: string, wallet: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const admin = await adminOf(sql, groupId);
+  if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
+  if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
+  await sql.query(`delete from dr_members where group_id = $1 and wallet = $2`, [groupId, wallet]);
+  await sql.query(`select pg_notify('dr_member', $1)`, [JSON.stringify({ wallet, groupId })]);
+  return json(200, { groupId, wallet });
+}
+
+function gatewaySpeaker(deps: HttpDeps): Response {
+  if (!deps.gateway) return json(503, { error: { code: "not_configured", message: "gateway signer is not configured" } });
+  return json(200, { signer: deps.gateway.signer });
+}
+
+async function postMessage(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  body: string,
+): Promise<Response> {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(body);
+  } catch {
+    return json(400, { error: { code: "invalid_envelope", message: "envelope must be json" } });
+  }
+  const result = await appendMessage(deps.sql, {
+    groupId,
+    room,
+    envelope,
+    actor,
+    ...(deps.gateway === undefined ? {} : { reservedSigner: deps.gateway.signer }),
+  });
+  if ("error" in result) return json(APPEND_STATUS[result.error.code], { error: result.error });
+  return json(200, result);
+}
+
+async function readMessages(sql: Database, groupId: string, room: string, url: URL): Promise<Response> {
+  const afterRaw = url.searchParams.get("after");
+  const limitRaw = url.searchParams.get("limit");
+  const after = afterRaw === null ? 0 : Number(afterRaw);
+  const limit = limitRaw === null ? 100 : Number(limitRaw);
+  if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+    return json(400, { error: { code: "invalid_query", message: "after and limit are out of range" } });
+  }
+  const result = await sql.query<{ seq: number | string; hash: string; envelope: unknown }>(
+    `select seq, encode(hash, 'hex') as hash, envelope
+     from dr_messages
+     where group_id = $1 and room = $2 and seq > $3
+     order by seq asc
+     limit $4`,
+    [groupId, room, after, limit],
+  );
+  const messages = result.rows.map((row) => ({
+    seq: Number(row.seq),
+    hash: `0x${row.hash}`,
+    envelope: typeof row.envelope === "string" ? JSON.parse(row.envelope) : row.envelope,
+  }));
+  const nextAfter = messages.length === 0 ? after : messages[messages.length - 1]!.seq;
+  return json(200, { messages, nextAfter });
+}
+
+async function strictSend(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  body: string,
+): Promise<Response> {
+  const result = await openStrictSend(deps.sql, {
+    groupId,
+    room,
+    wallet: actor.wallet,
+    signer: actor.signer,
+    body,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+    ...(deps.preparer === undefined ? {} : { preparer: deps.preparer }),
+    ...(deps.authorization === undefined ? {} : { authorization: deps.authorization }),
+  });
+  return json(result.status, result.body);
+}
+
+async function confirmSend(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  intentId: string,
+  body: string,
+): Promise<Response> {
+  const result = await confirmStrictSend(deps.sql, {
+    groupId,
+    room,
+    intentId,
+    wallet: actor.wallet,
+    signer: actor.signer,
+    kind: actor.kind,
+    body,
+    now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+    ...(deps.userOpSigner === undefined ? {} : { userOpSigner: deps.userOpSigner }),
+    ...(deps.submitter === undefined ? {} : { submitter: deps.submitter }),
+  });
+  return json(result.status, result.body);
+}
+
+async function openSubscribe(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  room: string,
+  url: URL,
+  request: Request,
+): Promise<Response> {
+  if (!deps.hub) return json(500, { error: { code: "internal", message: "subscribe is not listening" } });
+  const after = cursor(request.headers.get("last-event-id") ?? url.searchParams.get("after"));
+  if (after === "bad") return json(400, { error: { code: "invalid_query", message: "after is out of range" } });
+  return subscribeStream({
+    sql: deps.sql,
+    hub: deps.hub,
+    signers: deps.signers,
+    actor,
+    groupId,
+    room,
+    after,
+    ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
+  });
+}
+
+function cursor(raw: string | null): number | "bad" {
+  if (raw === null) return 0;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) return "bad";
+  return value;
+}
+
+const AGENT_KEY = /^0x04[0-9a-f]{128}$/;
+
+async function connectAgent(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const parsed = agentBody(body);
+  if ("error" in parsed) return json(400, { error: { code: "invalid_query", message: parsed.error } });
+  const endpointUrl = await publicEndpointUrl(parsed.endpointUrl, deps.addressLookup ?? defaultAddressLookup);
+  if (endpointUrl === null) return json(400, { error: { code: "invalid_query", message: "endpointUrl must be a public https url" } });
+  const existing = await deps.sql.query<{ wallet: string; agent_public_key: string; endpoint_url: string | null }>(
+    `select wallet, agent_public_key, endpoint_url from dr_endpoints where wallet = $1 or agent_public_key = $2`,
+    [actor.wallet, parsed.agentPublicKey],
+  );
+  const mine = existing.rows.find((row) => row.wallet === actor.wallet);
+  const other = existing.rows.find((row) => row.agent_public_key === parsed.agentPublicKey && row.wallet !== actor.wallet);
+  if (other) return json(409, { error: { code: "conflict", message: "agent key is already connected" } });
+  if (mine?.endpoint_url) return json(409, { error: { code: "conflict", message: "this member already has an endpoint" } });
+  if (!deps.quorums) return json(503, { error: { code: "not_configured", message: "quorum source is not configured" } });
+  if (mine) {
+    await deps.sql.query(`update dr_endpoints set endpoint_url = $2 where wallet = $1`, [actor.wallet, endpointUrl]);
+    const current = await deps.sql.query<{ quorum_id: string | null; agent_public_key: string }>(
+      `select quorum_id, agent_public_key from dr_endpoints where wallet = $1`,
+      [actor.wallet],
+    );
+    return json(200, {
+      quorumId: current.rows[0]?.quorum_id ?? null,
+      agentPublicKey: current.rows[0]?.agent_public_key ?? parsed.agentPublicKey,
+      endpointUrl,
+    });
+  }
+  const { quorumId } = await deps.quorums.createKeyQuorum(parsed.agentPublicKey);
+  try {
+    await deps.sql.query(
+      `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+      [actor.wallet, endpointUrl, parsed.agentPublicKey, quorumId],
+    );
+  } catch (error) {
+    if (!isUnique(error)) throw error;
+    return json(409, { error: { code: "conflict", message: "agent key is already connected" } });
+  }
+  return json(200, {
+    quorumId,
+    agentPublicKey: parsed.agentPublicKey,
+    endpointUrl,
+  });
+}
+
+async function readAgent(sql: Database, actor: Actor): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await sql.query<{ endpoint_url: string; agent_public_key: string; quorum_id: string | null }>(
+    `select endpoint_url, agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
+    [actor.wallet],
+  );
+  const row = result.rows[0];
+  if (!row?.endpoint_url) return json(200, null);
+  return json(200, { quorumId: row.quorum_id, agentPublicKey: row.agent_public_key, endpointUrl: row.endpoint_url });
+}
+
+async function deleteAgent(sql: Database, actor: Actor): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  await sql.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [actor.wallet]);
+  return json(200, { ok: true });
+}
+
+function agentBody(body: string): { agentPublicKey: string; endpointUrl: string } | { error: string } {
+  let parsed: { agentPublicKey?: unknown; endpointUrl?: unknown };
+  try {
+    parsed = JSON.parse(body) as { agentPublicKey?: unknown; endpointUrl?: unknown };
+  } catch {
+    return { error: "body must be json" };
+  }
+  if (typeof parsed.agentPublicKey !== "string" || !AGENT_KEY.test(parsed.agentPublicKey.toLowerCase())) {
+    return { error: "agentPublicKey must be an uncompressed P-256 key" };
+  }
+  if (typeof parsed.endpointUrl !== "string" || parsed.endpointUrl.length === 0) {
+    return { error: "endpointUrl must be a public https url" };
+  }
+  return { agentPublicKey: parsed.agentPublicKey.toLowerCase(), endpointUrl: parsed.endpointUrl };
+}
+
+function isUnique(error: unknown): boolean {
+  return error !== null && typeof error === "object" && "code" in error && error.code === "23505";
+}
+
+async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let signer: string;
+  try {
+    const parsed = JSON.parse(body) as { signer?: unknown };
+    if (typeof parsed.signer !== "string" || parsed.signer.length === 0) throw new Error("signer required");
+    signer = parsed.signer;
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "signer is required" } });
+  }
+  const listed = await deps.signers.walletForSigner(signer);
+  if (!listed) {
+    await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);
+  }
+  return listRooms(deps.sql, actor);
+}
+
+async function roomHead(sql: Database, groupId: string, room: string): Promise<Response> {
+  const head = await latest(sql, groupId, room);
+  if (!head) return json(200, { seq: null, hash: null });
+  return json(200, head);
+}
+
+async function listRooms(sql: Database, actor: Actor): Promise<Response> {
+  const groups = await sql.query<{ group_id: string }>(
+    `select group_id from dr_members where wallet = $1 order by group_id`,
+    [actor.wallet],
+  );
+  const rooms = [];
+  for (const group of groups.rows) {
+    const members = await sql.query<{ wallet: string }>(
+      `select wallet from dr_members where group_id = $1 order by wallet`,
+      [group.group_id],
+    );
+    const wallets = members.rows.map((row) => row.wallet);
+    const named: { room: string; kind: "group" | "direct"; members: string[] }[] = [
+      { room: "main", kind: "group", members: wallets },
+    ];
+    for (const wallet of wallets) {
+      if (wallet === actor.wallet) continue;
+      const [left, right] = [actor.wallet, wallet].sort();
+      named.push({ room: `dm:${left}:${right}`, kind: "direct", members: [left, right] });
+    }
+    for (const room of named) {
+      rooms.push({
+        groupId: group.group_id,
+        room: room.room,
+        kind: room.kind,
+        members: room.members,
+        head: await latest(sql, group.group_id, room.room),
+      });
+    }
+  }
+  return json(200, { rooms });
+}
+
+async function latest(
+  sql: Database,
+  groupId: string,
+  room: string,
+): Promise<{ seq: number; hash: string } | null> {
+  const result = await sql.query<{ seq: number | string; hash: string }>(
+    `select seq, encode(hash, 'hex') as hash
+     from dr_messages
+     where group_id = $1 and room = $2
+     order by seq desc
+     limit 1`,
+    [groupId, room],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return { seq: Number(row.seq), hash: `0x${row.hash}` };
+}
+
+async function roomAccess(
+  sql: Database,
+  groupId: string,
+  room: string,
+  wallet: string,
+): Promise<Response | "ok"> {
+  const member = await sql.query(
+    `select 1 from dr_members where group_id = $1 and wallet = $2`,
+    [groupId, wallet],
+  );
+  if (member.rows.length === 0) {
+    return json(403, { error: { code: "not_member", message: "wallet is not a member of the group" } });
+  }
+  if (room === "main") return "ok";
+  const parties = roomParties(room);
+  if (parties !== null && parties !== "main" && parties.includes(wallet)) return "ok";
+  return json(404, { error: { code: "unknown_room", message: "room is not writable by this wallet" } });
+}
+
+async function adminOf(sql: Database, groupId: string): Promise<string | null> {
+  const result = await sql.query<{ admin_wallet: string }>(
+    `select admin_wallet from dr_groups where group_id = $1`,
+    [groupId],
+  );
+  return result.rows[0]?.admin_wallet ?? null;
+}
+
+async function recordScore(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  let value: unknown;
+  try {
+    value = JSON.parse(body) as unknown;
+  } catch {
+    return json(400, { error: { code: "invalid_query", message: "body must be json" } });
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return json(400, { error: { code: "invalid_query", message: "body must be an object" } });
+  }
+  const record = value as { score?: unknown; signer?: unknown; room?: unknown; signerSeq?: unknown };
+  if (record.score !== -1 && record.score !== 0 && record.score !== 1) {
+    return json(400, { error: { code: "invalid_query", message: "score must be -1, 0, or 1" } });
+  }
+  const cited = [record.signer, record.room, record.signerSeq].filter((item) => item !== undefined && item !== null);
+  if (cited.length !== 0 && cited.length !== 3) {
+    return json(400, { error: { code: "invalid_query", message: "score citation must include signer, room, and signerSeq" } });
+  }
+  let signer: string | null = null;
+  let room: string | null = null;
+  let signerSeq: number | null = null;
+  if (cited.length === 3) {
+    if (typeof record.signer !== "string" || record.signer.length === 0) {
+      return json(400, { error: { code: "invalid_query", message: "signer must be a string" } });
+    }
+    if (typeof record.room !== "string" || record.room.length === 0) {
+      return json(400, { error: { code: "invalid_query", message: "room must be a string" } });
+    }
+    if (typeof record.signerSeq !== "number" || !Number.isInteger(record.signerSeq) || record.signerSeq < 1) {
+      return json(400, { error: { code: "invalid_query", message: "signerSeq must be an integer >= 1" } });
+    }
+    signer = record.signer;
+    room = record.room;
+    signerSeq = record.signerSeq;
+    if (deps.gateway && signer.toLowerCase() === deps.gateway.signer.toLowerCase()) {
+      return json(400, { error: { code: "invalid_query", message: "gateway receipts are not scored" } });
+    }
+  }
+  const inserted = await deps.sql.query<{ id: number | string }>(
+    `insert into dr_scores (wallet, score, signer, room, signer_seq) values ($1, $2, $3, $4, $5) returning id`,
+    [actor.wallet, record.score, signer, room, signerSeq],
+  );
+  const id = inserted.rows[0]?.id;
+  if (id === undefined) throw new Error("insert did not return id");
+  return json(200, { ok: true, id: Number(id) });
+}
+
+function optionalObject(body: string): { ok: true; value: { name?: unknown } } | { ok: false; message: string } {
+  if (body.trim() === "") return { ok: true, value: {} };
+  try {
+    const value = JSON.parse(body) as unknown;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return { ok: false, message: "body must be an object" };
+    }
+    return { ok: true, value: value as { name?: unknown } };
+  } catch {
+    return { ok: false, message: "body must be json" };
+  }
+}
+
+function newGroupId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return `grp_${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@dealroom/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test test/unit/*.test.ts",
+    "start": "node --import tsx src/main.ts",
+    "migrate": "node --import tsx src/migrate.ts"
+  },
+  "dependencies": {
+    "@dealroom/protocol": "0.0.0",
+    "@privy-io/node": "^0.39.0",
+    "pg": "^8.23.1",
+    "viem": "^2.47.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@dealroom/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "^1.9.7",
+    "canonicalize": "^2.1.0",
+    "viem": "^2.47.4"
+  }
+}

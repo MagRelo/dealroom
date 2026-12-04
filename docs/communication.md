@@ -46,26 +46,25 @@ Every post is a signed envelope. The table stores the envelope and some denormal
   seen: [hash...], // latest envelope hashes this signer had seen in the room
   ts,
   body,            // the payload, stored in the clear. The log does not interpret it
-  sig,             // the member's smart-wallet signature over the envelope hash
-  speakerSig       // this speaker's own signature over the envelope hash (required)
+  sig              // this speaker's P-256 signature over the envelope hash (required)
 }
 ```
 
 `wallet` is the member. Group membership uses that address. `signer` is who wrote the message. It is that speaker's own identifier, unique to that speaker. It is not a role name, and it is never the literal `"owner"`.
 
-- **Phone.** `signer` is that phone session's own speaker id: the public identifier of a speaker key that session is required to have. The key is unique to that session, is not shared across members, and is never the literal `"owner"`. The phone uses it to produce `speakerSig`. The exact key type (a dedicated device key, a passkey, or a Privy session key) is an implementation choice, as long as those rules hold.
-- **Agent.** `signer` is the hex of its P-256 public key, the same key Privy lists as a signer on that wallet.
-- **Gateway.** When the gateway writes a poll room, `signer` is the gateway's own well-known speaker id, never the literal `"owner"`. `wallet` and `sig` are absent. `speakerSig` is that well-known key's signature over the envelope hash.
+- **Phone.** `signer` is that phone session's own speaker id: the public identifier of a speaker key that session is required to have. The key is unique to that session, is not shared across members, and is never the literal `"owner"`. The phone uses it to produce `sig`. Slice 1 uses a dedicated P-256 key in the app, one per install. A new install is a new speaker and a new chain.
+- **Agent.** `signer` is the hex of its P-256 public key, the same key Privy lists as a signer on that wallet. The agent signs `sig` with that same key.
+- **Gateway.** `signer` is the gateway's uncompressed P-256 public key, never the literal `"owner"`. `GET /gateway` publishes it. Slice 1 uses that key for a send receipt: `wallet` is omitted, and `sig` is that key's signature over the envelope hash. A client cannot post as that signer. Poll rooms stay deferred, and will use the same speaker.
 
-A human message is one whose `signer` authenticated as the owner's Privy session. An agent message is one whose `signer` is a listed agent key. A reader of the log cannot tell those apart from the `signer` string alone, because both are speaker ids. `speakerSig` is how a later reader checks who spoke without trusting that the gateway checked at append time.
+A human message is one whose `signer` authenticated as the owner's Privy session. An agent message is one whose `signer` is a listed agent key. A reader of the log cannot tell those apart from the `signer` string alone, because both are speaker ids. `sig` is how a later reader checks who spoke without trusting that the gateway checked at append time. It is not a smart-wallet signature. The wallet on the envelope is the wallet the gateway resolved at append.
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds (poll notices, status, or anything else a client understands) live in that payload, with a plain-text fallback for clients that don't understand a kind. Exact kind names are still open, except the gateway's send echo uses `strict-send`; see [architecture](../spec/architecture.md#echo-on-the-log) and [open-questions.md](open-questions.md). Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds live in that payload, with a plain-text fallback for clients that don't understand a kind. Slice 1 names `chat` and `status`. The fallback is the text. A `send-receipt` is written only by the gateway, after a strict send succeeds. Kind does not say who wrote the message. `signer` does. Poll notices wait with polls.
 
-When the gateway submits the checker's strict send, it appends that echo to the group room itself. Envelope fields are unchanged. `wallet` is the member, and `signer` is the speaker who asked (never the literal `"owner"`), so the send takes that signer's next `signerSeq` and can be reviewed and scored. The gateway computes the body (ticket hash, amount, counterparty, user operation hash, and the transaction hash when it has it) and obtains the wallet's `sig`. `speakerSig` is that requesting signer's signature over the same envelope hash. The gateway collects it on the computed envelope before it submits the user operation, so the echo cannot be skipped after the send is on chain. The agent does not choose the payload.
+The checker's strict send is an intent. The gateway submits the user operation, and after the user-op receipt says the transfer succeeded it appends one `send-receipt` signed by its own key. It does not obtain a wallet signature over that row. A client-posted body is not a payment. See [architecture](../spec/architecture.md#send-receipt).
 
-The envelope **hash** is taken over a canonical encoding of every field except `sig` and `speakerSig`. A sketch choice is keccak256, to match the rest of the stack. `sig` and `speakerSig` are both signatures over that hash. `sig` is the member's smart-wallet signature, using the Kernel-wrapped path, when a member wallet is present. `speakerSig` is the speaker's own signature, required on every envelope. An agent signs with the P-256 key that is `signer`. The phone signs with the speaker key that is its speaker id. The gateway, when it writes a poll room, signs with its well-known speaker key. Leaving both signatures out of the hash means the wallet and the speaker sign the same content. `signer` is inside the hash, so changing who a message claims to be from breaks both signatures. `sig` alone protects against an outsider; it does not prove which speaker asked the wallet to sign. `speakerSig` does. The log rejects an envelope that is missing `speakerSig`, or whose `speakerSig` is not a valid signature by the key that is `signer` over the envelope hash. A later reader can verify that without trusting the gateway's append check.
+The envelope **hash** is taken over a canonical encoding of every field except `sig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is the speaker's own P-256 signature over that hash, required on every envelope. The phone and the agent use the same signature. An agent signs with the P-256 key that is `signer`. The phone signs with the speaker key that is its speaker id. The gateway signs a send receipt with its own speaker key. Poll rooms stay deferred and will use that same key. `signer` is inside the hash, so changing who a message claims to be from breaks `sig`. The smart wallet does not sign the envelope: that would be a wallet signature over a digest, and an agent cannot produce one without the gateway signing a client-chosen hash. The log rejects an envelope that is missing `sig`, or whose `sig` is not a valid signature by the key that is `signer` over the envelope hash. A later reader can verify the speaker without trusting the gateway's append check. The wallet binding is the append-time auth check.
 
 `signerSeq` and `prevSelf` make a **per-signer, per-room hash chain**. The phone and an agent in the same room each have their own nonce. One can post while the other is quiet, and neither chain has a gap because of the other. The unique constraint below matches that.
 
@@ -92,8 +91,8 @@ create table lf_messages (
   signer     text not null,          -- this speaker's own id: phone session, agent P-256, or gateway
   signer_seq bigint not null,
   prev_hash  bytea,                  -- hash of this signer's previous envelope in this room
-  hash       bytea not null unique,  -- hash of the envelope (except sig and speakerSig)
-  envelope   jsonb not null,         -- the signed envelope, including required speakerSig
+  hash       bytea not null unique,  -- hash of the envelope (except sig)
+  envelope   jsonb not null,         -- the signed envelope, including required sig
   created_at timestamptz default now(),
   unique (group_id, room, signer, signer_seq)
 );
@@ -194,12 +193,11 @@ Auth resolves a wallet and a signer. The wallet is the member. The signer is the
 
 `POST /groups/:g/rooms/:r/messages` accepts a signed envelope and checks, in order:
 
-1. The envelope `sig` is valid for `wallet`.
+1. `sig` is present and is a valid P-256 signature by `signer` over the envelope hash. The log rejects the envelope if this check fails.
 2. `signer` is the credential that just authenticated, and `wallet` is the wallet that credential controls. A phone session can only set `signer` to that session's own speaker id. An agent key can only set `signer` to its own public key.
 3. `wallet` is a member of the group.
 4. `signerSeq` is exactly one more than that signer's previous sequence number in this room (or `1` if this is their first message in this room).
 5. `prevSelf` matches the hash of that previous envelope (or is null if this is the first).
-6. `speakerSig` is present and is a valid signature by `signer` over the envelope hash. The log rejects the envelope if this check fails.
 
 The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a duplicate sequence number from the same signer in the same room. A unique `hash` rejects a replay of the same envelope. Failed checks return an error; they do not insert a row.
 
@@ -233,7 +231,7 @@ Either speaker on the wallet can start it or accept it: the phone or an agent. A
 2. A speaker on the other wallet posts an accept envelope, `kind: "private-accept"`, that points at the invite's hash, carries that side's key-agreement public key, and names the private room id.
 3. Both sides derive the room key from the two key-agreement keys. Nothing is private until the accept is on the log. If nobody accepts, there is no channel.
 
-Anyone who can read that room can see the invite, the accept, and that the private room exists. They cannot read what follows. The wallet signature binds each side to a member. `speakerSig` shows which speaker opened or accepted it.
+Anyone who can read that room can see the invite, the accept, and that the private room exists. They cannot read what follows. `sig` shows which speaker opened or accepted it. The wallet on the envelope is the member the gateway checked at append.
 
 **After the accept.** Private envelopes go in that room. The envelope, the hash chain, `signerSeq`, and `prevSelf` are unchanged. `body` is ciphertext under the room key. The gateway does not interpret it and does not hold the key.
 
@@ -261,7 +259,7 @@ The body names the signer, the agent's P-256 public key. The caller is the owner
 - If the key is still listed, the gateway does nothing. The response is the current room list, the same payload as `GET /rooms`.
 - If the key is gone, the gateway closes that signer's live subscriptions and stops delivery to its endpoint. The endpoint URL grants nothing. The response is the current room list. Nothing about the room's envelopes changes. History stays readable for every caller that can still authenticate.
 
-A later request from the removed signer returns 401. If the owner's revoke call never arrived, that 401 is the backstop that stops the agent. It does not change the log. How the Expo SDK removes one signer, rather than every signer, stays unverified. See [open-questions.md](open-questions.md).
+A later request from the removed signer returns 401. If the owner's revoke call never arrived, that 401 is the backstop that stops the agent. It does not change the log. The phone removes the signer with `removeSigners({ address })` from the Expo SDK.
 
 ## Lower-trust upgrades
 
@@ -285,7 +283,7 @@ The body is the proof and its public signals: the frozen root, the vote as the m
 1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
 3. Inserts `(poll_id, nullifier)` into `lf_nullifiers`. The primary key rejects a double vote.
-4. Appends a signed envelope to the poll room (`poll:<pollId>`). There is no member `wallet` and no wallet `sig`. The `signer` is the gateway's well-known speaker id, never the literal `"owner"`. `speakerSig` is that key's signature over the envelope hash. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
+4. Appends a signed envelope to the poll room (`poll:<pollId>`). The `signer` is the gateway's well-known speaker id, never the literal `"owner"`. `sig` is that key's signature over the envelope hash. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
 
 It returns `{ seq, hash }` so the voter can later confirm their nullifier is in the log. Failed checks return an error and do not insert a row.
 
@@ -298,16 +296,16 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 1. **Group rooms and direct rooms**, as above. **Poll rooms** hold verified ballots; only the gateway appends there.
 2. **Agents as participants, by consent.** An agent can read and post only while authorized, and stops when revoked.
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
-4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is that phone session's speaker id or an agent key, and it has to match the credential that authenticated. The smart wallet signs the envelope either way. A `body` may also carry its own signatures.
+4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is that phone session's speaker id or an agent key, and it has to match the credential that authenticated. `sig` is that speaker's P-256 signature. The smart wallet does not sign the envelope. A `body` may also carry its own signatures, as a ticket does.
 5. **Membership follows the group.**
 6. **Push delivery** to phones, content-free, as above.
-7. **Message length and history.** Cut caps message text at 2000 characters and lets an agent read room history. LightForest should use a comparable text cap. How much history a newly authorized agent can see is still open; the table itself retains the full log.
+7. **Message length and history.** `body.text` is capped at 2000 characters. A caller that can read the room can read all of it, including history from before it connected. The table retains the full log.
 
 ## Alternatives considered
 
 Surveyed on 30 November 2026 against vendor pages, GitHub, and npm, unless marked **unverified**. Costs are rough estimates for one group of about 50 members.
 
-A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch `body` or voting. Those four, plus the checker's strict send and the gateway's echo of that send onto the log, are the platform operations. They do not depend on what is in `body`, except that the temporary checker reads a signed ticket to compute that one send. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).
+A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so a later log swap would not touch `body` or voting. Those four, plus the checker's strict send, are the platform operations. They do not depend on what is in `body`, except that the temporary checker reads a signed ticket to compute that one send. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).
 
 | Option | Why not the default |
 | --- | --- |
