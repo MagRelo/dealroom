@@ -17,6 +17,7 @@ const FILES = [
   "009_access.sql",
   "010_grants.sql",
   "011_submission.sql",
+  "012_polls.sql",
 ];
 
 const connectionString = process.env.DATABASE_URL;
@@ -65,6 +66,7 @@ async function present(client: pg.Client, name: string): Promise<boolean> {
   if (name === "009_access.sql") return endpointUrlNullable(client);
   if (name === "010_grants.sql") return privilege(client);
   if (name === "011_submission.sql") return submission(client);
+  if (name === "012_polls.sql") return regclass(client, "dr_polls");
   return false;
 }
 

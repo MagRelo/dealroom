@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { bytesToHex, hexToBytes, toHex, type Hex } from "viem";
-import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid } from "../src/index";
+import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid, isPollRoom, roomParties } from "../src/index";
 
 function base(overrides: Record<string, unknown> = {}) {
   return {
@@ -78,4 +78,16 @@ test("a gateway envelope may omit wallet", () => {
   assert.equal(shaped.ok, true);
   if (shaped.ok) assert.equal(shaped.envelope.wallet, undefined);
   assert.equal(checkEnvelopeShape(base({ wallet: "abc" })).ok, false);
+});
+
+test("shape accepts a poll room and rejects a malformed one", () => {
+  assert.equal(checkEnvelopeShape(base({ room: "poll:pol_0123456789abcdef" })).ok, true);
+  assert.equal(checkEnvelopeShape(base({ room: "poll:xyz" })).ok, false);
+  assert.equal(checkEnvelopeShape(base({ room: "poll:pol_0123456789ABCDEF" })).ok, false);
+  assert.equal(checkEnvelopeShape(base({ room: "poll:" })).ok, false);
+  assert.equal(isPollRoom("poll:pol_0123456789abcdef"), "pol_0123456789abcdef");
+  assert.equal(isPollRoom("main"), null);
+  assert.equal(isPollRoom("poll:xyz"), null);
+  // A poll room has no member pair: only the gateway writes there.
+  assert.equal(roomParties("poll:pol_0123456789abcdef"), null);
 });

@@ -8,6 +8,7 @@ import canonicalize from "canonicalize";
 import { hexToBytes, isHex, keccak256, toBytes, type Hex } from "viem";
 
 const GROUP_ID = /^grp_[0-9a-f]{16}$/;
+const POLL_ID = /^pol_[0-9a-f]{16}$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/;
@@ -65,6 +66,17 @@ export function roomParties(room: string): "main" | readonly [string, string] | 
   return [left, right];
 }
 
+/**
+ * A poll room is `poll:` plus a poll id. It has no member pair: only the
+ * gateway appends there, and members read it. Returns the poll id, or null.
+ */
+export function isPollRoom(room: string): string | null {
+  const parts = room.split(":");
+  if (parts.length !== 2 || parts[0] !== "poll") return null;
+  const pollId = parts[1] ?? "";
+  return POLL_ID.test(pollId) ? pollId : null;
+}
+
 export function checkEnvelopeShape(
   value: unknown,
 ): { ok: true; envelope: Envelope } | { ok: false; message: string } {
@@ -76,7 +88,7 @@ export function checkEnvelopeShape(
   if (typeof raw.groupId !== "string" || !GROUP_ID.test(raw.groupId)) {
     return { ok: false, message: "groupId is not a group id" };
   }
-  if (typeof raw.room !== "string" || roomParties(raw.room) === null) {
+  if (typeof raw.room !== "string" || (roomParties(raw.room) === null && isPollRoom(raw.room) === null)) {
     return { ok: false, message: "room is not well-formed" };
   }
   if ("wallet" in raw && raw.wallet !== undefined && (typeof raw.wallet !== "string" || !ADDRESS.test(raw.wallet))) {
