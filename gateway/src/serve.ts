@@ -29,6 +29,7 @@ export async function serve(deps: HttpDeps, port = 0, host = "127.0.0.1"): Promi
 async function respond(deps: HttpDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const response = await handle(await toRequest(req), deps);
+    logAccess(req, response.status);
     await writeResponse(res, response);
   } catch (error) {
     if (res.headersSent || res.writableEnded) {
@@ -36,14 +37,23 @@ async function respond(deps: HttpDeps, req: IncomingMessage, res: ServerResponse
       return;
     }
     if (error instanceof PayloadTooLargeError) {
+      logAccess(req, 413);
       res.writeHead(413, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "payload_too_large", message: "body is larger than 64 KiB" } }));
       req.resume();
       return;
     }
+    logAccess(req, 500);
     res.writeHead(500, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: { code: "internal", message: "request failed" } }));
   }
+}
+
+function logAccess(req: IncomingMessage, status: number): void {
+  if (process.env.DEV !== "1") return;
+  const method = req.method ?? "GET";
+  const path = (req.url ?? "/").split("?")[0] || "/";
+  console.log(`${method} ${path} ${status}`);
 }
 
 async function toRequest(req: IncomingMessage): Promise<Request> {

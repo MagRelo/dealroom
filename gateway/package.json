@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --import tsx --test test/unit/*.test.ts",
     "start": "node --import tsx src/main.ts",
-    "migrate": "node --import tsx src/migrate.ts"
+    "migrate": "node --env-file=.env --import tsx src/migrate.ts",
+    "dev": "node --env-file=.env --import tsx src/migrate.ts && DEV=1 node --env-file=.env --import tsx src/main.ts"
   },
   "dependencies": {
     "@dealroom/protocol": "0.0.0",
