@@ -38,7 +38,7 @@ export type TicketFields = {
   total: bigint;
 };
 
-export type FoldStatus = "Open" | "Accepted" | "Paid" | "Settled" | "Expired" | "Disputed";
+export type FoldStatus = "Open" | "Accepted" | "Settled" | "Expired" | "Disputed";
 
 export type Folded = {
   status: FoldStatus;
@@ -58,9 +58,6 @@ export type FoldMessage = {
   fields?: unknown;
   signatures?: unknown;
   expiresAt?: unknown;
-  txHash?: unknown;
-  amount?: unknown;
-  to?: unknown;
   question?: unknown;
 };
 

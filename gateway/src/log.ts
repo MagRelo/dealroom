@@ -1,6 +1,6 @@
 /**
  * Append one envelope. The caller has already authenticated the actor.
- * Checks run in the order in spec/first-slice.md §4, after the per-signer lock.
+ * Checks run in the order in spec/architecture.md, after the per-signer lock.
  */
 import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid, roomParties } from "@dealroom/protocol";
 import { type Hex } from "viem";
@@ -114,8 +114,7 @@ export async function appendMessage(
     );
     if (member.rows.length === 0) return reject("not_member", "wallet is not a member of the group");
     const parties = roomParties(envelope.room);
-    if (parties === null) return reject("invalid_envelope", "room is not well-formed");
-    if (parties !== "main" && !parties.includes(wallet)) {
+    if (parties !== null && parties !== "main" && !parties.includes(wallet)) {
       return reject("unknown_room", "room is not writable by this wallet");
     }
 
@@ -209,11 +208,6 @@ export async function appendGatewayReceipt(
     };
     const shape = checkEnvelopeShape(envelope);
     if (!shape.ok) return reject("invalid_envelope", shape.message);
-    const chain = checkChain(
-      { signerSeq: shape.envelope.signerSeq, prevSelf: shape.envelope.prevSelf },
-      head ? { signerSeq: Number(head.signer_seq), hash: prevSelf ?? "" } : null,
-    );
-    if (!chain.ok) return reject(chain.code, chain.message);
     const hash = envelopeHash(envelope);
     envelope.sig = input.sign(hash);
     if (!envelopeSigValid(hash, String(envelope.sig), input.signer)) {

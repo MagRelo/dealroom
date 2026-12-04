@@ -1,8 +1,9 @@
 /**
- * Kernel 0.3.1 signature checks. The wrap matches reference/ticket.ts.
- * Envelope signatures and user-operation signatures are different conventions:
- * isValidSignature checks a validator-prefixed EIP-712 signature of the hash,
- * and ECDSAValidator.validateUserOp checks a raw or eth_sign signature of the
+ * Kernel 0.3.1 signature checks. The wrap is 0x01, then the ECDSA validator
+ * address, then the 65-byte owner signature. Envelope signatures and
+ * user-operation signatures are different conventions: isValidSignature checks
+ * a validator-prefixed EIP-712 signature of the hash, and
+ * ECDSAValidator.validateUserOp checks a raw or eth_sign signature of the
  * user-operation hash.
  */
 import {
@@ -32,11 +33,9 @@ export const KERNEL_ECDSA_VALIDATOR = "0x845ADb2C711129d4f3966735eD98a9F09fC4cE5
 /** Kernel ValidationType.VALIDATOR. isValidSignature reads this byte, then the validator address. */
 export const KERNEL_VALIDATOR_TYPE = "0x01" as Hex;
 export const KERNEL_FACTORY = "0xaac5D4240AF87249B3f71BC8E4A2cae074A3E419" as Address;
-export const KERNEL_IMPLEMENTATION = "0xBAC849bB641841b44E965fB01A4Bf5F074f84b4D" as Address;
 /** ERC-1967 proxy init-code hash for the 0.3.1 implementation, from the ZeroDev SDK. */
 export const KERNEL_INIT_CODE_HASH =
   "0x85d96aa1c9a65886d094915d76ccae85f14027a02c1647dde659f869460f03e6" as Hex;
-export const ERC1271_MAGIC = "0x1626ba7e" as Hex;
 
 const KERNEL_TYPES = {
   Kernel: [{ name: "hash", type: "bytes32" }],
@@ -148,8 +147,9 @@ function kernelOwnerSignature(signature: Hex): Hex | null {
 /**
  * Undeployed Kernel account: accept a validator-prefixed signature when the
  * recovered owner is the ECDSA owner of this counterfactual wallet.
- * This is the reference/ticket.ts check. It does not accept the eth_sign fallback
- * that the on-chain validator also allows.
+ * The prefix is 0x01, then the ECDSA validator address, then the 65-byte owner
+ * signature. This check does not accept the eth_sign fallback that the
+ * on-chain validator also allows.
  */
 export async function kernelEnvelopeSignatureValid(input: {
   digest: Hex;
@@ -209,6 +209,8 @@ export function userOpHash(op: UserOpParts, chainId = BASE_CHAIN_ID): Hex {
 /**
  * ECDSAValidator.validateUserOp: a 65-byte signature over the raw user-op hash,
  * or over the eth_sign hash of it. The Kernel EIP-712 wrap does not pass.
+ * The gateway does not call this. Tests use it to check that a user-op
+ * signature is raw secp256k1 or eth_sign, not the Kernel wrap.
  */
 export async function userOpSignatureValid(
   owner: Address,

@@ -2,48 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { keccak256, toHex, type Address, type Hex } from "viem";
-import {
-  BASE_CHAIN_ID,
-  kernelEnvelopeSignatureValid,
-  kernelWalletAddress,
-  userOpHash,
-  userOpSignatureValid,
-  wrapKernelSignature,
-} from "@dealroom/protocol";
+import { kernelWalletAddress, userOpHash, userOpSignatureValid, wrapKernelSignature } from "@dealroom/protocol";
 import { privyWalletRpc } from "../../src/privy-wallet";
-import {
-  kernelTypedData,
-  readSignerList,
-  requireListedSigner,
-  signUserOp,
-  WalletAccessError,
-  type KernelTypedData,
-  type WalletRecord,
-  type WalletRpc,
-} from "../../src/wallet";
+import { requireListedSigner, signUserOp, WalletAccessError, type WalletRecord, type WalletRpc } from "../../src/wallet";
 
 function owner() {
   const account = privateKeyToAccount(generatePrivateKey());
   const wallet = kernelWalletAddress(account.address);
-  const digest = keccak256(toHex(crypto.getRandomValues(new Uint8Array(32))));
-  return { account, wallet, digest };
+  return { account, wallet };
 }
 
 function localRpc(account: ReturnType<typeof privateKeyToAccount>, record: WalletRecord) {
   const calls: string[] = [];
-  let typedData: KernelTypedData | undefined;
   let signedHash: Hex | undefined;
   const rpc: WalletRpc = {
-    async signTypedData(input) {
-      calls.push("signTypedData");
-      typedData = input.typedData;
-      return account.signTypedData({
-        domain: input.typedData.domain,
-        types: { Kernel: input.typedData.types.Kernel },
-        primaryType: "Kernel",
-        message: input.typedData.message,
-      });
-    },
     async signSecp256k1(input) {
       calls.push("signSecp256k1");
       signedHash = input.hash;
@@ -57,7 +29,6 @@ function localRpc(account: ReturnType<typeof privateKeyToAccount>, record: Walle
   return {
     rpc,
     calls,
-    typedData: () => typedData,
     signedHash: () => signedHash,
   };
 }
@@ -95,16 +66,9 @@ test("a strict-send user op is a raw secp256k1 signature of its hash", async () 
   assert.deepEqual(local.calls, ["signSecp256k1"]);
 });
 
-test("signer list returns both quorums and fails closed", async () => {
+test("a listed signer is accepted and a missing, policied, or undelegated signer is refused", async () => {
   const { account } = owner();
   const listed = localRpc(account, openSigners);
-  const record = await readSignerList(listed.rpc, "wallet-1");
-  assert.equal(record.delegated, true);
-  assert.deepEqual(
-    record.additionalSigners.map((signer) => signer.signerId),
-    ["quorum-a", "quorum-b"],
-  );
-  assert.deepEqual(record.additionalSigners.map((signer) => signer.policyIds), [[], []]);
   assert.equal((await requireListedSigner(listed.rpc, { walletId: "wallet-1", signerId: "quorum-a" })).signerId, "quorum-a");
 
   const missing = localRpc(account, openSigners);
@@ -130,7 +94,7 @@ test("signer list returns both quorums and fails closed", async () => {
 });
 
 test("the privy adapter forwards the caller's signature and does not update or export", async () => {
-  const { account, wallet, digest } = owner();
+  const { account } = owner();
   const walletId = "wallet-1";
   const calls: string[] = [];
   const signatures: string[] = [];
@@ -151,28 +115,6 @@ test("the privy adapter forwards the caller's signature and does not update or e
         },
         ethereum() {
           return {
-            async signTypedData(
-              _id: string,
-              input: {
-                authorization_context?: { authorization_private_keys?: string[]; signatures?: string[] };
-                request_expiry?: number;
-                params: { typed_data: KernelTypedData };
-              },
-            ) {
-              calls.push("signTypedData");
-              signatures.push(input.authorization_context?.signatures?.[0] ?? "");
-              if (input.request_expiry !== undefined) expiries.push(input.request_expiry);
-              assert.equal(input.authorization_context?.authorization_private_keys, undefined);
-              assert.equal(input.params.typed_data.domain.verifyingContract, wallet);
-              return {
-                signature: await account.signTypedData({
-                  domain: input.params.typed_data.domain,
-                  types: { Kernel: input.params.typed_data.types.Kernel },
-                  primaryType: "Kernel",
-                  message: input.params.typed_data.message,
-                }),
-              };
-            },
             async signSecp256k1(
               _id: string,
               input: {
@@ -219,23 +161,6 @@ test("the privy adapter forwards the caller's signature and does not update or e
   };
 
   const rpc = privyWalletRpc(client);
-  const ownerSignature = await rpc.signTypedData({
-    walletId,
-    authorizationSignature: "echo-signature",
-    requestExpiryMs: 1_700_000_000_000,
-    typedData: kernelTypedData(wallet, digest),
-  });
-  assert.deepEqual(signatures, ["echo-signature"]);
-  assert.equal(
-    await kernelEnvelopeSignatureValid({
-      digest,
-      chainId: BASE_CHAIN_ID,
-      wallet,
-      signature: wrapKernelSignature(ownerSignature),
-    }),
-    true,
-  );
-
   const hash = keccak256(toHex("user-op"));
   const userOpSignature = await signUserOp(rpc, {
     walletId,
@@ -243,11 +168,11 @@ test("the privy adapter forwards the caller's signature and does not update or e
     requestExpiryMs: 1_700_000_300_000,
     hash,
   });
-  assert.deepEqual(signatures, ["echo-signature", "user-op-signature"]);
-  assert.deepEqual(expiries, [1_700_000_000_000, 1_700_000_300_000]);
+  assert.deepEqual(signatures, ["user-op-signature"]);
+  assert.deepEqual(expiries, [1_700_000_300_000]);
   assert.equal(await userOpSignatureValid(account.address, hash, userOpSignature), true);
 
-  const list = await readSignerList(rpc, walletId);
+  const list = await rpc.getWallet(walletId);
   assert.equal(list.delegated, true);
   assert.deepEqual(
     list.additionalSigners.map((signer) => ({ id: signer.signerId, policies: signer.policyIds.length })),
@@ -256,5 +181,5 @@ test("the privy adapter forwards the caller's signature and does not update or e
       { id: "quorum-b", policies: 0 },
     ],
   );
-  assert.deepEqual(calls, ["signTypedData", "signSecp256k1", "get", "getByWalletAddress"]);
+  assert.deepEqual(calls, ["signSecp256k1", "get", "getByWalletAddress"]);
 });

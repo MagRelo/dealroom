@@ -2,30 +2,30 @@
 
 A member can connect an **agent** that acts as them. The member adds that agent's key as a **Privy signer** on their embedded wallet, and gives the gateway one URL to deliver events to. The agent calls the gateway as the member. The member can remove the signer at any time.
 
-Any agent uses this path, including one LightForest might later offer. There is no separate hosted driver. A member with no endpoint does everything in the app. See [architecture](../spec/architecture.md).
+Any agent uses this path, including one DealRoom might later offer. There is no separate hosted driver. A member with no endpoint does everything in the app. See [architecture](../spec/architecture.md).
 
 This is a design proposal. Privy behavior was checked against [docs.privy.io](https://docs.privy.io) on 30 November 2026. The signer mechanism is the one Play the Cut runs ([`spec/agent/access.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/access.md), [`spec/agent/agents.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/agents.md)). Items marked **unverified** weren't confirmed in either.
 
 ## What you're delegating
 
-You are letting that key act as you: read and post on the log, ask the gateway to submit the strict send, and whatever else the agent does. LightForest does not store your instructions, and it does not check the agent's actions against preferences or limits. Those live in the agent's own memory, if it keeps any. You can read the log, and you can remove the signer. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
+You are letting that key act as you: read and post on the log, ask the gateway to submit the strict send, and whatever else the agent does. DealRoom does not store your instructions, and it does not check the agent's actions against preferences or limits. Those live in the agent's own memory, if it keeps any. You can read the log, and you can remove the signer. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 ## Privy's model, in brief
 
 - **Owners and signers.** A wallet's owner has full control and can add **signers**, which can take actions within the scope of a policy ([delegating permissions](https://docs.privy.io/controls/common-use-cases/delegation), [signers overview](https://docs.privy.io/wallets/using-wallets/signers/overview)). For a member's embedded wallet, the owner is the member.
 - **A signer is a key quorum.** It can be made of **authorization keys**, Privy users, or a mix, with a threshold ([types of owners and signers](https://docs.privy.io/controls/authorization-keys/owners/types), [key quorums](https://docs.privy.io/controls/authorization-keys/keys/create/key-quorum)). An authorization key is a **P-256** keypair. Privy never sees the private key. It checks the signature on each request against the public key ([configure signers](https://docs.privy.io/wallets/using-wallets/signers/configure-signers)).
 - **Signers never see the wallet key.** Privy says all signing happens in a secure enclave that only the app can send authorized requests to.
-- **Granting.** The owner adds a signer from the client. In React and Expo (`@privy-io/expo`) this is `addSigners({ address, signers: [{ signerId, policyIds }] })` from `useSigners` ([add signers](https://docs.privy.io/wallets/using-wallets/signers/add-signers)). From Node or REST, the app updates the wallet's `additional_signers`, and the owner must sign that request. LightForest passes no policy. Privy allows one override policy per signer; we leave it empty.
+- **Granting.** The owner adds a signer from the client. In React and Expo (`@privy-io/expo`) this is `addSigners({ address, signers: [{ signerId, policyIds }] })` from `useSigners` ([add signers](https://docs.privy.io/wallets/using-wallets/signers/add-signers)). From Node or REST, the app updates the wallet's `additional_signers`, and the owner must sign that request. DealRoom passes no policy. Privy allows one override policy per signer; we leave it empty.
 - **Seeing who has access.** Privy marks a wallet that has signers with `delegated: true` on the user's linked accounts ([use signers](https://docs.privy.io/wallets/using-wallets/signers/use-signers)).
 - **Revoking.** The app calls `removeSigners({ address })` from `@privy-io/expo` ([remove signers](https://docs.privy.io/wallets/using-wallets/signers/remove-signers)). That clears the wallet's signers. This version has one agent, so that is the revoke.
 - **Naming.** Some Privy pages still call these "session signers." **Unverified:** whether Privy's older "delegated actions" API is still supported. These docs build only on the current signers API.
 
-## How a LightForest agent gets access
+## How a DealRoom agent gets access
 
 ```mermaid
 sequenceDiagram
   actor M as Member (phone)
-  participant App as LightForest app
+  participant App as DealRoom
   participant GW as Gateway
   participant AG as Agent
   participant P as Privy
@@ -77,7 +77,7 @@ The agent reaches Privy only because the gateway holds the app secret. The secre
 
 ## What the platform does not add
 
-LightForest does not attach a Privy policy, a spending limit, an allowlist, a time bound, an intent record, or a confirmation step. The wallet's balance is whatever the chain says. The only transfer the gateway will prepare for a listed signer is the checker's strict send, not whatever a `kind` in `body` might ask for.
+DealRoom does not attach a Privy policy, a spending limit, an allowlist, a time bound, an intent record, or a confirmation step. The wallet's balance is whatever the chain says. The only transfer the gateway will prepare for a listed signer is the checker's strict send, not whatever a `kind` in `body` might ask for.
 
 Gas sponsorship, if we run a paymaster, is infrastructure. It is not a per-member policy.
 

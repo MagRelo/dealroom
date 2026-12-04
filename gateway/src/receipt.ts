@@ -144,9 +144,6 @@ function toMessage(row: { seq: number | string; wallet: string | null; envelope:
     fields: record.fields,
     signatures: record.signatures,
     expiresAt: record.expiresAt,
-    txHash: record.txHash,
-    amount: record.amount,
-    to: record.to,
     question: record.question,
   };
 }

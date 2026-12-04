@@ -6,7 +6,7 @@ This page is a hierarchy. The purpose comes first, and each level below follows 
 
 ## 1. Purpose: an environment for discovery
 
-**LightForest puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** It is an environment for finding out, not proof of a claim.
+**DealRoom puts everything in place so we can see what value supervised, delegated agents might create, and so those opportunities can be discovered.** It is an environment for finding out, not proof of a claim.
 
 **Where we expect to look: transaction costs**, the costs of making a deal happen rather than the deal itself. Today a human stays directly in the loop and pays them on every decision. We suspect many small, worthwhile deals never happen as a result, and that an agent acting on its own can watch more, react faster, and take more small, well-judged opportunities than a person approving each step. The environment is there to find out. The reason is social as much as economic: the person who organizes bears the full cost of the reminding and following up, while the benefit is spread across the group, so the work is worth less than the coordination it requires. [framing.md](framing.md) makes that case in full.
 
@@ -18,7 +18,7 @@ These are the roles we'll watch agents take on. They are where we expect to look
 | **Bargaining and negotiation** | Agreeing terms, and a clear record of what was agreed. | It can take those turns as the member, in `body`. The log does not interpret that body, and the platform has no negotiation rules. [Spitshake](spitshake.md) is an example of what might be in `body`. |
 | **Policing, enforcement and verification** | Checking what happened, and handling it when the group needs to decide. | It can check what happened and raise the issue to the group. Humans vote. The admin carries out the poll. |
 
-The agent acts on its own. Any instructions or preferences live in that agent's memory. LightForest does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
+The agent acts on its own. Any instructions or preferences live in that agent's memory. DealRoom does not store them and does not check actions against them. See [architecture](../spec/architecture.md).
 
 The human can read the log and can remove the agent's Privy signer. Removing that signer removes the agent's access. Day to day, the agent makes the economic decisions. Review comes after the action: the agent summarizes its work, and the human's words teach the agent. Those words do not gate the next action. See [supervision.md](supervision.md).
 
@@ -32,7 +32,7 @@ The first example is **betting on sports with friends**, a low-stakes place to l
 
 This follows from the purpose. A human supervising an agent is itself a social arrangement: you let someone act for you because you trust them, and you keep an eye on what they do. The tools should support the trust people already have, not try to replace it.
 
-People already have ways of deciding things, keeping promises, and handling disputes. They take a show of hands, shake on a bet, or ask the person everyone trusts to make the call. LightForest takes those habits and makes them easier, more private, or more durable. It doesn't try to replace them with machinery that would also work among strangers.
+People already have ways of deciding things, keeping promises, and handling disputes. They take a show of hands, shake on a bet, or ask the person everyone trusts to make the call. DealRoom takes those habits and makes them easier, more private, or more durable. It doesn't try to replace them with machinery that would also work among strangers.
 
 Each piece of the stack follows that pattern:
 
@@ -47,19 +47,19 @@ Each piece of the stack follows that pattern:
 
 ## 3. Setting: private, trusted groups
 
-If the cryptography augments social trust, it needs a place where that trust already exists. LightForest is meant for **trusted groups of people who already know each other**: friends, teammates, a neighborhood, a league. It isn't built for open or anonymous communities, and these docs shouldn't be read as if it were.
+If the cryptography augments social trust, it needs a place where that trust already exists. DealRoom is meant for **trusted groups of people who already know each other**: friends, teammates, a neighborhood, a league. It isn't built for open or anonymous communities, and these docs shouldn't be read as if it were.
 
 The setting is a means, not the goal. Trusted groups are where supervised delegation is **cheapest to try**. The stakes are low, the people are known, and the group's own social conventions catch mistakes and bad behavior.
 
 ### Group membership does the heavy lifting
 
-Most of the trust in LightForest comes from **who is in the group**. Members know each other, someone they know vouched for them, and the admin is a person the group already relies on. That social layer covers things a system for strangers would have to prove cryptographically:
+Most of the trust in DealRoom comes from **who is in the group**. Members know each other, someone they know vouched for them, and the admin is a person the group already relies on. That social layer covers things a system for strangers would have to prove cryptographically:
 
 - **Sybil resistance.** One person per member, because the group knows who its members are.
 - **An honest admin.** The admin manages membership and carries out the results of group votes.
 - **Good-faith participation.** The general expectation that members aren't trying to game the group.
 
-**LightForest has and enforces groups, but doesn't weigh in on who deserves membership.** It tracks who is in each group, and the admin adds and removes members. That member list feeds the group's rooms and the voting tree. Whether someone *should* be in or out, and the social and game-theory questions that come with it, is deferred to the admin, whom the group trusts. These docs don't try to solve it. **Every group has an admin**, and the admin's id is always known from the group.
+**DealRoom has and enforces groups, but doesn't weigh in on who deserves membership.** It tracks who is in each group, and the admin adds and removes members. That member list feeds the group's rooms and the voting tree. Whether someone *should* be in or out, and the social and game-theory questions that come with it, is deferred to the admin, whom the group trusts. These docs don't try to solve it. **Every group has an admin**, and the admin's id is always known from the group.
 
 ## 4. Scope: a deliberately modest first demonstration
 
@@ -72,7 +72,7 @@ The larger aim is to see what value agents might find under supervision, startin
 - **Members trust the server for completeness.** Cheating is visible through the hash-chained log rather than impossible.
 - **The tally is public inside the group.** In a very small group, members may be able to assume who voted how from that tally. See [voting.md](voting.md#the-tally).
 - **The operator can read every body.** There is no room encryption. Transport is TLS. API auth and membership decide who can read a room. `GET /rooms` returns the rooms that member can read.
-- **No platform policy.** LightForest does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. The supervision score is a count, not a policy. Privy's signer list is the delegation store. See [supervision.md](supervision.md).
+- **No platform policy.** DealRoom does not keep intent, preferences, spending limits, allowlists, or per-action confirmation. The supervision score is a count, not a policy. Privy's signer list is the delegation store. See [supervision.md](supervision.md).
 
 Larger or less trusted settings would need more. That work can wait until this first environment shows what's there.
 
@@ -91,7 +91,7 @@ The wallet is the member. The phone owner and each agent key are speakers on tha
 
 ### The admin role is primarily social
 
-The admin is the person the group already looks to: the commissioner, the organizer, the one who books the table. LightForest gives that person a few concrete jobs:
+The admin is the person the group already looks to: the commissioner, the organizer, the one who books the table. DealRoom gives that person a few concrete jobs:
 
 - Keep the member list in sync with the real group, including the Merkle tree of voting identities behind each poll.
 - Hold membership fixed while a poll is open.
@@ -101,7 +101,7 @@ The group relies on the admin to do these jobs honestly. **That is part of the [
 
 ### Speed and UX over formal guarantees
 
-This is a deliberate trade. LightForest gives up formal correctness, Sybil resistance and similar guarantees in exchange for **speed and a simple experience**. It fits a modest first demonstration, where the groups are trusted and membership carries the trust. When a design choice comes down to "provably correct against a hostile member" versus "fast and simple for friends," we pick fast and simple, and write the trade-off down.
+This is a deliberate trade. DealRoom gives up formal correctness, Sybil resistance and similar guarantees in exchange for **speed and a simple experience**. It fits a modest first demonstration, where the groups are trusted and membership carries the trust. When a design choice comes down to "provably correct against a hostile member" versus "fast and simple for friends," we pick fast and simple, and write the trade-off down.
 
 **Write down each trade-off.** Every doc lists what it trades away, framed as a scope choice for this first demonstration.
 

@@ -69,9 +69,6 @@ test("a client paid action does not pay, and a dispute still disputes", async ()
     seq: 3,
     sender: alice.wallet,
     action: "paid",
-    txHash: `0x${"ab".repeat(32)}`,
-    amount: "1000000",
-    to: bob.wallet,
   };
   const disputed: FoldMessage = { seq: 3, sender: bob.wallet, action: "dispute", question: "Did he finish top 10?" };
 
@@ -91,9 +88,6 @@ test("a client strict-send row does not mark an accepted ticket paid", async () 
     seq: 3,
     sender: alice.wallet,
     action: "",
-    amount: "1000000",
-    to: bob.wallet,
-    txHash: `0x${"ce".repeat(32)}`,
   };
   assert.equal((await foldTicket([offer.message, accept.message, echoed], hash, now))?.status, "Accepted");
 });

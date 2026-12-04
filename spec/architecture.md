@@ -39,13 +39,21 @@ flowchart TB
 
 One Node process listens on `HOST` and `PORT` (defaults `127.0.0.1:8787`). It does not migrate. Postgres `LISTEN`/`NOTIFY` wakes subscribe and delivery in that process. A nonce sweep runs every 60 seconds. When a gateway signer and a Pimlico key are both set, a receipt check runs every 15 seconds.
 
+## Store
+
+The DDL is in [gateway/sql/](../gateway/sql/). The process follows these rules:
+
+- `dr_messages` is insert-only. `seq` is the delivery cursor. The per-signer chain is `(group_id, room, signer, signer_seq)` plus `prev_hash` and a unique `hash`. Append takes `pg_advisory_xact_lock(hashtext(group_id || '/' || room || '/' || signer))` before reading the head.
+- `dr_groups`, `dr_members`, `dr_endpoints`, `dr_scores`, `dr_nonces`, and `dr_send_intents`. Intent ids are `snd_` plus 16 hex characters. Statuses are `pending`, `submitting`, `submitted`, `failed`, and `expired`.
+- An insert on `dr_messages` notifies `dr`. Revoke notifies `dr_revoke`. Member removal notifies `dr_member`. One dedicated connection per process holds `LISTEN`.
+
 ## One actor
 
 Authentication resolves a wallet and a signer. Handlers authorize the wallet. They also see which signer asked.
 
 **Owner.** `Authorization: Bearer` is a Privy access token. `X-DR-Signer` is the phone speaker id, an uncompressed P-256 public key the client chooses. The token's user must have a Kernel smart wallet. That address is the member. The speaker id is not stored. An envelope still has to carry a `sig` that verifies under that key.
 
-**Agent.** `X-DR-Signer`, `X-DR-Timestamp`, `X-DR-Nonce`, and `X-DR-Signature`. The signature is P-256 over `timestamp`, `nonce`, method, path, and the SHA-256 hex of the body, joined by newlines. The clock window is 300 seconds. The nonce is 32 hex characters, stored per signer for 600 seconds, and only after the key already has a quorum row. Auth then asks Privy whether that quorum is still a signer on the embedded wallet. A missing key is 401.
+**Agent.** `X-DR-Signer`, `X-DR-Timestamp`, `X-DR-Nonce`, and `X-DR-Signature`. The signature is P-256 over `timestamp`, `nonce`, method, path, and the SHA-256 hex of the body, joined by newlines. The clock window is 300 seconds. The nonce is 32 hex characters, stored per signer for 600 seconds, and only after the key already has a quorum row. Auth then asks Privy whether that quorum is still a signer on the embedded wallet. A positive answer is remembered for 15 minutes. Revoke drops that entry. A missing key is 401.
 
 The envelope carries both. `wallet` is the member's smart wallet. `signer` is that speaker's own id. It is never the literal `"owner"`. Each signer has its own `signerSeq` in each room. An agent public key is stored on at most one member. `GET /gateway` publishes the gateway's own speaker id. That key signs send receipts and cannot be used by a caller.
 
@@ -80,7 +88,7 @@ The gateway stores one endpoint URL per member. The endpoint is where to POST th
 
 ## One-off settlement checker
 
-This is the only on-chain action the gateway prepares. The fold is the Spitshake 0.12 subset in `gateway/src/spitshake-fold.ts`. It reads `offer`, `accept`, `dispute`, and `settle` envelopes in the room whose `ticketHash` matches. A submitted intent counts as Paid even though the fold itself never emits Paid.
+This is the only on-chain action the gateway prepares. The fold is the Spitshake 0.12 subset in `gateway/src/spitshake-fold.ts`. It reads `offer`, `accept`, `dispute`, and `settle` envelopes in the room whose `ticketHash` matches. A submitted intent counts as Paid even though the fold itself never emits Paid. The Kernel wrap assumes version 0.3.1 and ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. The gateway does not read the validator on the deployed wallet.
 
 `POST .../strict-send` with `{ ticketHash }` runs the check before anything is prepared:
 
@@ -111,4 +119,4 @@ This guarantee depends on the gateway's code and on the caller checking the Priv
 
 ## Not in this tree
 
-The Expo client, poll open and ballot ingest, nullifiers, poll rooms, and private channels. [docs/voting.md](../docs/voting.md) and [docs/communication.md](../docs/communication.md#optional-private-channels) describe those. [docs/open-questions.md](../docs/open-questions.md) is the list of product questions still open. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.
+The Expo client, poll open and ballot ingest, nullifiers, poll rooms, and private channels. [next-steps.md](next-steps.md) is what remains to build and what this build does not yet pin down. [docs/voting.md](../docs/voting.md) and [docs/communication.md](../docs/communication.md#optional-private-channels) describe the deferred designs. [docs/open-questions.md](../docs/open-questions.md) is the list of product questions still open. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.

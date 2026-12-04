@@ -43,7 +43,7 @@ An agent signer cannot.
 
 ### The group
 
-The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The LightForest admin maintains that tree so it matches the real group. The tree follows the member list the admin maintains; deciding who belongs is the admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)).
+The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The tree is kept in line with the real group. It follows the member list the group admin maintains; deciding who belongs is that admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). Who writes the tree — the operator or the group admin — is still open (see [open-questions.md](open-questions.md#still-open-voting)).
 
 When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 
@@ -53,7 +53,7 @@ The phone makes a Semaphore-style ZK proof:
 
 - the Merkle root is the poll's frozen root
 - the **message** is the vote (for example no, yes, or abstain)
-- the **scope** is the poll id, which must be unique across LightForest (for example it includes the group id), so nullifiers from different polls can't collide or be linked
+- the **scope** is the poll id, which must be unique across DealRoom (for example it includes the group id), so nullifiers from different polls can't collide or be linked
 - the **nullifier** is determined by the identity and the scope: one per member per poll, which blocks double votes without naming the voter
 
 The proof binds the vote, so the gateway cannot change it.
@@ -109,7 +109,7 @@ These are deliberate scope choices for a modest first demonstration, not shortco
 - **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays unnamed on the ballot. In a smaller group, members may be able to assume who voted how from that tally. That is an attribute of the setting. See [The tally](#the-tally).
 - **The gateway can omit or split.** It cannot change a ballot or make up a valid one for a non-member, and it cannot accept a second vote under the same nullifier. Dropped ballots and split views are visible through inclusion checks and head-hash comparison. Completeness still depends on the operator.
 - **Membership is fixed while a poll is open.**
-- **LightForest doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
+- **DealRoom doesn't see who voted**, because identities stay on phones. It does see the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
 - **Polls do not import anything from `body`.** Group polls are this module.
 
@@ -122,14 +122,14 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 ## Next steps (nothing deployed)
 
 1. Offchain prototype: build a group with `@semaphore-protocol/group`, make a proof, verify it with `verifyProof`, insert a nullifier, and append the ballot to a poll room.
-2. Postgres: the membership tree, frozen roots, the `lf_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
+2. Postgres: the membership tree, frozen roots, the `dr_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
 3. Expo development build with `SemaphoreReactNative`: Privy login → per-group identity → the admin registers the commitment → vote screen → confirm the nullifier appears in the poll room.
 4. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
 5. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 
 ## On-chain alternative
 
-An on-chain version would use Semaphore v4 on Base, with a `LightForestPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). It would cost about **$0.003 per vote** on Base (a `LightForestPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
+An on-chain version would use Semaphore v4 on Base, with a `DealRoomPolls` contract as group admin, a paying relayer, and `verifyProof` plus our own on-chain nullifiers (to avoid a front-run of the shared `validateProof`). It would cost about **$0.003 per vote** on Base (a `DealRoomPolls.vote` sketch, about 296k–330k gas), about **$0.15** for a 50-person poll, and about $0.03 to set up the group, at Base gas prices on 29 November 2026, as an order of magnitude.
 
 That version would use the shared Semaphore v4.14.5 contracts, exact-match verified on Sourcify, with no owner and not upgradeable, on Base mainnet (the same addresses exist on Base Sepolia). This design doesn't use them:
 

@@ -42,9 +42,6 @@ function rpc(listed: boolean): WalletRpc & { signatures: string[] } {
   const signatures: string[] = [];
   return {
     signatures,
-    async signTypedData() {
-      return "0x01" as Hex;
-    },
     async signSecp256k1(input) {
       signatures.push(input.authorizationSignature);
       return "0x02" as Hex;
@@ -116,9 +113,6 @@ test("delivery asks Privy once per signer, and revoke drops that answer", async 
   const directory = privyDirectory(
     db,
     {
-      async signTypedData() {
-        return "0x01" as Hex;
-      },
       async signSecp256k1() {
         return "0x02" as Hex;
       },

@@ -1,6 +1,6 @@
 # Walkthrough: grant, act, review, revoke
 
-This is a **design sketch, not an implementation**. Nothing here is built. It follows the platform path: a member grants an agent, the agent reads and posts envelopes, the member reviews, and the member can revoke. An agent acts as its member. The member can read the log and can remove the agent's key. LightForest does not keep intent or limits for the agent. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [architecture](../spec/architecture.md).
+The gateway implements this path: a member grants an agent, the agent reads and posts envelopes, the member reviews, and the member can revoke. The Expo app is not built. An agent acts as its member. The member can read the log and can remove the agent's key. DealRoom does not keep intent or limits for the agent. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [architecture](../spec/architecture.md).
 
 What is in `body` is not part of this path, except the temporary settlement checker, which reads a signed ticket to compute one send. With no agent endpoint, the member takes the same steps from the app.
 

@@ -6,28 +6,7 @@
  * This module holds no key. It does not sign envelopes, fold tickets, or submit
  * user operations.
  */
-import { BASE_CHAIN_ID, KERNEL_DOMAIN_NAME, KERNEL_DOMAIN_VERSION } from "@dealroom/protocol";
-import { getAddress, isHex, type Address, type Hex } from "viem";
-
-export type KernelTypedData = {
-  domain: {
-    name: typeof KERNEL_DOMAIN_NAME;
-    version: typeof KERNEL_DOMAIN_VERSION;
-    chainId: typeof BASE_CHAIN_ID;
-    verifyingContract: Address;
-  };
-  types: {
-    EIP712Domain: [
-      { name: "name"; type: "string" },
-      { name: "version"; type: "string" },
-      { name: "chainId"; type: "uint256" },
-      { name: "verifyingContract"; type: "address" },
-    ];
-    Kernel: [{ name: "hash"; type: "bytes32" }];
-  };
-  primary_type: "Kernel";
-  message: { hash: Hex };
-};
+import { isHex, type Hex } from "viem";
 
 export type ListedSigner = {
   signerId: string;
@@ -41,12 +20,6 @@ export type WalletRecord = {
 
 /** The only Privy calls this slice makes for a wallet. */
 export type WalletRpc = {
-  signTypedData(input: {
-    walletId: string;
-    authorizationSignature: string;
-    requestExpiryMs: number;
-    typedData: KernelTypedData;
-  }): Promise<Hex>;
   signSecp256k1(input: {
     walletId: string;
     authorizationSignature: string;
@@ -68,28 +41,6 @@ export class WalletAccessError extends Error {
   }
 }
 
-export function kernelTypedData(wallet: Address, digest: Hex): KernelTypedData {
-  return {
-    domain: {
-      name: KERNEL_DOMAIN_NAME,
-      version: KERNEL_DOMAIN_VERSION,
-      chainId: BASE_CHAIN_ID,
-      verifyingContract: getAddress(wallet),
-    },
-    types: {
-      EIP712Domain: [
-        { name: "name", type: "string" },
-        { name: "version", type: "string" },
-        { name: "chainId", type: "uint256" },
-        { name: "verifyingContract", type: "address" },
-      ],
-      Kernel: [{ name: "hash", type: "bytes32" }],
-    },
-    primary_type: "Kernel",
-    message: { hash: digest },
-  };
-}
-
 /** Owner signature of a strict-send user-operation hash. Not wrapped. */
 export async function signUserOp(
   rpc: WalletRpc,
@@ -108,10 +59,6 @@ export async function signUserOp(
   });
   if (!isHex(signature)) throw new Error("user op signature is not hex");
   return signature;
-}
-
-export async function readSignerList(rpc: WalletRpc, walletId: string): Promise<WalletRecord> {
-  return rpc.getWallet(walletId);
 }
 
 /** Auth check for one quorum: listed, no policy, and the embedded wallet is delegated. */

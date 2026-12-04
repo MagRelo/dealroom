@@ -6,7 +6,7 @@
  */
 import { type PrivyClient } from "@privy-io/node";
 import { isHex, type Hex } from "viem";
-import { type KernelTypedData, type WalletRecord, type WalletRpc } from "./wallet";
+import { type WalletRecord, type WalletRpc } from "./wallet";
 
 type LinkedAccount = {
   type: string;
@@ -26,14 +26,6 @@ type PrivyWalletApi = {
       }>;
     }>;
     ethereum(): {
-      signTypedData(
-        walletId: string,
-        input: {
-          authorization_context?: { signatures?: string[] };
-          request_expiry?: number;
-          params: { typed_data: KernelTypedData };
-        },
-      ): Promise<{ signature: string }>;
       signSecp256k1(
         walletId: string,
         input: {
@@ -83,13 +75,6 @@ function delegatedFlag(accounts: readonly LinkedAccount[], walletId: string): bo
 
 export function privyWalletRpc(client: PrivyWalletApi): WalletRpc {
   return {
-    async signTypedData(input) {
-      const { signature } = await client.wallets().ethereum().signTypedData(input.walletId, {
-        ...authorization(input.authorizationSignature, input.requestExpiryMs),
-        params: { typed_data: input.typedData },
-      });
-      return asSignature(signature, "typed data signature");
-    },
     async signSecp256k1(input) {
       const { signature } = await client.wallets().ethereum().signSecp256k1(input.walletId, {
         ...authorization(input.authorizationSignature, input.requestExpiryMs),

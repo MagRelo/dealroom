@@ -83,7 +83,7 @@ The operator's `seq` is still the catch-up cursor and the SSE event id. It is th
 ## Schema
 
 ```sql
-create table lf_messages (
+create table dr_messages (
   seq        bigserial primary key,
   group_id   text not null,
   room       text not null,
@@ -96,36 +96,36 @@ create table lf_messages (
   created_at timestamptz default now(),
   unique (group_id, room, signer, signer_seq)
 );
-create index on lf_messages (group_id, room, seq);
+create index on dr_messages (group_id, room, seq);
 
 -- The API role can insert and select, but cannot edit or delete rows.
-revoke update, delete on lf_messages from app_role;
+revoke update, delete on dr_messages from app_role;
 
 -- One accepted ballot per member per poll. See voting.md.
--- The unique pair is the double-vote check; the ballot itself lives in lf_messages.
-create table lf_nullifiers (
+-- The unique pair is the double-vote check; the ballot itself lives in dr_messages.
+create table dr_nullifiers (
   poll_id   text not null,
   nullifier text not null,
   primary key (poll_id, nullifier)
 );
-revoke update, delete on lf_nullifiers from app_role;
+revoke update, delete on dr_nullifiers from app_role;
 
-create function lf_notify() returns trigger as $$
+create function dr_notify() returns trigger as $$
 begin
-  perform pg_notify('lf', json_build_object(
+  perform pg_notify('dr', json_build_object(
     'g', new.group_id, 'r', new.room, 's', new.seq)::text);
   return new;
 end $$ language plpgsql;
 
-create trigger lf_notify after insert on lf_messages
-  for each row execute function lf_notify();
+create trigger dr_notify after insert on dr_messages
+  for each row execute function dr_notify();
 ```
 
 `revoke update, delete` is an operational control, not a cryptographic one. A superuser could still change rows. Members detect that through the hash chains, not through the database grants.
 
 ## HTTP API
 
-A thin LightForest gateway exposes the room list, signer revoke, and four endpoints for a single room. The other four are `append`, `read`, `subscribe`, and `head`.
+A thin DealRoom gateway exposes the room list, signer revoke, and four endpoints for a single room. The other four are `append`, `read`, `subscribe`, and `head`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -142,10 +142,10 @@ Every one of these requires auth and a membership check, as below. The phone and
 
 The subscribe handler replays the backlog, then stays open. Notifications only **wake** subscribers. The subscriber then reads from the table, so a missed `NOTIFY` never loses data.
 
-One process holds a single `LISTEN lf` connection and fans out to subscribers in memory:
+One process holds a single `LISTEN dr` connection and fans out to subscribers in memory:
 
 ```ts
-await client.query('listen lf');
+await client.query('listen dr');
 client.on('notification', (msg) => {
   const { g, r } = JSON.parse(msg.payload);
   bus.emit(`${g}:${r}`);
@@ -159,7 +159,7 @@ app.get('/groups/:g/rooms/:r/subscribe', auth, member, async (req, res) => {
 
   const flush = async () => {
     const rows = await db.query(
-      `select seq, envelope from lf_messages
+      `select seq, envelope from dr_messages
         where group_id=$1 and room=$2 and seq>$3
         order by seq limit 500`,
       [req.params.g, req.params.r, cursor],
@@ -282,7 +282,7 @@ The body is the proof and its public signals: the frozen root, the vote as the m
 
 1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
-3. Inserts `(poll_id, nullifier)` into `lf_nullifiers`. The primary key rejects a double vote.
+3. Inserts `(poll_id, nullifier)` into `dr_nullifiers`. The primary key rejects a double vote.
 4. Appends a signed envelope to the poll room (`poll:<pollId>`). The `signer` is the gateway's well-known speaker id, never the literal `"owner"`. `sig` is that key's signature over the envelope hash. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
 
 It returns `{ seq, hash }` so the voter can later confirm their nullifier is in the log. Failed checks return an error and do not insert a row.
@@ -323,7 +323,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 ## Reference: how Cut does it
 
-Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` when a protocol message is sent to an account with no active agent, and it caps agents at three user-facing messages per day. LightForest does not adopt those rules. A member with no agent posts from the app.
+Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `"bots"`, and `kind` `"spitshake"`). It returns `409 delegate_required` when a protocol message is sent to an account with no active agent, and it caps agents at three user-facing messages per day. DealRoom does not adopt those rules. A member with no agent posts from the app.
 
 ## Unverified
 

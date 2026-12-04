@@ -1,6 +1,6 @@
 # Open questions
 
-These questions are about this design. Slice 1 choices are recorded in [spec/first-slice.md](../spec/first-slice.md) §11. A choice there is what this build uses. A live check that has not been run stays in the unverified list at the bottom, even when the design is already picked.
+These questions are about this design. What the gateway already does is in [architecture](../spec/architecture.md). What is left to build, and the live checks that have not been run, are in [next steps](../spec/next-steps.md).
 
 ## Settled for now
 
@@ -24,7 +24,7 @@ These questions are about this design. Slice 1 choices are recorded in [spec/fir
 - **The only on-chain action for a listed signer is the checker's strict send.** The gateway prepares and submits a user operation only to settle a signed ticket: the requester's stake, to the other party on the ticket, exactly that amount. There is no general "prepare a payload" operation, and the gateway does not sign an arbitrary digest, raw payload, or typed data a caller could submit elsewhere, and it holds no authorization key that could. The caller authorizes the one Privy request, `secp256k1_sign` of the user-operation hash the gateway computed. The app is not in the quorum. After the transfer succeeds, the gateway appends a `send-receipt` signed by its own key. The intent row remains the record of the send. The checker is temporary; each further user operation would get its own decision in this spec. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).
 - **The agent reaches Privy only through the gateway.** The Privy app secret lives only at the gateway. Wallet RPC needs that secret and the signer's authorization signature. Leave Privy's CLI and agent access (device authorization) off. That path lets an agent call wallet RPC with no app secret. With those off, a listed signer has no on-chain action except through the gateway, and the gateway will only prepare the strict send. This guarantee depends on the gateway's code and on custody of the app secret. The member's own Privy login is unrestricted, which is intended. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
 - The platform has **no intent, preference, policy, spending limit, allowlist, time bound, or per-action confirmation.** The only transfer the gateway will prepare for a listed signer is the checker's strict send, not whatever a `kind` in `body` might ask for. The supervision score is a separate count and does not authorize payment. See [supervision.md](supervision.md).
-- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). The slice-1 gateway implements that log, the subscribe stream, and delivery. `LISTEN` / `NOTIFY` uses one dedicated connection per process, not a transaction pooler. Confirming that on real Postgres is V-7 below.
+- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). The slice-1 gateway implements that log, the subscribe stream, and delivery. `LISTEN` / `NOTIFY` uses one dedicated connection per process, not a transaction pooler. Confirming that on real Postgres is V-7 in [next steps](../spec/next-steps.md).
 - A caller that can read a room can read **all of its history**. Nothing rotates on revoke or on a membership change. Catch-up is paged. A private channel, if one is built later, is readable only by speakers that hold its room key.
 - Slice 1 message kinds are **`chat` and `status`**, plus a gateway-only **`send-receipt`** after a strict send succeeds. The plain-text fallback is the text itself. `body.text` is capped at **2000 characters**. The envelope time is `ts` (signer-set, not checked for skew). Server receipt time is `created_at`. Order is `seq`.
 - There is **no room encryption.** `body` is stored in the clear. `GET /rooms`, after auth, returns the rooms that member can read. See [communication.md](communication.md#no-room-encryption).
@@ -40,16 +40,6 @@ These questions are about this design. Slice 1 choices are recorded in [spec/fir
 
 - What exactly do we expect the agent to do in the first demonstration? How much it does, and how much human time it takes, are still undecided. They are not the instrument. The score is. More activity alone doesn't count as value. See [supervision.md](supervision.md). [framing.md](framing.md) makes the case that the work is coordination work — reminding, encouraging, talking things up — and names what would count as evidence that it is worth doing.
 
-## To build with
-
-The gateway slice is written: the log, envelopes with required `sig`, auth, append / read / subscribe, signer connect and revoke, delivery, scores, and the checker's strict send. After the transfer succeeds, the gateway appends a `send-receipt`. The intent row remains the record of the send. The phone app and the live checks below are not.
-
-Do not implement the deferred items yet.
-
-- **Still to build:** the Expo app (login, rooms, the grant screen, scoring, revoke), and a live run of the checks below.
-- **Defer:** private channels (key exchange is TBD), Semaphore polls, phone push, and the rest of what the agent says and does. The demo of happiness with delegation does not need them.
-- The checker reads only a signed ticket from the log to compute that one send. The first slice does not add a general agreement or settlement module.
-
 ## Still open: communication
 
 The log, the envelope, history, kinds, the text cap, delivery, and `LISTEN` / `NOTIFY` are decided above. Still open:
@@ -64,18 +54,4 @@ Polls are deferred. These are still open when that work starts:
 - Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
 - Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
 - An owner session means the operator sees which member submitted which ballot as it arrives. Named, phone-only ballots may be enough for v1 versus the ZK path. The ZK prover, the passkey voting identity, and ballot intake are on the path.
-- [voting.md](voting.md) says "the LightForest admin maintains that tree." The name is stale. The sentence also does not say whether that maintainer is the operator or the group admin. The group admin is who opens the poll. Who maintains the tree is still open.
-
-## Unverified technical items (checklist)
-
-These are checks, not open design questions. Slice 1 depends on the V items. The poll items wait with polls. Nothing here has been run live.
-
-- **V-1.** A new Privy Kernel wallet uses Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. The wrap assumes that. If a new app provisions something else, stop and re-decide.
-- **V-2.** One strict-send round trip: the caller signs the Privy `secp256k1_sign` bytes, the gateway forwards that signature, and Privy returns a signature of the user-op hash. Chat envelopes are not part of this check. They use the speaker's P-256 `sig`, not a Kernel signature.
-- **V-4.** Apple and Google Associated Domains for passkeys on the DealRoom domain. `loginWithPasskey` on a dev build and a real device.
-- **V-5.** The server-side Privy read of a wallet's signer list, including immediately after a removal.
-- **V-6.** The gateway's own bundler and paymaster on Base, through inclusion of one strict-send user operation.
-- **V-7.** `LISTEN` / `NOTIFY` on one dedicated connection, and a revoke or member removal closing streams on a second process.
-- Privy's older "delegated actions" API. We do not use it, so there is nothing to verify.
-- WebAuthn PRF on the passkey, for the voting identity. Deferred with polls.
-- A `SemaphoreReactNative` proof verifying offchain with `verifyProof`. Deferred with polls.
+- Who writes the membership tree is still open: the operator or the group admin. The group admin opens the poll and maintains the member list. [voting.md](voting.md) follows that list and does not say who writes the tree.
