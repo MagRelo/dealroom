@@ -36,10 +36,12 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/008_send_guard.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/009_access.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/011_submission.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
 let hub: NotifyHub;
+let deliverer: Deliverer;
 const delivered: { url: string; body: string }[] = [];
 let poster: Poster = async (url, body) => {
   delivered.push({ url, body });
@@ -51,7 +53,7 @@ before(async () => {
   await db.exec(schema);
   hub = new NotifyHub(db);
   await hub.start();
-  const deliverer = new Deliverer(
+  deliverer = new Deliverer(
     db,
     db,
     { walletForSigner: (signer) => deliveryLookup(signer) },
@@ -62,6 +64,8 @@ before(async () => {
 });
 
 after(async () => {
+  await deliverer.stop();
+  await hub.stop();
   await db.close();
 });
 
@@ -850,10 +854,11 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     const agent = person("send-agent");
     const now = 1_700_000_000;
     const calls: { from: string; to: string; amount: string }[] = [];
+    const userOp = sampleUserOp(alice.wallet);
     const preparer: TransferPreparer = {
       async prepare(input) {
         calls.push(input);
-        return { userOpHash: `0x${"cd".repeat(32)}` };
+        return { userOpHash: `0x${"cd".repeat(32)}`, userOp };
       },
     };
     const sessions = new Map([
@@ -871,9 +876,15 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       app,
     );
     assert.equal(requested.status, 200);
-    const body = (await requested.json()) as { intentId: string; userOpHash: string; authorizationPayload: string };
+    const body = (await requested.json()) as {
+      intentId: string;
+      userOpHash: string;
+      userOp: StoredUserOp;
+      authorizationPayload: string;
+    };
     assert.match(body.intentId, /^snd_[0-9a-f]{16}$/);
     assert.equal(body.userOpHash, `0x${"cd".repeat(32)}`);
+    assert.equal(body.userOp.sender, alice.wallet);
     assert.equal(
       Buffer.from(body.authorizationPayload, "base64").toString("utf8"),
       `${body.userOpHash}:${(now + 300) * 1000}`,
@@ -1065,20 +1076,33 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(await intentStatus(opened.intentId), "pending");
   });
 
-  test("an unknown submission stays submitting and blocks a second send", async () => {
+  test("an unknown submission stays submitting, and a later confirm resubmits the same op", async () => {
     const alice = person("fail-alice");
     const bob = person("fail-bob");
     const agent = person("fail-agent");
     const now = 1_700_002_200;
+    const signature = `0x${"11".repeat(65)}` as Hex;
     let calls = 0;
+    let intentId = "";
     const opened = await openIntent(alice, bob, agent, now, "38", {
+      userOp: sampleUserOp(alice.wallet),
+      userOpSigner: { async signUserOp() { return signature; } },
       submitter: {
-        async submit() {
+        async submit(input) {
           calls += 1;
-          throw new Error("bundler down");
+          const stored = await db.query<{ status: string; user_op_signature: string | null }>(
+            `select status, user_op_signature from dr_send_intents where id = $1`,
+            [intentId],
+          );
+          assert.equal(stored.rows[0]?.status, "submitting");
+          assert.equal(stored.rows[0]?.user_op_signature, signature);
+          assert.equal(input.signature, signature);
+          if (calls === 1) throw new Error("bundler down");
+          return { userOpHash: input.userOpHash };
         },
       },
     });
+    intentId = opened.intentId;
     const path = `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`;
     const denied = await handle(
       agentCall(
@@ -1097,22 +1121,6 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(await intentStatus(opened.intentId), "submitting");
     assert.equal(calls, 1);
 
-    const retry = await handle(
-      agentCall(
-        agent.secret,
-        agent.signer,
-        "POST",
-        path,
-        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
-        now,
-        "34b".padEnd(32, "c"),
-      ),
-      opened.app,
-    );
-    assert.equal(retry.status, 502);
-    assert.equal(await errorCode(retry), "send_unknown");
-    assert.equal(calls, 1);
-
     const again = await handle(
       agentCall(
         agent.secret,
@@ -1127,6 +1135,23 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     );
     assert.equal(again.status, 409);
     assert.equal(await errorCode(again), "intent_pending");
+    assert.equal(calls, 1);
+
+    const retry = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        path,
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
+        now,
+        "34b".padEnd(32, "c"),
+      ),
+      opened.app,
+    );
+    assert.equal(retry.status, 200, await retry.clone().text());
+    assert.equal(calls, 2);
+    assert.equal(await intentStatus(opened.intentId), "submitted");
   });
 
   test("a rejected submission marks the intent failed and a new step 1 is allowed", async () => {
@@ -1254,6 +1279,71 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(await errorCode(expired), "intent_expired");
     assert.equal(calls, 0);
     assert.equal(await intentStatus(opened.intentId), "expired");
+  });
+
+  test("a fresh step 1 works after an unconfirmed intent expires", async () => {
+    const alice = person("retry-alice");
+    const bob = person("retry-bob");
+    const agent = person("retry-agent");
+    const now = 1_700_002_400;
+    const opened = await openIntent(alice, bob, agent, now, "40", {
+      submitter: { async submit() { return { userOpHash: "0x" }; } },
+    });
+    const later = deps(
+      new Map([
+        [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+        [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+      ]),
+      { walletForSigner: async (signer) => (signer === agent.signer ? { wallet: alice.wallet } : null) },
+      now + 301,
+      { preparer: opened.preparer, authorization: opened.authorization, submitter: opened.submitter, pingMs: 30_000 },
+    );
+    const again = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send`,
+        JSON.stringify({ ticketHash: `0x${opened.ticket}` }),
+        now + 301,
+        "41".repeat(16),
+      ),
+      later,
+    );
+    assert.equal(again.status, 200, await again.clone().text());
+    const body = (await again.json()) as { intentId: string };
+    assert.notEqual(body.intentId, opened.intentId);
+    assert.equal(await intentStatus(opened.intentId), "expired");
+    assert.equal(await intentStatus(body.intentId), "pending");
+  });
+
+  test("the same ticket cannot have a second open intent in another room", async () => {
+    const alice = person("rooms-alice");
+    const bob = person("rooms-bob");
+    const agent = person("rooms-agent");
+    const now = 1_700_002_500;
+    const opened = await openIntent(alice, bob, agent, now, "42", {
+      submitter: { async submit() { return { userOpHash: "0x" }; } },
+    });
+    let code = "";
+    try {
+      await db.query(
+        `insert into dr_send_intents (
+           id, ticket_hash, group_id, room, requester_wallet, requester_signer, status, expires_at
+         ) values ($1, $2, $3, 'side', $4, $5, 'pending', to_timestamp($6))`,
+        [
+          "snd_bbbbbbbbbbbbbbbb",
+          `0x${opened.ticket}`,
+          opened.groupId,
+          alice.wallet,
+          agent.signer,
+          now + 300,
+        ],
+      );
+    } catch (error) {
+      code = error !== null && typeof error === "object" && "code" in error ? String(error.code) : "";
+    }
+    assert.equal(code, "23505");
   });
 
   test("an owner records a summary score or one action, and an agent cannot score", async () => {

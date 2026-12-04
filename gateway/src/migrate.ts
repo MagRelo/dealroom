@@ -16,6 +16,7 @@ const FILES = [
   "008_send_guard.sql",
   "009_access.sql",
   "010_grants.sql",
+  "011_submission.sql",
 ];
 
 const connectionString = process.env.DATABASE_URL;
@@ -63,6 +64,7 @@ async function present(client: pg.Client, name: string): Promise<boolean> {
   if (name === "008_send_guard.sql") return regclass(client, "dr_send_intents_open");
   if (name === "009_access.sql") return endpointUrlNullable(client);
   if (name === "010_grants.sql") return privilege(client);
+  if (name === "011_submission.sql") return submission(client);
   return false;
 }
 
@@ -85,6 +87,15 @@ async function endpointUrlNullable(client: pg.Client): Promise<boolean> {
      where table_schema = 'public' and table_name = 'dr_endpoints' and column_name = 'endpoint_url'`,
   );
   return result.rows[0]?.nullable === "YES";
+}
+
+async function submission(client: pg.Client): Promise<boolean> {
+  if (!(await column(client, "dr_send_intents", "user_op_signature"))) return false;
+  const result = await client.query<{ indexdef: string }>(
+    `select indexdef from pg_indexes where schemaname = 'public' and indexname = 'dr_send_intents_open'`,
+  );
+  const definition = result.rows[0]?.indexdef ?? "";
+  return definition.includes("ticket_hash") && !definition.includes("group_id");
 }
 
 async function privilege(client: pg.Client): Promise<boolean> {

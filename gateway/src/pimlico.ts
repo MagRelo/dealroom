@@ -55,19 +55,11 @@ export function pimlicoGateway(options: {
   const submitter: UserOpSubmitter = {
     async submit(input) {
       if (!input.userOp || !input.signature) throw new SubmissionRejected("user op signature is required");
-      try {
-        const userOpHashResult = (await rpc("eth_sendUserOperation", [
-          rpcUserOp(loadUserOp(input.userOp), input.signature),
-          ENTRYPOINT_V07,
-        ])) as string;
-        return { userOpHash: userOpHashResult };
-      } catch (error) {
-        if (error instanceof SubmissionRejected) throw error;
-        if (error instanceof Error && error.message !== "pimlico request failed" && !isTransportError(error)) {
-          throw new SubmissionRejected(error.message);
-        }
-        throw error;
-      }
+      const userOpHashResult = (await rpc("eth_sendUserOperation", [
+        rpcUserOp(loadUserOp(input.userOp), input.signature),
+        ENTRYPOINT_V07,
+      ])) as string;
+      return { userOpHash: userOpHashResult };
     },
     async lookup(userOpHash) {
       try {
@@ -76,7 +68,8 @@ export function pimlicoGateway(options: {
         const known = await rpc("eth_getUserOperationByHash", [userOpHash]);
         if (known !== null && known !== undefined) return "accepted";
         return "unknown";
-      } catch {
+      } catch (error) {
+        if (error instanceof SubmissionRejected) return "rejected";
         return "unknown";
       }
     },
@@ -121,10 +114,6 @@ function rpcUserOp(op: ReturnType<typeof loadUserOp>, signature: Hex): Record<st
         }),
     signature,
   };
-}
-
-function isTransportError(error: Error): boolean {
-  return error.name === "TypeError" || error.message === "fetch failed";
 }
 
 function quantity(value: string): bigint {

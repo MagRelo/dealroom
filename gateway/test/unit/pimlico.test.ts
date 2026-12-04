@@ -4,7 +4,8 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { getAddress, type Hex } from "viem";
 import { ENTRYPOINT_V07, kernelWalletAddress, userOpHash } from "@dealroom/protocol";
 import { pimlicoGateway } from "../../src/pimlico";
-import { loadUserOp, type ChainReader } from "../../src/user-op";
+import { SubmissionRejected } from "../../src/strict-send";
+import { loadUserOp, type ChainReader, type StoredUserOp } from "../../src/user-op";
 
 test("sponsorship is hashed into the quote, and submit sends that operation", async () => {
   const owner = privateKeyToAccount(generatePrivateKey());
@@ -76,4 +77,47 @@ test("sponsorship is hashed into the quote, and submit sends that operation", as
   assert.equal(getAddress(sent.paymaster), getAddress(paymaster));
   assert.equal(calls[2]?.params[1], ENTRYPOINT_V07);
   assert.equal(calls.length, 3);
+});
+
+test("a non-json bundler response stays unknown, and a json-rpc error is a rejection", async () => {
+  const userOp: StoredUserOp = {
+    sender: "0x1111111111111111111111111111111111111111",
+    nonce: "0",
+    callData: "0x",
+    callGasLimit: "1",
+    verificationGasLimit: "1",
+    preVerificationGas: "1",
+    maxFeePerGas: "1",
+    maxPriorityFeePerGas: "1",
+  };
+  let mode: "html" | "rpc" = "html";
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { method: string };
+    if (mode === "html") return new Response("<html>down</html>", { status: 500 });
+    if (body.method === "eth_sendUserOperation" || body.method === "eth_getUserOperationReceipt") {
+      return Response.json({ error: { message: "already known" } });
+    }
+    return Response.json({ result: null });
+  };
+  const { submitter } = pimlicoGateway({
+    apiKey: "test-key",
+    chain: { async code() { return "0x"; }, async nonce() { return 0n; } },
+    ownerFor: async () => userOp.sender,
+    fetch: fetchImpl,
+  });
+  const signature = `0x${"22".repeat(65)}` as Hex;
+  await assert.rejects(
+    () => submitter.submit({ userOpHash: `0x${"ab".repeat(32)}`, userOp, signature }),
+    (error: unknown) => {
+      assert.equal(error instanceof SubmissionRejected, false);
+      return true;
+    },
+  );
+  assert.equal(await submitter.lookup?.(`0x${"ab".repeat(32)}`), "unknown");
+  mode = "rpc";
+  await assert.rejects(
+    () => submitter.submit({ userOpHash: `0x${"ab".repeat(32)}`, userOp, signature }),
+    (error: unknown) => error instanceof SubmissionRejected,
+  );
+  assert.equal(await submitter.lookup?.(`0x${"ab".repeat(32)}`), "rejected");
 });

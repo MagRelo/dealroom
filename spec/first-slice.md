@@ -140,8 +140,9 @@ create table dr_nonces (
 -- Cleanup runs as the owner role, not app_role: delete expired rows daily.
 
 -- Strict-send intents (§9.3). The two-step flow needs a pending record that
--- survives a gateway restart. Status: pending | submitted | failed | expired.
+-- survives a gateway restart. Status: pending | submitting | submitted | failed | expired.
 -- authorization_payload is the canonical Privy request the caller signs.
+-- user_op_signature is stored when confirm claims submitting, before the bundler call.
 -- There is no echo envelope.
 create table dr_send_intents (
   id                       text primary key, -- 'snd_' + 16 lowercase hex (CHOICE)
@@ -153,6 +154,7 @@ create table dr_send_intents (
   status                   text not null default 'pending',
   user_op_hash             text,
   user_op                  jsonb,
+  user_op_signature        text,
   tx_hash                  text,
   authorization_payload    bytea,
   authorization_expiry_ms  bigint,
@@ -378,7 +380,7 @@ slice 1; there is no read-only room type yet.
 | `GET` | `/members/me/agent` | Owner session: read the connected agent record | `{ agentPublicKey, endpointUrl, quorumId } \| null` |
 | `DELETE` | `/members/me/agent` | Owner session: drop the endpoint record. Does not touch Privy — revoke is separate (§7.5) | `{ ok: true }` |
 | `POST` | `/signers/revoke` | Owner session: `{ signer }`. Re-reads Privy; if the key is gone, closes that signer's subscriptions and stops delivery (§7.5) | The current room list, same payload as `GET /rooms` |
-| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, userOpHash, authorizationPayload }`; step 2: `{ userOpHash, txHash? }`; or a refusal (§9.2) |
+| `POST` | `/groups/:g/rooms/:r/strict-send` | Request the checker's strict send (§9) | Step 1: `{ intentId, userOpHash, userOp, authorizationPayload }`; step 2: `{ userOpHash, txHash? }`; or a refusal (§9.2) |
 | `POST` | `/scores` | Owner session records a score (§7.4) | `{ ok: true, id }` |
 
 Groups are minimal by design: the admin is the creator; there is no
@@ -627,8 +629,8 @@ by the group, not by the check. (Verification is social, per the Spitshake
 **Idempotency:** a second request for the same ticket after a successful
 send finds a `submitted` intent and refuses with `ticket_not_accepted`
 (state `Paid`). A `pending` or `submitting` intent refuses with
-`intent_pending`. A partial unique index on `(group_id, room, ticket_hash)`
-for those three statuses is the backstop. The gateway never prepares a
+`intent_pending`. A partial unique index on `ticket_hash` alone, for those
+three statuses, is the backstop in every room. The gateway never prepares a
 second send for one ticket while one of those rows exists. The fold ignores
 a client-posted `paid` action. `Paid` is the submitted intent, not a log row.
 
@@ -662,9 +664,12 @@ authorization payload:
   intent expiry (now + 5 minutes) as unix milliseconds
 
 It stores a `dr_send_intents` row (`status: pending`, those bytes, that
-expiry) and returns `{ intentId, userOpHash, authorizationPayload }`.
-`authorizationPayload` is the base64 of the canonical bytes. No echo
-envelope is built.
+expiry) and returns `{ intentId, userOpHash, userOp, authorizationPayload }`.
+`authorizationPayload` is the base64 of the canonical bytes. `userOp` is the
+quoted operation. Before signing, the caller recomputes `userOpHash` from
+`userOp` and checks that the calldata is `USDC.transfer` to the other party
+for the requester's stake. The gateway still builds the operation; this
+return gives the caller the bytes. No echo envelope is built.
 
 **Step 2 — `POST /groups/:g/rooms/:r/strict-send/:intentId/confirm
 { authorizationSignature }`** (same auth). The signature is Privy's
@@ -692,16 +697,22 @@ Confirm re-runs the fold before it claims the intent. A dispute posted
 inside the five-minute window leaves the intent `pending` and refuses with
 `ticket_not_accepted`.
 
-**Failure handling.** A bad agent signature stays `pending`. Confirm claims
-the intent with one update, `pending` → `submitting`, and only that winner
-signs and submits. A Privy rejection, or a bundler response that refuses the
-operation, marks the intent `failed`; nothing new is submitted, and a fresh
-step 1 is allowed. A timeout or any other unknown outcome leaves
-`submitting`. A later confirm looks the user operation up by the stored
-`userOpHash` and does not sign a new one. `accepted` becomes `submitted`.
-`rejected` becomes `failed`. `unknown` stays `submitting` and returns
-`send_unknown`. An intent expires after 5 minutes unconfirmed (`expired`);
-a fresh step 1 is required. A `submitting` intent does not expire. A repeat
+**Failure handling.** A bad agent signature stays `pending`. Confirm signs
+the quoted user operation, then claims the intent with one update,
+`pending` → `submitting`, storing that signature, and only that winner
+submits. A Privy rejection marks the intent `failed` and does not submit.
+A bundler JSON-RPC error that refuses the operation marks the intent
+`failed`, and a fresh step 1 is allowed. A timeout, a non-JSON response, or
+any other unknown outcome leaves `submitting` and returns `send_unknown`.
+A later confirm looks the user operation up by the stored `userOpHash` and
+does not sign a new one. `accepted` becomes `submitted`. A JSON-RPC error
+on that lookup becomes `failed`. `unknown` resubmits the stored signed
+operation. The same hash is idempotent at the bundler, so this does not
+create a second nonce. If `submitting` has no stored signature, the
+operation was never sent and the intent becomes `failed`. Step 1 marks that
+ticket's stale `pending` rows `expired` before it inserts, in the same
+transaction, so an unconfirmed intent older than five minutes does not
+block a fresh step 1. A `submitting` intent does not expire. A repeat
 confirm of a `submitted` intent returns the same `userOpHash` and does not
 sign or submit again.
 
@@ -716,10 +727,10 @@ finds `status = submitted` and refuses with `ticket_not_accepted` (state
 `Paid`). The fold does not treat a client-posted `paid` action, or a
 `kind: "strict-send"` row, as payment. Inclusion is not required before
 `submitted`: the bundler accepting the operation is the record in this
-slice. A dropped operation stays `submitting` until a lookup says it was
-rejected, so a second send cannot start while the outcome is unknown. A
-log receipt that can be scored comes back only when it can be written
-without the app holding a key.
+slice. A dropped operation stays `submitting`. Lookup or a resubmit of the
+same signed operation resolves it, so a second send cannot start while the
+outcome is unknown. A log receipt that can be scored comes back only when
+it can be written without the app holding a key.
 
 ### 9.5 The fold (gateway, not `protocol/`)
 

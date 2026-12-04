@@ -9,7 +9,7 @@ const BATCH = 500;
 export const PING_MS = 25_000;
 
 export type Listener = {
-  listen(channel: string, onPayload: (payload: string) => void): Promise<unknown>;
+  listen(channel: string, onPayload: (payload: string) => void): Promise<(() => Promise<void> | void) | void>;
   onReconnect?(callback: () => void): void;
 };
 
@@ -26,25 +26,26 @@ type Sub = {
 export class NotifyHub {
   private readonly rooms = new Map<string, Set<Sub>>();
   private readonly signers = new Map<string, Set<Sub>>();
+  private readonly stops: Array<() => Promise<void> | void> = [];
 
   constructor(private listener: Listener) {}
 
   async start(): Promise<void> {
-    await this.listener.listen("dr", (payload) => {
+    await this.keep("dr", (payload) => {
       const note = parse(payload);
       const groupId = note?.g;
       const room = note?.r;
       if (typeof groupId !== "string" || typeof room !== "string") return;
       this.wakeRoom(groupId, room);
     });
-    await this.listener.listen("dr_revoke", (payload) => {
+    await this.keep("dr_revoke", (payload) => {
       const signer = parse(payload)?.signer;
       if (typeof signer !== "string") return;
       const set = this.signers.get(signer);
       if (!set) return;
       for (const sub of [...set]) sub.revoke();
     });
-    await this.listener.listen("dr_member", (payload) => {
+    await this.keep("dr_member", (payload) => {
       const note = parse(payload);
       if (typeof note?.wallet !== "string" || typeof note.groupId !== "string") return;
       for (const set of this.signers.values()) {
@@ -58,6 +59,16 @@ export class NotifyHub {
         for (const sub of [...set]) sub.wake();
       }
     });
+  }
+
+  async stop(): Promise<void> {
+    const stops = this.stops.splice(0);
+    for (const stop of stops) await stop();
+  }
+
+  private async keep(channel: string, onPayload: (payload: string) => void): Promise<void> {
+    const stop = await this.listener.listen(channel, onPayload);
+    if (typeof stop === "function") this.stops.push(stop);
   }
 
   subscribe(input: {
@@ -274,6 +285,7 @@ function pause(ms: number, gate: Gate): Promise<"wake" | "revoke" | "remove" | "
       gate.cancelWait();
       finish("ping");
     }, ms);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) timer.unref();
     void gate.wait().then((reason) => {
       if (reason === "drop") return;
       finish(reason);

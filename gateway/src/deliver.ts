@@ -22,8 +22,10 @@ export class Deliverer {
   private readonly pending = new Map<string, Job>();
   private readonly timeoutMs: number;
   private readonly clock: () => Date;
+  private readonly stops: Array<() => Promise<void> | void> = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
+  private stopped = false;
 
   constructor(
     private listener: Listener,
@@ -37,13 +39,25 @@ export class Deliverer {
   }
 
   async start(): Promise<void> {
-    await this.listener.listen("dr", (payload) => {
+    const stop = await this.listener.listen("dr", (payload) => {
       const note = parse(payload);
       const seq = Number(note?.s);
       if (typeof note?.g !== "string" || typeof note?.r !== "string" || !Number.isInteger(seq) || seq < 1) return;
       this.enqueue(note.g, note.r, seq);
     });
+    if (typeof stop === "function") this.stops.push(stop);
     this.listener.onReconnect?.(() => this.catchUp());
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.pending.clear();
+    const stops = this.stops.splice(0);
+    for (const stop of stops) await stop();
   }
 
   private enqueue(groupId: string, room: string, seq: number): void {
@@ -61,7 +75,7 @@ export class Deliverer {
   }
 
   private schedule(): void {
-    if (this.timer !== null) return;
+    if (this.stopped || this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.drain();
@@ -69,7 +83,7 @@ export class Deliverer {
   }
 
   private async drain(): Promise<void> {
-    if (this.running) return;
+    if (this.running || this.stopped) return;
     this.running = true;
     try {
       while (this.pending.size > 0) {
@@ -90,7 +104,7 @@ export class Deliverer {
       // A failed pass keeps the unfinished rooms. The next notification runs them.
     } finally {
       this.running = false;
-      if (this.pending.size > 0) this.schedule();
+      if (!this.stopped && this.pending.size > 0) this.schedule();
     }
   }
 

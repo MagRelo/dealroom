@@ -56,7 +56,7 @@ export type StrictSendResult = {
 };
 
 export async function openStrictSend(
-  sql: Queryable,
+  sql: Sql & Queryable,
   input: {
     groupId: string;
     room: string;
@@ -102,22 +102,9 @@ export async function openStrictSend(
   const role = wallet === folded.partyA ? "A" : wallet === folded.partyB ? "B" : null;
   if (role === null) return refuse(403, "not_a_party", "caller is not a party to the ticket");
 
-  const pending = await sql.query(
-    `select 1 from dr_send_intents
-     where ticket_hash = $1 and group_id = $2 and room = $3
-       and (
-         status = 'submitting'
-         or (status = 'pending' and expires_at > to_timestamp($4))
-       )`,
-    [`0x${ticket}`, input.groupId, input.room, input.now],
-  );
-  if (pending.rows.length > 0) return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
-  const sent = await sql.query(
-    `select 1 from dr_send_intents
-     where ticket_hash = $1 and group_id = $2 and room = $3 and status = 'submitted'`,
-    [`0x${ticket}`, input.groupId, input.room],
-  );
-  if (sent.rows.length > 0) return refuse(409, "ticket_not_accepted", "fold state is Paid", "Paid");
+  const open = await blockingIntent(sql, `0x${ticket}`, input.now);
+  if (open === "submitted") return refuse(409, "ticket_not_accepted", "fold state is Paid", "Paid");
+  if (open === "pending") return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
   if (!input.preparer || !input.authorization) return refuse(503, "not_configured", "strict send is not configured");
 
   const amount = role === "A" ? folded.partyAAmount : folded.partyBAmount;
@@ -133,29 +120,39 @@ export async function openStrictSend(
 
   const intentId = newIntentId();
   try {
-    await sql.query(
-      `insert into dr_send_intents (
-         id, ticket_hash, group_id, room, requester_wallet, requester_signer,
-         status, user_op_hash, user_op, expires_at, authorization_payload, authorization_expiry_ms
-       ) values (
-         $1, $2, $3, $4, $5, $6, 'pending', $7, $8::jsonb, to_timestamp($9), decode($10, 'hex'), $11
-       )`,
-      [
-        intentId,
-        `0x${ticket}`,
-        input.groupId,
-        input.room,
-        wallet,
-        input.signer,
-        prepared.userOpHash,
-        prepared.userOp === undefined ? null : JSON.stringify(prepared.userOp),
-        input.now + INTENT_TTL_SECONDS,
-        Buffer.from(payload).toString("hex"),
-        expiresAtMs,
-      ],
-    );
+    await sql.transaction(async (tx) => {
+      await tx.query(
+        `update dr_send_intents
+         set status = 'expired'
+         where ticket_hash = $1 and status = 'pending' and expires_at <= to_timestamp($2)`,
+        [`0x${ticket}`, input.now],
+      );
+      await tx.query(
+        `insert into dr_send_intents (
+           id, ticket_hash, group_id, room, requester_wallet, requester_signer,
+           status, user_op_hash, user_op, expires_at, authorization_payload, authorization_expiry_ms
+         ) values (
+           $1, $2, $3, $4, $5, $6, 'pending', $7, $8::jsonb, to_timestamp($9), decode($10, 'hex'), $11
+         )`,
+        [
+          intentId,
+          `0x${ticket}`,
+          input.groupId,
+          input.room,
+          wallet,
+          input.signer,
+          prepared.userOpHash,
+          prepared.userOp === undefined ? null : JSON.stringify(prepared.userOp),
+          input.now + INTENT_TTL_SECONDS,
+          Buffer.from(payload).toString("hex"),
+          expiresAtMs,
+        ],
+      );
+    });
   } catch (error) {
     if (isUniqueViolation(error)) {
+      const blocked = await blockingIntent(sql, `0x${ticket}`, input.now);
+      if (blocked === "submitted") return refuse(409, "ticket_not_accepted", "fold state is Paid", "Paid");
       return refuse(409, "intent_pending", "a strict send for this ticket is already pending");
     }
     throw error;
@@ -165,6 +162,7 @@ export async function openStrictSend(
     body: {
       intentId,
       userOpHash: prepared.userOpHash,
+      ...(prepared.userOp === undefined ? {} : { userOp: prepared.userOp }),
       authorizationPayload: Buffer.from(payload).toString("base64"),
     },
   };
@@ -180,6 +178,7 @@ type IntentRow = {
   requester_signer: string;
   user_op_hash: string | null;
   user_op: unknown;
+  user_op_signature: string | null;
   tx_hash: string | null;
   authorization_payload: string | null;
   authorization_expiry_ms: number | string | null;
@@ -252,16 +251,6 @@ async function confirmLoaded(
   const folded = await foldStillAccepted(sql, intent, input.now);
   if (folded) return folded;
 
-  const claimed = await sql.query(
-    `update dr_send_intents set status = 'submitting' where id = $1 and status = 'pending' returning id`,
-    [intent.id],
-  );
-  if (claimed.rows.length === 0) {
-    const again = await loadIntent(sql, intent.id, input.groupId, input.room, input.now);
-    if (!again) return refuse(404, "unknown_intent", "strict send was not found");
-    return confirmLoaded(sql, input, again);
-  }
-
   let signature: Hex | undefined;
   if (userOp && input.userOpSigner) {
     try {
@@ -273,10 +262,23 @@ async function confirmLoaded(
         requestExpiryMs,
       });
     } catch {
-      await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intent.id]);
+      const failed = await sql.query(
+        `update dr_send_intents set status = 'failed' where id = $1 and status = 'pending' returning id`,
+        [intent.id],
+      );
+      if (failed.rows.length === 0) return reloadConfirm(sql, input, intent);
       return refuse(502, "sign_failed", "user op signature failed");
     }
   }
+
+  const claimed = await sql.query(
+    `update dr_send_intents
+     set status = 'submitting', user_op_signature = $2
+     where id = $1 and status = 'pending'
+     returning id`,
+    [intent.id, signature ?? null],
+  );
+  if (claimed.rows.length === 0) return reloadConfirm(sql, input, intent);
   return finishSubmit(sql, input.submitter, intent, userOp, signature);
 }
 
@@ -289,11 +291,11 @@ async function resumeSubmission(
   const hash = intent.user_op_hash ?? "";
   const looked = input.submitter.lookup ? await input.submitter.lookup(hash) : "unknown";
   if (looked === "accepted") return markSubmitted(sql, intent, { userOpHash: hash, ...(intent.tx_hash ? { txHash: intent.tx_hash } : {}) });
-  if (looked === "rejected") {
-    await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intent.id]);
-    return refuse(502, "send_failed", "submission failed");
-  }
-  return refuse(502, "send_unknown", "submission outcome is unknown");
+  if (looked === "rejected") return markFailed(sql, intent.id);
+  const userOp = storedUserOp(intent.user_op);
+  const signature = intent.user_op_signature;
+  if (!userOp || !signature) return markFailed(sql, intent.id);
+  return finishSubmit(sql, input.submitter, intent, userOp, signature as Hex);
 }
 
 async function finishSubmit(
@@ -338,7 +340,8 @@ async function loadIntent(
   now: number,
 ): Promise<IntentRow | undefined> {
   const found = await sql.query<IntentRow>(
-    `select id, status, ticket_hash, group_id, room, requester_wallet, requester_signer, user_op_hash, user_op, tx_hash,
+    `select id, status, ticket_hash, group_id, room, requester_wallet, requester_signer,
+            user_op_hash, user_op, user_op_signature, tx_hash,
             encode(authorization_payload, 'hex') as authorization_payload,
             authorization_expiry_ms,
             expires_at <= to_timestamp($4) as expired
@@ -428,6 +431,46 @@ function toMessage(row: { seq: number | string; wallet: string | null; envelope:
     to: record.to,
     question: record.question,
   };
+}
+
+async function blockingIntent(sql: Queryable, ticketHash: string, now: number): Promise<"submitted" | "pending" | null> {
+  const open = await sql.query<{ status: string }>(
+    `select status from dr_send_intents
+     where ticket_hash = $1
+       and (
+         status in ('submitting', 'submitted')
+         or (status = 'pending' and expires_at > to_timestamp($2))
+       )`,
+    [ticketHash, now],
+  );
+  if (open.rows.some((row) => row.status === "submitted")) return "submitted";
+  if (open.rows.length > 0) return "pending";
+  return null;
+}
+
+async function reloadConfirm(
+  sql: Sql & Queryable,
+  input: {
+    groupId: string;
+    room: string;
+    wallet: string;
+    signer: string;
+    kind: "owner" | "agent";
+    body: string;
+    now: number;
+    userOpSigner?: UserOpSigner;
+    submitter?: UserOpSubmitter;
+  },
+  intent: IntentRow,
+): Promise<StrictSendResult> {
+  const again = await loadIntent(sql, intent.id, input.groupId, input.room, input.now);
+  if (!again) return refuse(404, "unknown_intent", "strict send was not found");
+  return confirmLoaded(sql, input, again);
+}
+
+async function markFailed(sql: Queryable, intentId: string): Promise<StrictSendResult> {
+  await sql.query(`update dr_send_intents set status = 'failed' where id = $1 and status = 'submitting'`, [intentId]);
+  return refuse(502, "send_failed", "submission failed");
 }
 
 function refuse(status: number, code: string, message: string, state?: string): StrictSendResult {
