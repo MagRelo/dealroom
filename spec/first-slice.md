@@ -10,7 +10,7 @@ stale-name sweep only.
 **Scope — the "Build first" slice only** (`docs/open-questions.md`, "To build with"):
 the Postgres log, envelopes (including required `sig`), auth, append / read /
 subscribe, Privy signer add and revoke, a phone plus one agent posting in a group room,
-and the checker's strict send. The send is not echoed onto the log.
+and the checker's strict send. After the transfer succeeds, the gateway appends one send receipt signed by its own key. The intent row remains the record of the send.
 
 **Deferred — do not build in this slice:** private channels (key exchange TBD),
 Semaphore polls (ballot ingest, nullifiers, poll rooms, prover), and the rest of the
@@ -61,8 +61,8 @@ create table dr_messages (
   seq        bigserial primary key,
   group_id   text not null,
   room       text not null,
-  wallet     text,                   -- member smart wallet; null only for a future
-                                     -- gateway poll write (deferred: always set in slice 1)
+  wallet     text,                   -- member smart wallet; null on a gateway
+                                     -- send receipt (poll writes stay deferred)
   signer     text not null,          -- this speaker's own id: phone session speaker id,
                                      -- agent P-256 public key hex, or gateway speaker id
   signer_seq bigint not null,        -- this signer's sequence number in this room, from 1
@@ -229,8 +229,8 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
 | `v` | integer | `1`. Readers reject any other `v`. |
 | `groupId` | string | `grp_…` id from `dr_groups`. |
 | `room` | string | Group room `main`; direct room `dm:<a>:<b>` where `a, b` are the two member wallets, lowercase hex, sorted lexicographically (**CHOICE** — naming rule; the design doc fixes only that direct rooms are "named from the two smart wallet addresses in a canonical order"). |
-| `wallet` | string | Member's Kernel smart wallet, lowercase hex. Always present in slice 1 (gateway poll writes are deferred). |
-| `signer` | string | The speaker's own id, never a role name, never the literal `"owner"`. Phone: that session's speaker id. Agent: its P-256 public key hex. |
+| `wallet` | string | Member's Kernel smart wallet, lowercase hex. Present on a member envelope. Absent on a gateway send receipt. |
+| `signer` | string | The speaker's own id, never a role name, never the literal `"owner"`. Phone: that session's speaker id. Agent: its P-256 public key hex. Gateway send receipt: the gateway's uncompressed P-256 public key. |
 | `signerSeq` | integer | This signer's next sequence number in this room, from 1, no gaps. |
 | `prevSelf` | string \| null | Hex of this signer's previous envelope hash in this room; `null` on the first. |
 | `seen` | string[] | Latest envelope hashes this signer had seen in the room, 0x-prefixed lowercase hex, most recent first, capped at 16 entries (**CHOICE** — the design doc does not cap it; 16 bounds the field while keeping the causal DAG useful in small groups). May be empty on the first envelope. |
@@ -250,9 +250,9 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
   it. `prevSelf` and `seen` entries are the same 0x-hex rendering.
 - **Numbers:** `signerSeq` and `v` are JSON integers. JCS handles them; do
   not send them as strings.
-- **Null vs absent:** `prevSelf: null` on a first envelope; `wallet` is never
-  null in slice 1. A missing required field is a malformed envelope, not a
-  null.
+- **Null vs absent:** `prevSelf: null` on a first envelope. A member envelope
+  includes `wallet`. A gateway send receipt omits it. A missing required
+  field is a malformed envelope, not a null.
 
 ### 3.3 Signatures
 
@@ -272,7 +272,10 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
     refresh. A fresh install generates a fresh speaker key, which starts a
     fresh chain — that is correct behaviour, not a bug: a new speaker id is
     a new speaker.
-  - The gateway's own speaker id (for future poll writes) is out of slice.
+  - Gateway: `signer` is the gateway's uncompressed P-256 public key, verified
+    the same way as a phone or an agent. `GET /gateway` returns `{ signer }`.
+    Slice 1 uses that key to sign a send receipt (§9.4). A client post with
+    that signer is `reserved_signer`. Poll rooms stay deferred.
 - **The smart wallet does not sign the envelope.** A Kernel signature over
   an envelope hash would be an ERC-1271 signature of that hash. An agent
   cannot produce one unless the gateway asks Privy to sign a digest, and a
@@ -287,13 +290,16 @@ One envelope per post. `v` is the envelope version; slice 1 uses `v: 1`.
 ### 3.4 `body` kinds (slice 1)
 
 The log does not interpret `body`, but clients need shared kind names.
-Kind names are **CHOICE**. `strict-send` is not one of them in this slice:
-the send is an intent, and a client-posted body of that kind is not a payment.
+Kind names are **CHOICE**. `strict-send` is not one of them: the send is an
+intent, and a client-posted body of that kind is not a payment. `send-receipt`
+is written only by the gateway, after the user-op receipt says the transfer
+succeeded.
 
 | `kind` | Body shape | Fallback |
 | --- | --- | --- |
 | `chat` | `{ kind: "chat", text: string, replyTo?: <hash> }` | `text` itself |
 | `status` | `{ kind: "status", text: string }` — a "who's in / who's done" line. `wallet` is the member the line is about; `signer` is who posted it. | `text` itself |
+| `send-receipt` | `{ kind: "send-receipt", ticketHash, amount, counterparty, userOpHash, intentId, txHash }` — gateway only. Amount and counterparty are the requester's stake and the other party. The fold does not treat this kind as payment. | the kind name |
 
 **Text cap (CHOICE):** `body.text` is capped at 2000 characters, adopting
 Cut's cap (design doc: "LightForest should use a comparable text cap").
@@ -331,7 +337,8 @@ the append; no row is inserted.
 
 | # | Check | Failure code | HTTP |
 | --- | --- | --- | --- |
-| 0 | Envelope parses; `v === 1`; required fields present and typed; `body` is an object; `ts` parses as ISO-8601 | `invalid_envelope` | 400 |
+| 0 | Envelope parses; `v === 1`; required fields present and typed; `body` is an object; `ts` parses as ISO-8601. Shape allows a missing `wallet`. A member append still requires one | `invalid_envelope` | 400 |
+| 0b | `signer` is not the gateway public key. Only the gateway's own append writes that signer | `reserved_signer` | 403 |
 | 1 | `sig` is present and is a valid P-256 signature by `signer` over the envelope hash | `missing_sig` / `invalid_sig` | 400 |
 | 2 | `signer` is the credential that just authenticated, and `wallet` is the wallet that credential controls. A phone session may only set `signer` to its own speaker id; an agent key only to its own public key | `wrong_signer` | 403 |
 | 3 | `wallet` is a member of the group, and the room is one that wallet can write (group room: member; direct room: wallet is one of the two) | `not_member` / `unknown_room` | 403 / 404 |
@@ -361,13 +368,15 @@ listed) and `forbidden` (403, credential valid but not allowed to do this).
 
 Base: `https://<gateway>/`. JSON everywhere unless noted (SSE is
 `text/event-stream`). Every call requires auth (§5.3) and a membership check
-(the wallet must be on the group's member list). Poll rooms do not exist in
-slice 1; there is no read-only room type yet.
+(the wallet must be on the group's member list), except `GET /gateway`, which
+publishes the gateway speaker id and takes no credential. Poll rooms do not
+exist in slice 1; there is no read-only room type yet.
 
 ### 5.1 Endpoints
 
 | Method | Path | Purpose | Returns |
 | --- | --- | --- | --- |
+| `GET` | `/gateway` | The gateway speaker id. No auth. `503 not_configured` when `GATEWAY_SIGNER_KEY` is unset | `{ signer }` |
 | `GET` | `/rooms` | Rooms this member can read, after auth | `{ rooms: [{ groupId, room, kind: "group" \| "direct", members: [wallet…], head: { seq, hash } }] }` — `head` in the list is a **CHOICE** (cheap, saves a round trip per room) |
 | `POST` | `/groups` | Owner session creates a group; creator becomes admin | `{ groupId, adminWallet }` |
 | `POST` | `/groups/:g/members` | Admin adds a member `{ wallet }` | `{ groupId, wallet }` |
@@ -567,6 +576,9 @@ minimal; the demo judges the agent, not the UI.
   to `POST /scores` (`{ score, signer?, room?, signerSeq? }`).
 - The score does not authorize, block, delay, or unwind anything. The
   gateway stores it and never reads it back into an action.
+- A citation whose `signer` is the gateway key is refused (`invalid_query`).
+  A send receipt is a fact about the transfer, not that member's speech.
+  A summary score, which cites no signer, is unchanged.
 
 ### 7.5 Revoke
 
@@ -716,21 +728,35 @@ block a fresh step 1. A `submitting` intent does not expire. A repeat
 confirm of a `submitted` intent returns the same `userOpHash` and does not
 sign or submit again.
 
-### 9.4 No log echo
+### 9.4 Send receipt
 
-The gateway does not append a `strict-send` envelope. That row needed a
-wallet signature over an envelope hash, which is a second Privy RPC the
-gateway was authorizing with its own key. It also fixed `signerSeq` before
-submit, so the row could fail to land after the money moved. Both are out
-of this change. The intent row is the record of the send. A second request
-finds `status = submitted` and refuses with `ticket_not_accepted` (state
-`Paid`). The fold does not treat a client-posted `paid` action, or a
-`kind: "strict-send"` row, as payment. Inclusion is not required before
-`submitted`: the bundler accepting the operation is the record in this
-slice. A dropped operation stays `submitting`. Lookup or a resubmit of the
-same signed operation resolves it, so a second send cannot start while the
-outcome is unknown. A log receipt that can be scored comes back only when
-it can be written without the app holding a key.
+The gateway does not append a `strict-send` envelope, and a client cannot
+post one that counts as payment. The intent row is the record of the send.
+A second request finds `status = submitted` and refuses with
+`ticket_not_accepted` (state `Paid`). The fold does not treat a
+client-posted `paid` action, a `kind: "strict-send"` row, or a
+`send-receipt` as payment.
+
+`submitted` means the bundler accepted the operation. Confirm returns then.
+It does not wait for inclusion, and a receipt lookup that fails does not
+change the intent. A dropped operation stays `submitting`. Lookup or a
+resubmit of the same signed operation resolves it, so a second send cannot
+start while the outcome is unknown.
+
+After accept, the gateway asks `eth_getUserOperationReceipt` for `submitted`
+intents that have no transaction hash yet. It appends one `send-receipt`
+only when that receipt says the transfer succeeded (`success: true` and a
+transaction hash), and stores that hash on the intent. A revert, a dropped
+operation, or a hash the bundler merely knows does not post one. A second
+check does not post another.
+
+The receipt's `signer` is the gateway public key from `GATEWAY_SIGNER_KEY`.
+`wallet` is omitted. `signerSeq` and `prevSelf` are that signer's own chain
+in the room, starting at 1 with `prevSelf: null`. The body is
+`{ kind: "send-receipt", ticketHash, amount, counterparty, userOpHash, intentId, txHash }`.
+Amount and counterparty come from the folded ticket for the requester.
+`GET /gateway` returns `{ signer }`. When the key is unset, the receipt is
+skipped and the payment still succeeds. Poll rooms stay deferred.
 
 ### 9.5 The fold (gateway, not `protocol/`)
 
@@ -801,11 +827,11 @@ there is nothing to verify.
 | D-6 | Phone speaker key type | Dedicated P-256 device key in SecureStore, one per install; speaker id = its public key hex | §3.3 |
 | D-7 | `seen` size | Cap 16 entries, most recent first | §3.1 |
 | D-8 | Room naming | Group room `main`; direct room `dm:<a>:<b>`, wallets lowercase hex, sorted | §3.1 |
-| D-9 | `body` kind names | `chat` `{ kind, text, replyTo? }`, `status` `{ kind, text }`; fallback is the text itself. No `strict-send` kind | §3.4 |
+| D-9 | `body` kind names | `chat` `{ kind, text, replyTo? }`, `status` `{ kind, text }`; fallback is the text itself. No `strict-send` kind. `send-receipt` is gateway-only, after the transfer succeeds | §3.4, §9.4 |
 | D-10 | Fold version for the checker (docs say 0.11, repo has 0.12) | Pin Spitshake **0.12** (`MagRelo/spitshake` `spec/0.12.md`); fold vendored into `gateway/src/spitshake-fold.ts`; test vector ref `5bc2e4902192` must pass | §9.5 |
 | D-11 | Table name | `dr_messages` (renames the sketch's `lf_messages`); same for `dr_groups`, `dr_members`, `dr_endpoints`, `dr_scores`, `dr_nonces`, `dr_send_intents` | §2.1 |
 | D-12 | Revoke reaching every gateway process | `pg_notify('dr_revoke', …)` on revoke; every process closes that signer's streams; per-flush Privy re-check as backstop | §5.2, §5.4 |
-| D-13 | Whether the strict send is echoed onto the log | No echo in this slice. The intent holds `userOpHash` and `txHash` when the bundler returns one. A log receipt waits until it does not need an app key | §9.4 |
+| D-13 | Whether the strict send is echoed onto the log | The intent row is the record of the send. After the user-op receipt says the transfer succeeded, the gateway appends one `send-receipt` signed by its own key. Bundler acceptance is not that message. Poll rooms stay deferred | §9.4 |
 | D-14 | Group id format | `grp_` + 16 lowercase hex, server-generated | §2.1 |
 
 ---
@@ -822,8 +848,9 @@ Run the walkthrough (`docs/walkthrough.md`) end to end with two members
    chains have no gaps; a tampered envelope is rejected at append.
 4. The agent asks for a strict send on a signed test ticket; the checker
    passes; the agent signs the Privy request with its own key; the user op
-   lands on Base; no `strict-send` envelope is appended; a second request
-   for the same ticket is refused (`Paid`).
+   lands on Base; the intent row records the send; after the user-op receipt
+   succeeds, the gateway appends one `send-receipt`; a second request for
+   the same ticket is refused (`Paid`).
 5. A scores the agent's actions (per-nonce) and the summary; scores are
    stored; the words reach the agent endpoint.
 6. A revokes the agent: the key is gone from Privy, delivery stops, the

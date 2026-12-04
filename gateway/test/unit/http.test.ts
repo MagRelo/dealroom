@@ -12,15 +12,18 @@ import {
   KERNEL_DOMAIN_NAME,
   KERNEL_DOMAIN_VERSION,
   envelopeHash,
+  envelopeSigValid,
   kernelWalletAddress,
   signAgentRequest,
   wrapKernelSignature,
 } from "@dealroom/protocol";
+import { gatewaySigner, type GatewaySigner } from "../../src/gateway-signer";
 import { handle, type HttpDeps } from "../../src/http";
+import { settleReceipts } from "../../src/receipt";
 import { type SignerDirectory } from "../../src/auth";
 import { Deliverer, type Poster } from "../../src/deliver";
 import { type QuorumSource } from "../../src/quorum";
-import { SubmissionRejected, type AuthorizationSource, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
+import { SubmissionRejected, type AuthorizationSource, type PaymentReceipt, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
 import { type StoredUserOp } from "../../src/user-op";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
 import { NotifyHub } from "../../src/subscribe";
@@ -112,6 +115,7 @@ function deps(
     authorization?: AuthorizationSource;
     userOpSigner?: UserOpSigner;
     submitter?: UserOpSubmitter;
+    gateway?: GatewaySigner;
   },
 ): HttpDeps {
   return {
@@ -130,6 +134,7 @@ function deps(
     ...(options?.authorization === undefined ? {} : { authorization: options.authorization }),
     ...(options?.userOpSigner === undefined ? {} : { userOpSigner: options.userOpSigner }),
     ...(options?.submitter === undefined ? {} : { submitter: options.submitter }),
+    ...(options?.gateway === undefined ? {} : { gateway: options.gateway }),
   };
 }
 
@@ -1047,6 +1052,122 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(refusal.error.code, "ticket_not_accepted");
     assert.equal(refusal.error.state, "Paid");
     assert.equal(prepares.n, 1);
+    const receipts = await db.query(
+      `select 1 from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'send-receipt'`,
+      [opened.groupId],
+    );
+    assert.equal(receipts.rows.length, 0);
+  });
+
+  test("a receipt is posted only after the transfer succeeds", async () => {
+    const alice = person("receipt-alice");
+    const bob = person("receipt-bob");
+    const agent = person("receipt-agent");
+    const now = 1_700_002_050;
+    const gateway = gatewaySigner(toHex(p256.utils.randomPrivateKey()));
+    let payment: PaymentReceipt = { outcome: "pending" };
+    const opened = await openIntent(alice, bob, agent, now, "3c", {
+      submitter: {
+        async submit(input) {
+          return { userOpHash: input.userOpHash };
+        },
+        async payment() {
+          return payment;
+        },
+      },
+    });
+    const confirmed = await handle(
+      agentCall(
+        agent.secret,
+        agent.signer,
+        "POST",
+        `/groups/${opened.groupId}/rooms/main/strict-send/${opened.intentId}/confirm`,
+        JSON.stringify({ authorizationSignature: authorize(agent.secret, opened.authorizationPayload) }),
+        now,
+        "3d".padEnd(32, "a"),
+      ),
+      opened.app,
+    );
+    assert.equal(confirmed.status, 200, await confirmed.clone().text());
+    assert.equal(((await confirmed.json()) as { userOpHash: string }).userOpHash, `0x${"ce".repeat(32)}`);
+    assert.equal(await receiptCount(opened.groupId), 0);
+    await settleReceipts(db, {
+      payment: async () => {
+        throw new Error("bundler down");
+      },
+      gateway,
+      now: new Date(now * 1000),
+    });
+    assert.equal(await intentStatus(opened.intentId), "submitted");
+    assert.equal(await receiptCount(opened.groupId), 0);
+
+    payment = { outcome: "reverted" };
+    await settleReceipts(db, { payment: () => opened.submitter.payment!("0x"), gateway, now: new Date(now * 1000) });
+    assert.equal(await receiptCount(opened.groupId), 0);
+    assert.equal(await intentStatus(opened.intentId), "submitted");
+
+    const txHash = `0x${"ab".repeat(32)}`;
+    payment = { outcome: "succeeded", txHash };
+    const check = { payment: () => opened.submitter.payment!("0x"), gateway, now: new Date(now * 1000) };
+    await settleReceipts(db, check);
+    await settleReceipts(db, check);
+    assert.equal(await receiptCount(opened.groupId), 1);
+    const row = await db.query<{ wallet: string | null; signer: string; signer_seq: number | string; envelope: unknown }>(
+      `select wallet, signer, signer_seq, envelope
+       from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'send-receipt'`,
+      [opened.groupId],
+    );
+    const stored = row.rows[0];
+    assert.equal(stored?.wallet, null);
+    assert.equal(stored?.signer, gateway.signer);
+    assert.equal(Number(stored?.signer_seq), 1);
+    const envelope = typeof stored?.envelope === "string" ? JSON.parse(stored.envelope) : stored?.envelope;
+    assert.equal("wallet" in envelope, false);
+    assert.equal(envelope.prevSelf, null);
+    assert.equal(envelopeSigValid(envelopeHash(envelope), envelope.sig, gateway.signer), true);
+    assert.deepEqual(envelope.body, {
+      kind: "send-receipt",
+      ticketHash: `0x${opened.ticket}`,
+      amount: "1000000",
+      counterparty: bob.wallet,
+      userOpHash: `0x${"ce".repeat(32)}`,
+      intentId: opened.intentId,
+      txHash,
+    });
+    assert.equal(await intentStatus(opened.intentId), "submitted");
+  });
+
+  test("a client cannot post or score as the gateway", async () => {
+    const alice = person("gw-alice");
+    const gateway = gatewaySigner(toHex(p256.utils.randomPrivateKey()));
+    const now = 1_700_002_080;
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const app = deps(sessions, { walletForSigner: async () => null }, now, { gateway, pingMs: 30_000 });
+    const missing = await handle(new Request("http://gateway/gateway"), deps(sessions, { walletForSigner: async () => null }));
+    assert.equal(missing.status, 503);
+    assert.equal(await errorCode(missing), "not_configured");
+    const published = await handle(new Request("http://gateway/gateway"), app);
+    assert.equal(published.status, 200);
+    assert.equal(((await published.json()) as { signer: string }).signer, gateway.signer);
+
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    const forged = await envelope(alice, groupId, 1, null);
+    forged.signer = gateway.signer;
+    forged.sig = gateway.sign(envelopeHash(forged));
+    const posted = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(forged)),
+      app,
+    );
+    assert.equal(posted.status, 403);
+    assert.equal(await errorCode(posted), "reserved_signer");
+
+    const scored = await handle(
+      owner(alice.token, "POST", "/scores", JSON.stringify({ score: 1, signer: gateway.signer, room: "main", signerSeq: 1 })),
+      app,
+    );
+    assert.equal(scored.status, 400);
+    assert.equal(await errorCode(scored), "invalid_query");
   });
 
   test("a bad authorization signature stays pending and does not submit", async () => {
@@ -1536,6 +1657,14 @@ function authorize(secret: Uint8Array, payloadBase64: string): string {
   const payload = Buffer.from(payloadBase64, "base64");
   const digest = createHash("sha256").update(payload).digest();
   return Buffer.from(p256.sign(digest, secret).toBytes("der")).toString("base64");
+}
+
+async function receiptCount(groupId: string): Promise<number> {
+  const result = await db.query<{ n: number | string }>(
+    `select count(*)::int as n from dr_messages where group_id = $1 and envelope->'body'->>'kind' = 'send-receipt'`,
+    [groupId],
+  );
+  return Number(result.rows[0]?.n ?? 0);
 }
 
 async function intentStatus(id: string): Promise<string> {

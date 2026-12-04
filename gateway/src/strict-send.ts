@@ -41,6 +41,12 @@ export class SubmissionRejected extends Error {
 
 export type OpLookup = "accepted" | "rejected" | "unknown";
 
+/** Inclusion of the user operation. Pending is not a payment. */
+export type PaymentReceipt =
+  | { outcome: "succeeded"; txHash: string }
+  | { outcome: "reverted" }
+  | { outcome: "pending" };
+
 export type UserOpSubmitter = {
   submit(input: {
     userOpHash: string;
@@ -48,6 +54,7 @@ export type UserOpSubmitter = {
     signature?: Hex;
   }): Promise<{ userOpHash: string; txHash?: string }>;
   lookup?(userOpHash: string): Promise<OpLookup>;
+  payment?(userOpHash: string): Promise<PaymentReceipt>;
 };
 
 export type StrictSendResult = {

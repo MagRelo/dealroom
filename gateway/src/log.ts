@@ -24,7 +24,8 @@ export type AppendCode =
   | "prev_mismatch"
   | "body_too_large"
   | "duplicate_seq"
-  | "duplicate_hash";
+  | "duplicate_hash"
+  | "reserved_signer";
 
 export type AppendResult =
   | { seq: number; hash: Hex }
@@ -67,6 +68,7 @@ export async function appendMessage(
     room: string;
     envelope: unknown;
     actor: { wallet: string; signer: string };
+    reservedSigner?: string;
   },
 ): Promise<AppendResult> {
   const raw = input.envelope;
@@ -88,6 +90,11 @@ export async function appendMessage(
     if (envelope.groupId !== input.groupId || envelope.room !== input.room) {
       return reject("invalid_envelope", "envelope group or room does not match the path");
     }
+    if (input.reservedSigner && envelope.signer.toLowerCase() === input.reservedSigner.toLowerCase()) {
+      return reject("reserved_signer", "that signer is reserved");
+    }
+    const wallet = envelope.wallet;
+    if (!wallet) return reject("invalid_envelope", "wallet is required");
 
     normalizeTicketHash(raw);
     const hash = envelopeHash(raw as object);
@@ -97,18 +104,18 @@ export async function appendMessage(
     if (!envelopeSigValid(hash, envelope.sig, envelope.signer)) {
       return reject("invalid_sig", "sig is not a signature by signer");
     }
-    if (input.actor.wallet.toLowerCase() !== envelope.wallet || input.actor.signer !== envelope.signer) {
+    if (input.actor.wallet.toLowerCase() !== wallet || input.actor.signer !== envelope.signer) {
       return reject("wrong_signer", "signer does not match the authenticated caller");
     }
 
     const member = await tx.query(
       `select 1 from dr_members where group_id = $1 and wallet = $2`,
-      [input.groupId, envelope.wallet],
+      [input.groupId, wallet],
     );
     if (member.rows.length === 0) return reject("not_member", "wallet is not a member of the group");
     const parties = roomParties(envelope.room);
     if (parties === null) return reject("invalid_envelope", "room is not well-formed");
-    if (parties !== "main" && !parties.includes(envelope.wallet)) {
+    if (parties !== "main" && !parties.includes(wallet)) {
       return reject("unknown_room", "room is not writable by this wallet");
     }
 
@@ -140,7 +147,7 @@ export async function appendMessage(
         [
           envelope.groupId,
           envelope.room,
-          envelope.wallet,
+          wallet,
           envelope.signer,
           envelope.signerSeq,
           envelope.prevSelf === null ? null : envelope.prevSelf.slice(2),
@@ -153,6 +160,87 @@ export async function appendMessage(
       return { seq: Number(seq), hash };
     } catch (error) {
       await tx.query("rollback to savepoint append_insert");
+      const code = constraintCode(error);
+      if (code === "duplicate_seq") return reject(code, "signer sequence already exists");
+      if (code === "duplicate_hash") return reject(code, "envelope hash already exists");
+      throw error;
+    }
+  });
+}
+
+/** A gateway receipt. No wallet, and the signer chain belongs to the gateway key. */
+export async function appendGatewayReceipt(
+  sql: Sql,
+  input: {
+    groupId: string;
+    room: string;
+    signer: string;
+    sign: (hash: Hex) => Hex;
+    body: Record<string, unknown>;
+    ts: string;
+  },
+): Promise<AppendResult> {
+  return sql.transaction(async (tx) => {
+    await tx.query(`select pg_advisory_xact_lock(hashtext($1 || '/' || $2 || '/' || $3))`, [
+      input.groupId,
+      input.room,
+      input.signer,
+    ]);
+    const headRows = await tx.query<{ signer_seq: number | string; hash: string }>(
+      `select signer_seq, encode(hash, 'hex') as hash
+       from dr_messages
+       where group_id = $1 and room = $2 and signer = $3
+       order by signer_seq desc
+       limit 1`,
+      [input.groupId, input.room, input.signer],
+    );
+    const head = headRows.rows[0];
+    const prevSelf = head ? (`0x${head.hash}` as Hex) : null;
+    const envelope: Record<string, unknown> = {
+      v: 1,
+      groupId: input.groupId,
+      room: input.room,
+      signer: input.signer,
+      signerSeq: head ? Number(head.signer_seq) + 1 : 1,
+      prevSelf,
+      seen: prevSelf === null ? [] : [prevSelf],
+      ts: input.ts,
+      body: input.body,
+    };
+    const shape = checkEnvelopeShape(envelope);
+    if (!shape.ok) return reject("invalid_envelope", shape.message);
+    const chain = checkChain(
+      { signerSeq: shape.envelope.signerSeq, prevSelf: shape.envelope.prevSelf },
+      head ? { signerSeq: Number(head.signer_seq), hash: prevSelf ?? "" } : null,
+    );
+    if (!chain.ok) return reject(chain.code, chain.message);
+    const hash = envelopeHash(envelope);
+    envelope.sig = input.sign(hash);
+    if (!envelopeSigValid(hash, String(envelope.sig), input.signer)) {
+      return reject("invalid_sig", "sig is not a signature by signer");
+    }
+    await tx.query("savepoint gateway_receipt");
+    try {
+      const inserted = await tx.query<{ seq: number | string }>(
+        `insert into dr_messages
+           (group_id, room, wallet, signer, signer_seq, prev_hash, hash, envelope)
+         values ($1, $2, null, $3, $4, decode($5, 'hex'), decode($6, 'hex'), $7::jsonb)
+         returning seq`,
+        [
+          input.groupId,
+          input.room,
+          input.signer,
+          shape.envelope.signerSeq,
+          prevSelf === null ? null : prevSelf.slice(2),
+          hash.slice(2),
+          JSON.stringify(envelope),
+        ],
+      );
+      const seq = inserted.rows[0]?.seq;
+      if (seq === undefined) throw new Error("insert did not return seq");
+      return { seq: Number(seq), hash };
+    } catch (error) {
+      await tx.query("rollback to savepoint gateway_receipt");
       const code = constraintCode(error);
       if (code === "duplicate_seq") return reject(code, "signer sequence already exists");
       if (code === "duplicate_hash") return reject(code, "envelope hash already exists");

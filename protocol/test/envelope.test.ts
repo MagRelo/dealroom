@@ -71,3 +71,11 @@ test("shape rejects an unsorted direct room and a non-utc timestamp", () => {
   assert.equal(checkEnvelopeShape(base({ ts: "2026-13-03T14:00:00.000Z" })).ok, false);
   assert.equal(checkEnvelopeShape(base({ signer: "owner" })).ok, false);
 });
+
+test("a gateway envelope may omit wallet", () => {
+  const { wallet: _wallet, ...without } = base();
+  const shaped = checkEnvelopeShape(without);
+  assert.equal(shaped.ok, true);
+  if (shaped.ok) assert.equal(shaped.envelope.wallet, undefined);
+  assert.equal(checkEnvelopeShape(base({ wallet: "abc" })).ok, false);
+});

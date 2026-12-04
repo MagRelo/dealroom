@@ -20,7 +20,7 @@ export type Envelope = {
   v: 1;
   groupId: string;
   room: string;
-  wallet: string;
+  wallet?: string;
   signer: string;
   signerSeq: number;
   prevSelf: string | null;
@@ -79,7 +79,7 @@ export function checkEnvelopeShape(
   if (typeof raw.room !== "string" || roomParties(raw.room) === null) {
     return { ok: false, message: "room is not well-formed" };
   }
-  if (typeof raw.wallet !== "string" || !ADDRESS.test(raw.wallet)) {
+  if ("wallet" in raw && raw.wallet !== undefined && (typeof raw.wallet !== "string" || !ADDRESS.test(raw.wallet))) {
     return { ok: false, message: "wallet must be a lowercase address" };
   }
   if (typeof raw.signer !== "string" || raw.signer.length === 0 || raw.signer === "owner") {
@@ -112,7 +112,7 @@ export function checkEnvelopeShape(
       v: 1,
       groupId: raw.groupId,
       room: raw.room,
-      wallet: raw.wallet,
+      ...(typeof raw.wallet === "string" ? { wallet: raw.wallet } : {}),
       signer: raw.signer,
       signerSeq: raw.signerSeq as number,
       prevSelf: raw.prevSelf as string | null,

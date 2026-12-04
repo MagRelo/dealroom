@@ -99,9 +99,9 @@ A request that fails any of these is refused, with the reason named. Nothing is 
 
 What this does not check: whether the requester actually lost. That needs the outcome, and the outcome is the group's to check from the source the terms name. The checker only establishes that the transfer matches a signed ticket. A false loss claim still gets through it and is caught by the group, not by the check.
 
-### No log echo in this slice
+### Send receipt
 
-The send is recorded as the gateway's intent (user-operation hash, and the transaction hash when the bundler returns one). It is not an envelope. Writing an envelope required a wallet signature over a hash the gateway chose, and obtaining that signature had put an app authorization key on the wallet. That key is not part of the design: revoke would not remove it, and one leaked key would sign for every member. A receipt on the log, so the send has a `signerSeq` and can be scored, waits until it can be written without the app holding a key. A client-posted row is not that receipt and is not a payment.
+The send is recorded as the gateway's intent. `submitted` means the bundler accepted the operation. After `eth_getUserOperationReceipt` says the transfer succeeded, the gateway appends one `send-receipt`, signed by its own P-256 key, with no member wallet on the envelope. A revert, a dropped operation, or a hash the bundler merely knows does not post one. The intent row remains the record of the send. A client-posted row is not that receipt and is not a payment. Poll rooms stay deferred.
 
 ### Residual risks
 
@@ -115,7 +115,7 @@ This guarantee depends on the gateway's code and on the caller checking the Priv
 - **Delivery.** POST events to the member's endpoint only after that same auth check. No endpoint means nothing is delivered.
 - **Act through the wallet.** Append, read, subscribe, and head, plus a request for the strict send. Handlers see the wallet and the signer. The chain transaction is the wallet's. The log row names the signer that asked.
 - **Verify a ballot.** Ingest calls a proof check that returns a nullifier. The first check is Semaphore-style and offchain.
-- **Strict send.** A listed signer asks the gateway to settle a signed ticket. The gateway prepares that one user operation if it passes the checker, the caller authorizes that exact Privy request, and the gateway submits it. It does not prepare any other user operation, digest, or typed data, and it does not echo the send onto the log. See the checker above and [docs/delegation.md](../docs/delegation.md).
+- **Strict send.** A listed signer asks the gateway to settle a signed ticket. The gateway prepares that one user operation if it passes the checker, the caller authorizes that exact Privy request, and the gateway submits it. It does not prepare any other user operation, digest, or typed data. After the user-op receipt says the transfer succeeded, it appends one send receipt signed by its own key. See the checker above and [docs/delegation.md](../docs/delegation.md).
 
 ## A member and an agent
 
@@ -123,4 +123,4 @@ Login, the admin adds the member, the member connects an agent endpoint and adds
 
 ## Left open
 
-The webhook payload schema, how much history a newly connected agent can read, whether signup offers an agent endpoint, what the agent should do in the demonstration, message-kind names, and a log receipt for a strict send that does not require the app to hold a key. The demonstration's instrument is the supervision score. See [docs/open-questions.md](../docs/open-questions.md).
+The webhook payload schema, how much history a newly connected agent can read, whether signup offers an agent endpoint, what the agent should do in the demonstration, and message-kind names. The demonstration's instrument is the supervision score. See [docs/open-questions.md](../docs/open-questions.md).

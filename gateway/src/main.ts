@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 import { PrivyClient } from "@privy-io/node";
 import { sweepNonces, type SessionSource, type SignerDirectory } from "./auth";
 import { defaultAddressLookup, publicEndpointUrl } from "./endpoint-url";
+import { gatewaySignerFromEnv } from "./gateway-signer";
+import { settleReceipts } from "./receipt";
 import { baseChain } from "./chain";
 import { postgres } from "./db";
 import { Deliverer } from "./deliver";
@@ -110,12 +112,23 @@ async function main(): Promise<void> {
   });
   const deliverer = new Deliverer(db, db.sql, wired.signers, postJson);
   await deliverer.start();
+  const gateway = gatewaySignerFromEnv(process.env.GATEWAY_SIGNER_KEY);
   const port = Number(process.env.PORT ?? "8787");
   const server = await serve(
-    { sql: db.sql, hub, ...wired },
+    { sql: db.sql, hub, ...wired, ...(gateway === undefined ? {} : { gateway }) },
     Number.isInteger(port) && port > 0 ? port : 8787,
     process.env.HOST || "127.0.0.1",
   );
+  const settled = new Set<string>();
+  if (gateway && wired.submitter?.payment) {
+    const payment = wired.submitter.payment.bind(wired.submitter);
+    const receiptTimer = setInterval(() => {
+      void settleReceipts(db.sql, { payment, gateway, now: new Date(), skip: settled }).catch((error: unknown) => {
+        console.error(`receipt check failed: ${error instanceof Error ? error.message : "unknown"}`);
+      });
+    }, 15_000);
+    receiptTimer.unref();
+  }
   const nonceTimer = setInterval(() => {
     void sweepNonces(db.sql, Math.floor(Date.now() / 1000)).catch((error: unknown) => {
       console.error(`nonce sweep failed: ${error instanceof Error ? error.message : "unknown"}`);

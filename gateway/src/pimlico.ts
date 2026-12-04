@@ -5,7 +5,7 @@
  */
 import { ENTRYPOINT_V07, userOpHash } from "@dealroom/protocol";
 import { getAddress, toHex, type Hex } from "viem";
-import { SubmissionRejected, type TransferPreparer, type UserOpSubmitter } from "./strict-send";
+import { SubmissionRejected, type PaymentReceipt, type TransferPreparer, type UserOpSubmitter } from "./strict-send";
 import { buildUsdcUserOp, loadUserOp, storeUserOp, type ChainReader } from "./user-op";
 
 const DUMMY_SIGNATURE = `0x${"01".repeat(65)}` as Hex;
@@ -73,6 +73,13 @@ export function pimlicoGateway(options: {
         return "unknown";
       }
     },
+    async payment(userOpHash) {
+      try {
+        return readPayment(await rpc("eth_getUserOperationReceipt", [userOpHash]));
+      } catch {
+        return { outcome: "pending" };
+      }
+    },
   };
   return { preparer, submitter };
 }
@@ -114,6 +121,18 @@ function rpcUserOp(op: ReturnType<typeof loadUserOp>, signature: Hex): Record<st
         }),
     signature,
   };
+}
+
+function readPayment(receipt: unknown): PaymentReceipt {
+  if (receipt === null || receipt === undefined || typeof receipt !== "object") return { outcome: "pending" };
+  const record = receipt as { success?: unknown; transactionHash?: unknown; receipt?: { transactionHash?: unknown } };
+  if (record.success !== true) {
+    return record.success === false ? { outcome: "reverted" } : { outcome: "pending" };
+  }
+  const nested = record.receipt?.transactionHash;
+  const hash = typeof nested === "string" ? nested : record.transactionHash;
+  if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/i.test(hash)) return { outcome: "pending" };
+  return { outcome: "succeeded", txHash: hash.toLowerCase() };
 }
 
 function quantity(value: string): bigint {

@@ -6,6 +6,7 @@ import { roomParties } from "@dealroom/protocol";
 import { defaultAddressLookup, publicEndpointUrl, type AddressLookup } from "./endpoint-url";
 import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
+import { type GatewaySigner } from "./gateway-signer";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
 import { type QuorumSource } from "./quorum";
 import {
@@ -30,6 +31,7 @@ export type HttpDeps = {
   authorization?: AuthorizationSource;
   userOpSigner?: UserOpSigner;
   submitter?: UserOpSubmitter;
+  gateway?: GatewaySigner;
   now?: () => number;
   pingMs?: number;
   addressLookup?: AddressLookup;
@@ -40,6 +42,7 @@ const APPEND_STATUS: Record<AppendCode, number> = {
   missing_sig: 400,
   invalid_sig: 400,
   wrong_signer: 403,
+  reserved_signer: 403,
   not_member: 403,
   unknown_room: 404,
   seq_gap: 409,
@@ -70,6 +73,7 @@ type Route =
 
 export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
   const url = new URL(request.url);
+  if (request.method === "GET" && url.pathname === "/gateway") return gatewaySpeaker(deps);
   const body = await request.text();
   const path = url.pathname + url.search;
   const resolved = await resolveActor(deps.sql, {
@@ -105,10 +109,10 @@ async function dispatch(
   if (route.name === "connect-agent") return connectAgent(deps, actor, body);
   if (route.name === "read-agent") return readAgent(sql, actor);
   if (route.name === "delete-agent") return deleteAgent(sql, actor);
-  if (route.name === "score") return recordScore(sql, actor, body);
+  if (route.name === "score") return recordScore(deps, actor, body);
   const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
   if (access !== "ok") return access;
-  if (route.name === "post-message") return postMessage(sql, actor, route.groupId, route.room, body);
+  if (route.name === "post-message") return postMessage(deps, actor, route.groupId, route.room, body);
   if (route.name === "head") return roomHead(sql, route.groupId, route.room);
   if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
   if (route.name === "strict-send") return strictSend(deps, actor, route.groupId, route.room, body);
@@ -203,8 +207,13 @@ async function removeMember(sql: Database, actor: Actor, groupId: string, wallet
   return json(200, { groupId, wallet });
 }
 
+function gatewaySpeaker(deps: HttpDeps): Response {
+  if (!deps.gateway) return json(503, { error: { code: "not_configured", message: "gateway signer is not configured" } });
+  return json(200, { signer: deps.gateway.signer });
+}
+
 async function postMessage(
-  sql: Database,
+  deps: HttpDeps,
   actor: Actor,
   groupId: string,
   room: string,
@@ -216,7 +225,13 @@ async function postMessage(
   } catch {
     return json(400, { error: { code: "invalid_envelope", message: "envelope must be json" } });
   }
-  const result = await appendMessage(sql, { groupId, room, envelope, actor });
+  const result = await appendMessage(deps.sql, {
+    groupId,
+    room,
+    envelope,
+    actor,
+    ...(deps.gateway === undefined ? {} : { reservedSigner: deps.gateway.signer }),
+  });
   if ("error" in result) return json(APPEND_STATUS[result.error.code], { error: result.error });
   return json(200, result);
 }
@@ -503,7 +518,7 @@ async function adminOf(sql: Database, groupId: string): Promise<string | null> {
   return result.rows[0]?.admin_wallet ?? null;
 }
 
-async function recordScore(sql: Database, actor: Actor, body: string): Promise<Response> {
+async function recordScore(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
   let value: unknown;
   try {
@@ -538,8 +553,11 @@ async function recordScore(sql: Database, actor: Actor, body: string): Promise<R
     signer = record.signer;
     room = record.room;
     signerSeq = record.signerSeq;
+    if (deps.gateway && signer.toLowerCase() === deps.gateway.signer.toLowerCase()) {
+      return json(400, { error: { code: "invalid_query", message: "gateway receipts are not scored" } });
+    }
   }
-  const inserted = await sql.query<{ id: number | string }>(
+  const inserted = await deps.sql.query<{ id: number | string }>(
     `insert into dr_scores (wallet, score, signer, room, signer_seq) values ($1, $2, $3, $4, $5) returning id`,
     [actor.wallet, record.score, signer, room, signerSeq],
   );

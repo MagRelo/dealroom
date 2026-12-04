@@ -121,3 +121,30 @@ test("a non-json bundler response stays unknown, and a json-rpc error is a rejec
   );
   assert.equal(await submitter.lookup?.(`0x${"ab".repeat(32)}`), "rejected");
 });
+
+test("payment waits for an included success and ignores a bare bundler hash", async () => {
+  const userOp: StoredUserOp = {
+    sender: "0x1111111111111111111111111111111111111111",
+    nonce: "0",
+    callData: "0x",
+    callGasLimit: "1",
+    verificationGasLimit: "1",
+    preVerificationGas: "1",
+    maxFeePerGas: "1",
+    maxPriorityFeePerGas: "1",
+  };
+  const txHash = `0x${"cd".repeat(32)}`;
+  let receipt: unknown = null;
+  const fetchImpl: typeof fetch = async () => Response.json({ result: receipt });
+  const { submitter } = pimlicoGateway({
+    apiKey: "test-key",
+    chain: { async code() { return "0x"; }, async nonce() { return 0n; } },
+    ownerFor: async () => userOp.sender,
+    fetch: fetchImpl,
+  });
+  assert.deepEqual(await submitter.payment?.(`0x${"ab".repeat(32)}`), { outcome: "pending" });
+  receipt = { success: false, receipt: { transactionHash: txHash } };
+  assert.deepEqual(await submitter.payment?.(`0x${"ab".repeat(32)}`), { outcome: "reverted" });
+  receipt = { success: true, receipt: { transactionHash: txHash.toUpperCase() } };
+  assert.deepEqual(await submitter.payment?.(`0x${"ab".repeat(32)}`), { outcome: "succeeded", txHash });
+});

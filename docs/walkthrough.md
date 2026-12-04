@@ -14,7 +14,7 @@ The gateway delivers rooms Alice can read. Her agent reads the log and posts env
 
 ## 3. The strict send
 
-If a signed ticket needs to be settled, the agent asks the gateway to submit the transfer. The only user operation the gateway will prepare for a listed signer is the checker's strict send: Alice's exact stake, to the other party on that ticket. The gateway does not sign an arbitrary digest or define a general payment call. After it submits, the intent row records the send. This slice does not append an envelope for it. Alice scores the agent's other posts by signer nonce. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary) and [delegation.md](delegation.md).
+If a signed ticket needs to be settled, the agent asks the gateway to submit the transfer. The only user operation the gateway will prepare for a listed signer is the checker's strict send: Alice's exact stake, to the other party on that ticket. The gateway does not sign an arbitrary digest or define a general payment call. The intent row records the send. After the user-op receipt says the transfer succeeded, the gateway appends one `send-receipt` signed by its own key. Alice scores the agent's posts by signer nonce. A receipt is not one of those scores. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary) and [delegation.md](delegation.md).
 
 ## 4. The member reviews
 
