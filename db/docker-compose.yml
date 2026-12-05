@@ -1,3 +1,5 @@
+# Local development only. These credentials match gateway/.env.example and
+# must not be used for any shared or hosted database.
 services:
   postgres:
     image: postgres:17-alpine
