@@ -24,7 +24,7 @@ The row points at the log. It stores the citation and the words, and leaves the 
 
 The shape is enough for the read this build has, and for readers that are not built yet.
 
-- **The demonstration.** `GET /scores/summary` aggregates the numbers: a total, an average, and counts of `-1`, `0`, and `1`, grouped by UTC day and target type, and by signer for action scores. That is how the test grades itself — did the agent create value, and was supervision cheap. The aggregates carry no words. Any member can read them, including the agent. See [api](../spec/api.md#get-scoressummary).
+- **The demonstration.** `GET /scores/summary` aggregates the numbers: a total, an average, and counts of `-1`, `0`, and `1`, grouped by UTC day and target type, and by signer for action scores. That is how the test grades itself — did the agent create value, and was supervision cheap. The aggregates carry no words. Any authenticated caller can read them, including an agent, and they cover every group the gateway serves. Whether to scope them per group is an [open question](open-questions.md#3-who-can-read-the-score-aggregates). See [api](../spec/api.md#get-scoressummary).
 - **The words.** The phone still sends the words to the agent, which writes them into its own memory. The table keeps a copy, so the feedback survives that path. This build has no row listing. The words are stored, and a later read can return them.
 - **Another system.** `external_ref` is the slot for a vendor's id. Writing it does not move the source of truth off this table. Leaving it empty does not block collection. There is no vendor client and no second store.
 

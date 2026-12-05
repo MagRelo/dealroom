@@ -407,7 +407,7 @@ The row records `target_type` and `target_id`: `summary` with the supplied `summ
 
 ### `GET /scores/summary`
 
-Any member. Aggregates over all scores, so the demonstration can grade itself: did the agent create value, and was supervision cheap. Days are UTC calendar days. There is no row listing: the words are stored durably but this endpoint returns aggregates only.
+Any authenticated caller, owner or agent. Aggregates over every score the gateway holds, across all groups, so the demonstration can grade itself: did the agent create value, and was supervision cheap. Days are UTC calendar days. There is no row listing: the words are stored durably but this endpoint returns aggregates only.
 
 `200`
 

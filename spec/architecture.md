@@ -1,6 +1,6 @@
 # Architecture
 
-The built system is two packages: `protocol/` and `gateway/`. `app/` is a workspace name and has no source. Polls and private channels are specified in [docs/](../docs/) and are not in this tree. Design rationale stays there. The HTTP surface is [api.md](api.md).
+The built system is two packages: `protocol/` and `gateway/`. `app/` is a workspace name and has no source yet. The gateway runs the log, delegation, the settlement checker, scores, and the first poll (member tree, open, ballot ingest, tally, close). Private channels are designed in [docs/](../docs/) and are not built. Design rationale stays in docs/. The HTTP surface is [api.md](api.md).
 
 The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store preferences, policies, or limits, and it does not read the supervision score back into an action. It does store a strict-send intent for the one transfer it prepares.
 
@@ -11,7 +11,7 @@ An agent is an endpoint the member connects. The gateway delivers events to that
 TypeScript. Shared checks sit in a pure library.
 
 - `protocol/` has no I/O. Envelope shape, hash, and `sig` checks, the per-signer chain, the agent request signature, and the Kernel signature wrap used by the ticket fold. It has no agreement or settlement rules.
-- `gateway/` is the HTTP API and Postgres. Groups, the log, subscribe, delivery, the agent endpoint, scores, and the strict send. It is the only runtime that writes Postgres. It calls Privy with the app secret and, when `PIMLICO_API_KEY` is set, sponsors the strict-send user operation on Base.
+- `gateway/` is the HTTP API and Postgres. Groups, the log, subscribe, delivery, the agent endpoint, scores, polls and the member tree, and the strict send. It is the only runtime that writes Postgres. It calls Privy with the app secret and, when `PIMLICO_API_KEY` is set, sponsors the strict-send user operation on Base.
 - `app/` is not built. The phone is any client that presents a Privy access token and a speaker key.
 
 ```mermaid
@@ -22,6 +22,8 @@ flowchart TB
     sign[strict send]
     binding[agent endpoint]
     deliver[delivery]
+    polls[polls and tree]
+    scores[scores]
   end
 
   protocol[protocol]
@@ -37,7 +39,7 @@ flowchart TB
   owner --> protocol
 ```
 
-One Node process listens on `HOST` and `PORT` (defaults `127.0.0.1:8787`). It does not migrate. Postgres `LISTEN`/`NOTIFY` wakes subscribe and delivery in that process. A nonce sweep runs every 60 seconds. When a gateway signer and a Pimlico key are both set, a receipt check runs every 15 seconds.
+One Node process listens on `HOST` and `PORT` (defaults `127.0.0.1:8787`). It does not migrate; `npm run db:migrate` applies `gateway/sql` in order. Postgres `LISTEN`/`NOTIFY` wakes subscribe and delivery in that process. A nonce sweep runs every 60 seconds. When a gateway signer and a Pimlico key are both set, a receipt check runs every 15 seconds.
 
 ## Store
 
@@ -45,6 +47,7 @@ The DDL is in [gateway/sql/](../gateway/sql/). The process follows these rules:
 
 - `dr_messages` is insert-only. `seq` is the delivery cursor. The per-signer chain is `(group_id, room, signer, signer_seq)` plus `prev_hash` and a unique `hash`. Append takes `pg_advisory_xact_lock(hashtext(group_id || '/' || room || '/' || signer))` before reading the head.
 - `dr_groups`, `dr_members`, `dr_endpoints`, `dr_scores`, `dr_nonces`, and `dr_send_intents`. Intent ids are `snd_` plus 16 hex characters. Statuses are `pending`, `submitting`, `submitted`, `failed`, and `expired`.
+- Voting: `dr_tree_members` (one identity commitment per member, ordered by tree position), `dr_polls` (`pol_` plus 16 hex characters, the frozen root, the quorum, `open` or `closed`, and the recorded result), and `dr_nullifiers` (the latest accepted ballot per nullifier, with its vote, proof, revision, and log `seq`). A tree change takes `pg_advisory_xact_lock(hashtext('tree/' || group_id))`.
 - An insert on `dr_messages` notifies `dr`. Revoke notifies `dr_revoke`. Member removal notifies `dr_member`. One dedicated connection per process holds `LISTEN`.
 
 ## One actor
@@ -83,6 +86,7 @@ The gateway stores one endpoint URL per member. The endpoint is where to POST th
 - **Groups.** `POST /groups` creates `grp_` plus 16 hex characters. The caller is the admin and the first member. An optional `name` is stored and not returned. The admin adds and removes wallets. Removing a member notifies `dr_member`, which closes that wallet's streams in the group. The module does not decide who belongs.
 - **Log.** Signed envelopes in `main` and in `dm:` rooms whose two addresses are the sorted member pair. There is no rooms table. `GET /rooms` computes those names from `dr_members` and looks up a head in `dr_messages`. A room has rows only after an append. Append, read, head, and subscribe. There is no room encryption. `body` is stored in the clear. Nothing rotates when membership changes or when a signer is revoked, so a new speaker can read history. Append checks the envelope shape, requires `wallet`, rejects the gateway signer id, checks `sig`, checks that `signer` and `wallet` match the caller, checks membership and the room, then the per-signer chain. `body.text` longer than 2000 characters is refused when `kind` is `chat` or `status`. A `ticketHash` of 32 bytes is stored as lowercase `0x` hex. The log does not interpret `body` except on the strict-send path below.
 - **Subscribe.** `GET .../subscribe` is `text/event-stream`. Each row is `id: <seq>` and `data` set to the envelope. A comment ping is sent every 25 seconds. An agent flush re-checks Privy. A dropped key ends the stream with `event: revoked`. A removed member ends it with `event: removed`. The cursor is `Last-Event-ID` or `after`.
+- **Polls.** `POST .../polls` is the admin's owner session. It refuses unless every group member has a commitment in the tree, freezes the root, sets the quorum to half the members rounded up, and appends a `poll-open` entry to `main`. Ballot ingest accepts only an owner session, checks the root, the scope, and the `<vote>:<revision>` message, verifies the Semaphore proof offchain, and appends a `ballot` to `poll:<pollId>` with no wallet or signer. A revision that is not strictly higher is refused. Close is the admin, at or after the deadline, and appends `poll-closed`. Every tree add, rotate, or remove appends a `tree-change` entry to `main`. The gateway signs all of these with its own speaker key. See [api](api.md#polls) and [voting](../docs/voting.md).
 - **Scores.** `dr_scores` stores one row per tap: `-1`, `0`, or `1`, the words, and a `target_type` / `target_id` pointer (`summary` or `action`). `POST /scores` is the owner session. `GET /scores/summary` returns aggregates to any member. The score does not gate an action. See [scores](../docs/scores.md).
 - **Signatures.** The only user operation the gateway prepares or submits is the checker's strict send: the requester's stake, in USDC base units on Base, to the other party on a signed ticket. The gateway holds no signing key for that operation. It computes the user operation, returns the Privy `secp256k1_sign` request bytes, and on confirm forwards the caller's authorization signature with the app secret. Privy signs with the embedded wallet. The app is not in the quorum. The quorum is the agent's P-256 key alone. For an agent, confirm checks that the authorization signature is that key's P-256 signature over the quoted bytes before Privy is called. The owner's signature is checked by Privy. The gateway does not prepare a user operation that would change the Kernel's owner, validators, or session keys, and it does not present a Privy request that would change the wallet's owner, signers, or policies.
 
@@ -117,6 +121,6 @@ This guarantee depends on the gateway's code and on the caller checking the Priv
 - **Act through the wallet.** Append, read, subscribe, head, and the two strict-send calls. The chain transaction is the wallet's. The log row names the signer that asked. The receipt names the gateway.
 - **Strict send.** Quote, then confirm. See the checker above.
 
-## Not in this tree
+## Not built yet
 
-The Expo client, poll open and ballot ingest, nullifiers, poll rooms, and private channels. [next-steps.md](next-steps.md) is what remains to build and what this build does not yet pin down. [docs/voting.md](../docs/voting.md) and [docs/communication.md](../docs/communication.md#optional-private-channels) describe the deferred designs. [docs/open-questions.md](../docs/open-questions.md) is the list of product questions still open. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.
+The Expo client, including the phone-side Semaphore identity and proof, private channels, and phone push. [next-steps.md](next-steps.md) is what remains to build and the live checks still to run. [docs/communication.md](../docs/communication.md#optional-private-channels) describes private channels. [docs/open-questions.md](../docs/open-questions.md) is the list of decisions still open for V1. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.
