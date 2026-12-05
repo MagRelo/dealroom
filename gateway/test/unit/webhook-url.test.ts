@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isBlockedAddress, pinnedLookup, publicEndpointUrl, resolvePublicEndpoint } from "../../src/endpoint-url";
+import { isBlockedAddress, pinnedLookup, resolveWebhookUrl, webhookUrl } from "../../src/webhook-url";
 
 const allow = async () => ["203.0.113.10"];
 
 test("public https urls pass and private or non-https urls do not", async () => {
-  assert.equal(await publicEndpointUrl("https://agent.example/hook", allow), "https://agent.example/hook");
-  assert.equal(await publicEndpointUrl("https://203.0.113.10/hook", allow), "https://203.0.113.10/hook");
-  assert.equal(await publicEndpointUrl("http://agent.example/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://user:pw@agent.example/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://localhost/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://agent.local/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://127.0.0.1/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://10.1.2.3/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://192.168.1.1/hook", allow), null);
-  assert.equal(await publicEndpointUrl("https://[::1]/hook", allow), null);
+  assert.equal(await webhookUrl("https://agent.example/hook", allow), "https://agent.example/hook");
+  assert.equal(await webhookUrl("https://203.0.113.10/hook", allow), "https://203.0.113.10/hook");
+  assert.equal(await webhookUrl("http://agent.example/hook", allow), null);
+  assert.equal(await webhookUrl("https://user:pw@agent.example/hook", allow), null);
+  assert.equal(await webhookUrl("https://localhost/hook", allow), null);
+  assert.equal(await webhookUrl("https://agent.local/hook", allow), null);
+  assert.equal(await webhookUrl("https://127.0.0.1/hook", allow), null);
+  assert.equal(await webhookUrl("https://10.1.2.3/hook", allow), null);
+  assert.equal(await webhookUrl("https://192.168.1.1/hook", allow), null);
+  assert.equal(await webhookUrl("https://[::1]/hook", allow), null);
 });
 
 test("unspecified, mapped, shared, benchmark, and multicast addresses are blocked", async () => {
@@ -39,7 +39,7 @@ test("unspecified, mapped, shared, benchmark, and multicast addresses are blocke
   for (const address of blocked) {
     assert.equal(isBlockedAddress(address), true, address);
     const host = address.includes(":") ? `[${address}]` : address;
-    assert.equal(await publicEndpointUrl(`https://${host}/hook`, allow), null, address);
+    assert.equal(await webhookUrl(`https://${host}/hook`, allow), null, address);
   }
   assert.equal(isBlockedAddress("100.63.255.255"), false);
   assert.equal(isBlockedAddress("100.128.0.1"), false);
@@ -51,9 +51,9 @@ test("unspecified, mapped, shared, benchmark, and multicast addresses are blocke
 });
 
 test("one private answer blocks the name, and delivery reuses the checked addresses", async () => {
-  assert.equal(await publicEndpointUrl("https://agent.example/hook", async () => ["203.0.113.10", "127.0.0.1"]), null);
-  assert.equal(await publicEndpointUrl("https://agent.example/hook", async () => ["::ffff:7f00:1"]), null);
-  const endpoint = await resolvePublicEndpoint("https://agent.example/hook", async () => ["203.0.113.10", "2606:4700:4700::1111"]);
+  assert.equal(await webhookUrl("https://agent.example/hook", async () => ["203.0.113.10", "127.0.0.1"]), null);
+  assert.equal(await webhookUrl("https://agent.example/hook", async () => ["::ffff:7f00:1"]), null);
+  const endpoint = await resolveWebhookUrl("https://agent.example/hook", async () => ["203.0.113.10", "2606:4700:4700::1111"]);
   assert.deepEqual(endpoint?.addresses, ["203.0.113.10", "2606:4700:4700::1111"]);
   const looked = await new Promise<{ address: string; family: number }[]>((resolve, reject) => {
     pinnedLookup(endpoint?.addresses ?? [])("rebound.example", { all: true }, (error, addresses) => {

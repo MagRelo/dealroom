@@ -5,7 +5,7 @@ import https from "node:https";
 import { pathToFileURL } from "node:url";
 import { PrivyClient } from "@privy-io/node";
 import { sweepNonces, type SessionSource, type SignerDirectory } from "./auth";
-import { defaultAddressLookup, pinnedLookup, resolvePublicEndpoint } from "./endpoint-url";
+import { defaultAddressLookup, pinnedLookup, resolveWebhookUrl } from "./webhook-url";
 import { gatewaySignerFromEnv } from "./gateway-signer";
 import { settleReceipts } from "./receipt";
 import { baseChain } from "./chain";
@@ -148,7 +148,7 @@ function required(name: string): string {
 const DELIVERY_CAP = 64 * 1024;
 
 async function postJson(url: string, body: string, signal: AbortSignal): Promise<void> {
-  const endpoint = await resolvePublicEndpoint(url, defaultAddressLookup);
+  const endpoint = await resolveWebhookUrl(url, defaultAddressLookup);
   if (endpoint === null) throw new Error("endpoint is not a public https url");
   const status = await pinnedPost(endpoint.href, endpoint.addresses, body, signal);
   if (status < 200 || status >= 300) throw new Error(`delivery status ${status}`);

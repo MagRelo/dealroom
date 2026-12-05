@@ -9,7 +9,7 @@ import { isIP } from "node:net";
 
 export type AddressLookup = (hostname: string) => Promise<string[]>;
 
-export type PublicEndpoint = {
+export type WebhookUrl = {
   href: string;
   addresses: readonly string[];
 };
@@ -21,7 +21,7 @@ export async function defaultAddressLookup(hostname: string): Promise<string[]> 
   return found.map((item) => item.address);
 }
 
-export async function resolvePublicEndpoint(value: unknown, resolve: AddressLookup): Promise<PublicEndpoint | null> {
+export async function resolveWebhookUrl(value: unknown, resolve: AddressLookup): Promise<WebhookUrl | null> {
   if (typeof value !== "string" || value.length > 2048) return null;
   let url: URL;
   try {
@@ -37,8 +37,8 @@ export async function resolvePublicEndpoint(value: unknown, resolve: AddressLook
   return { href: url.href, addresses };
 }
 
-export async function publicEndpointUrl(value: unknown, resolve: AddressLookup): Promise<string | null> {
-  const endpoint = await resolvePublicEndpoint(value, resolve);
+export async function webhookUrl(value: unknown, resolve: AddressLookup): Promise<string | null> {
+  const endpoint = await resolveWebhookUrl(value, resolve);
   return endpoint?.href ?? null;
 }
 

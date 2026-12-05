@@ -1,6 +1,6 @@
 # API
 
-The gateway HTTP surface, as `gateway/src/http.ts` dispatches it. Default listen address is `127.0.0.1:8787`. JSON responses use `content-type: application/json`. Errors are `{ "error": { "code", "message" } }`. A strict-send refusal may also include `state`, the fold status.
+The gateway HTTP surface, as `gateway/src/http` dispatches it. Default listen address is `127.0.0.1:8787`. JSON responses use `content-type: application/json`. Errors are `{ "error": { "code", "message" } }`. A strict-send refusal may also include `state`, the fold status.
 
 Request bodies are limited to 64 KiB. A larger body is `413` `payload_too_large` and is not authenticated. An unexpected throw is `500` `internal`.
 
