@@ -2,12 +2,13 @@
  * Owner sessions and the agent directory for the running process.
  * The phone speaker is not in the access token. It arrives as X-DR-Signer.
  * An agent key is authorized only while Privy still lists its quorum.
+ * A failed Privy read is not that answer: it throws, and the caller reports unavailable.
  * A positive answer is remembered for 15 minutes. Revoke drops that memory.
  */
 import { type PrivyClient } from "@privy-io/node";
 import { type Queryable } from "./log";
 import { type SessionSource, type SignerDirectory } from "./auth";
-import { requireListedSigner, type WalletRpc } from "./wallet";
+import { requireListedSigner, WalletAccessError, type WalletRpc } from "./wallet";
 
 type Account = {
   type: string;
@@ -45,7 +46,8 @@ export function privySessions(client: PrivyMemberApi): SessionSource {
         const wallet = kernelWallet((await client.users()._get(userId)).linked_accounts);
         if (!wallet) return null;
         return { wallet, signer };
-      } catch {
+      } catch (error) {
+        if (isUpstreamFailure(error)) throw error;
         return null;
       }
     },
@@ -83,11 +85,18 @@ export function privyDirectory(
       );
       const row = found.rows[0];
       if (!row?.quorum_id) return null;
-      const walletId = await embeddedWalletId(client, row.wallet).catch(() => null);
+      let walletId: string | null;
+      try {
+        walletId = await embeddedWalletId(client, row.wallet);
+      } catch (error) {
+        if (isUpstreamFailure(error)) throw error;
+        return null;
+      }
       if (!walletId) return null;
       try {
         await requireListedSigner(rpc, { walletId, signerId: row.quorum_id });
-      } catch {
+      } catch (error) {
+        if (isUpstreamFailure(error)) throw error;
         return null;
       }
       grants.set(key, { wallet: row.wallet, expiresAt: now() + ttlMs });
@@ -110,6 +119,25 @@ export async function embeddedWalletId(client: PrivyMemberApi, kernelWalletAddre
 async function accountsForKernel(client: PrivyMemberApi, kernelWalletAddress: string): Promise<readonly Account[]> {
   const user = await client.users().getBySmartWalletAddress({ address: kernelWalletAddress });
   return user.linked_accounts;
+}
+
+/**
+ * A dropped Privy call is not "this key is gone."
+ * 401, 403, and 404 reject the credential. WalletAccessError means the signer is not listed.
+ * A network error, or any other status, has to surface.
+ */
+export function isUpstreamFailure(error: unknown): boolean {
+  if (error instanceof WalletAccessError) return false;
+  const status = httpStatus(error);
+  if (status === 401 || status === 403 || status === 404) return false;
+  return true;
+}
+
+function httpStatus(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  if ("status" in error && typeof error.status === "number") return error.status;
+  if ("statusCode" in error && typeof error.statusCode === "number") return error.statusCode;
+  return undefined;
 }
 
 function kernelWallet(accounts: readonly Account[]): string | null {

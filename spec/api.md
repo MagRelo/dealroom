@@ -36,13 +36,14 @@ The signed string is UTF-8, five lines, no trailing newline:
 <sha256 hex of the raw body, no 0x>
 ```
 
-`METHOD` is uppercased. `path` is the pathname plus the query string, the same string the gateway authenticates. The signature is P-256 with SHA-256 prehash. The timestamp must be within 300 seconds. The nonce is inserted only after `dr_endpoints` has a quorum for that key, and it cannot be reused for 600 seconds. Privy must still list that quorum on the member's embedded wallet.
+`METHOD` is uppercased. `path` is the pathname plus the query string, the same string the gateway authenticates. The signature is P-256 with SHA-256 prehash. The timestamp must be within 300 seconds. The nonce is inserted only after `dr_endpoints` has a quorum for that key, and it cannot be reused for 600 seconds. Privy must still list that quorum on the member's embedded wallet. A failed Privy read is 503 `unavailable`, not 401.
 
 | Status | Code | When |
 | --- | --- | --- |
 | 401 | `unauthorized` | Missing or bad credential, unknown session, signature mismatch, or the key is not listed |
 | 401 | `stale_timestamp` | Agent timestamp is outside the 300 second window |
 | 401 | `replay` | Agent nonce was already used |
+| 503 | `unavailable` | Privy or the wallet lookup failed. The credential was not rejected |
 
 Owner-only routes reject an agent with `403` `forbidden`.
 
@@ -364,7 +365,7 @@ The POST is unsigned. The timeout is 5 seconds. A non-2xx response or a timeout 
 
 ### `POST /signers/revoke`
 
-Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close. If the key is still listed, nothing is notified.
+Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close. If the key is still listed, nothing is notified. If the lookup fails, the call is 503 `unavailable` and nothing is notified.
 
 The response is the same body as `GET /rooms`.
 

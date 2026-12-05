@@ -4,6 +4,7 @@
  */
 import { type Actor, type SignerDirectory } from "./auth";
 import { type Queryable } from "./log";
+import { isUpstreamFailure } from "./privy-member";
 
 const BATCH = 500;
 export const PING_MS = 25_000;
@@ -153,7 +154,25 @@ export function subscribeStream(input: {
             break;
           }
           if (input.actor.kind === "agent") {
-            const listed = await input.signers.walletForSigner(input.actor.signer);
+            let listed: { wallet: string } | null;
+            try {
+              listed = await input.signers.walletForSigner(input.actor.signer);
+            } catch (error) {
+              // A failed read is not a revoke. Wait, then check the signer again.
+              if (!isUpstreamFailure(error)) throw error;
+              const reason = await pause(pingMs, gate);
+              if (stopped) break;
+              if (reason === "revoke") {
+                write(revoked(input.actor.signer));
+                break;
+              }
+              if (reason === "remove") {
+                write(removed(input.actor.wallet));
+                break;
+              }
+              if (reason === "ping") write(": ping\n\n");
+              continue;
+            }
             if (!listed || listed.wallet.toLowerCase() !== input.actor.wallet) {
               write(revoked(input.actor.signer));
               break;

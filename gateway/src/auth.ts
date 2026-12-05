@@ -2,6 +2,7 @@
  * Resolve the caller to a wallet and a signer.
  * Owner tokens go through SessionSource. Agent headers are checked here:
  * signature, clock window, then the nonce insert, then SignerDirectory.
+ * A thrown session or directory read is unavailable. It is not a rejection.
  */
 import { agentRequestSigValid } from "@dealroom/protocol";
 import { type Queryable, type Sql } from "./log";
@@ -28,7 +29,7 @@ export async function sweepNonces(sql: Queryable, now: number): Promise<void> {
   await sql.query(`delete from dr_nonces where expires_at <= to_timestamp($1)`, [now]);
 }
 
-export type AuthCode = "unauthorized" | "stale_timestamp" | "replay";
+export type AuthCode = "unauthorized" | "stale_timestamp" | "replay" | "unavailable";
 
 const CLOCK_WINDOW_SECONDS = 300;
 const NONCE_TTL_SECONDS = 600;
@@ -49,7 +50,12 @@ export async function resolveActor(
   const authorization = input.header("authorization");
   if (authorization && /^bearer\s+/i.test(authorization)) {
     const token = authorization.replace(/^bearer\s+/i, "").trim();
-    const session = await input.sessions.verify(token, input.header);
+    let session: { wallet: string; signer: string } | null;
+    try {
+      session = await input.sessions.verify(token, input.header);
+    } catch {
+      return { error: { code: "unavailable", message: "session lookup failed" } };
+    }
     if (!session) return { error: { code: "unauthorized", message: "unknown session" } };
     return {
       actor: {
@@ -106,7 +112,12 @@ export async function resolveActor(
     throw error;
   }
 
-  const listed = await input.signers.walletForSigner(signer);
+  let listed: { wallet: string } | null;
+  try {
+    listed = await input.signers.walletForSigner(signer);
+  } catch {
+    return { error: { code: "unavailable", message: "signer lookup failed" } };
+  }
   if (!listed) return { error: { code: "unauthorized", message: "signer is not listed" } };
   return {
     actor: { wallet: listed.wallet.toLowerCase(), signer: signer.toLowerCase(), kind: "agent" },

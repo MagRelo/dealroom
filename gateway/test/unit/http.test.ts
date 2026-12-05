@@ -122,8 +122,11 @@ function deps(
     sql: db,
     sessions: { verify: async (token) => sessions.get(token) ?? null },
     signers: {
-      knownSigner: async (signer) => (await signers.walletForSigner(signer)) !== null,
+      knownSigner: signers.knownSigner
+        ? (signer) => signers.knownSigner!(signer)
+        : async (signer) => (await signers.walletForSigner(signer)) !== null,
       walletForSigner: (signer) => signers.walletForSigner(signer),
+      ...(signers.forgetSigner === undefined ? {} : { forgetSigner: (signer) => signers.forgetSigner!(signer) }),
     },
     addressLookup: async () => ["203.0.113.10"],
     hub,
@@ -571,6 +574,142 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     } finally {
       await goneReader.cancel();
       await keptReader.cancel();
+    }
+  });
+
+  test("a failed signer lookup is unavailable, and a rejected session stays unauthorized", async () => {
+    const agent = person("lookup-down");
+    const now = 1_700_000_900;
+    const down = deps(
+      new Map(),
+      {
+        knownSigner: async () => true,
+        walletForSigner: async () => {
+          throw Object.assign(new Error("privy down"), { status: 500 });
+        },
+      },
+      now,
+    );
+    const failed = await handle(agentCall(agent.secret, agent.signer, "GET", "/rooms", "", now, "a1".repeat(16)), down);
+    assert.equal(failed.status, 503);
+    assert.equal(await errorCode(failed), "unavailable");
+
+    const network = deps(
+      new Map(),
+      {
+        knownSigner: async () => true,
+        walletForSigner: async () => {
+          throw new Error("network");
+        },
+      },
+      now,
+    );
+    const dropped = await handle(agentCall(agent.secret, agent.signer, "GET", "/rooms", "", now, "a2".repeat(16)), network);
+    assert.equal(dropped.status, 503);
+    assert.equal(await errorCode(dropped), "unavailable");
+
+    const ownerApp = deps(new Map(), { walletForSigner: async () => null });
+    ownerApp.sessions = { verify: async () => Promise.reject(new Error("network")) };
+    const session = await handle(owner("owner-outage", "GET", "/rooms"), ownerApp);
+    assert.equal(session.status, 503);
+    assert.equal(await errorCode(session), "unavailable");
+
+    const rejected = await handle(owner("missing", "GET", "/rooms"), deps(new Map(), { walletForSigner: async () => null }));
+    assert.equal(rejected.status, 401);
+    assert.equal(await errorCode(rejected), "unauthorized");
+  });
+
+  test("revoke does not close streams when the signer lookup fails", async () => {
+    const alice = person("revoke-outage-owner");
+    const agent = person("revoke-outage-agent");
+    const now = 1_700_000_960;
+    let down = false;
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const signers: SignerDirectory = {
+      knownSigner: async (signer) => signer === agent.signer,
+      walletForSigner: async (signer) => {
+        if (down) throw Object.assign(new Error("privy down"), { status: 500 });
+        if (signer === agent.signer) return { wallet: agent.wallet };
+        return null;
+      },
+    };
+    const app = deps(sessions, signers, now, { pingMs: 30_000 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    const added = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: agent.checksum })),
+      app,
+    );
+    assert.equal(added.status, 200);
+    const path = `/groups/${groupId}/rooms/main/subscribe`;
+    const stream = await handle(agentCall(agent.secret, agent.signer, "GET", path, "", now, "b1".repeat(16)), app);
+    assert.equal(stream.status, 200);
+    const reader = stream.body!.getReader();
+    try {
+      await wait(50);
+      down = true;
+      const revoked = await handle(
+        owner(alice.token, "POST", "/signers/revoke", JSON.stringify({ signer: agent.signer })),
+        app,
+      );
+      assert.equal(revoked.status, 503);
+      assert.equal(await errorCode(revoked), "unavailable");
+      await assert.rejects(
+        () => collect(reader, () => false, 200),
+        (error: Error) => {
+          assert.match(error.message, /timed out/);
+          assert.equal(error.message.includes("event: revoked"), false);
+          return true;
+        },
+      );
+    } finally {
+      down = false;
+      await reader.cancel();
+    }
+  });
+
+  test("an agent stream stays open when the signer lookup fails", async () => {
+    const alice = person("stream-outage-owner");
+    const agent = person("stream-outage-agent");
+    const now = 1_700_000_980;
+    let lookups = 0;
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const signers: SignerDirectory = {
+      knownSigner: async (signer) => signer === agent.signer,
+      walletForSigner: async (signer) => {
+        if (signer !== agent.signer) return null;
+        lookups += 1;
+        if (lookups > 1 && lookups < 4) throw Object.assign(new Error("privy down"), { status: 500 });
+        return { wallet: agent.wallet };
+      },
+    };
+    const app = deps(sessions, signers, now, { pingMs: 40 });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: agent.checksum })),
+      app,
+    );
+    const path = `/groups/${groupId}/rooms/main/subscribe`;
+    const stream = await handle(agentCall(agent.secret, agent.signer, "GET", path, "", now, "b2".repeat(16)), app);
+    assert.equal(stream.status, 200);
+    const reader = stream.body!.getReader();
+    try {
+      const ping = await collect(reader, (text) => text.includes(": ping"));
+      assert.equal(ping.includes("event: revoked"), false);
+      const message = await envelope(alice, groupId, 1, null, { kind: "chat", text: "still-open" });
+      const posted = await handle(
+        owner(alice.token, "POST", `/groups/${groupId}/rooms/main/messages`, JSON.stringify(message)),
+        app,
+      );
+      assert.equal(posted.status, 200);
+      const { seq } = (await posted.json()) as { seq: number };
+      const live = await collect(reader, (text) => text.includes(`id: ${seq}\n`));
+      assert.equal(live.includes("event: revoked"), false);
+      const body = eventData(live) as { body: { text: string } };
+      assert.equal(body.body.text, "still-open");
+    } finally {
+      await reader.cancel();
     }
   });
 

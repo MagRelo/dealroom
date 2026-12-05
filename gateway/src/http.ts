@@ -85,7 +85,10 @@ export async function handle(request: Request, deps: HttpDeps): Promise<Response
     signers: deps.signers,
     now: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
   });
-  if ("error" in resolved) return json(401, { error: resolved.error });
+  if ("error" in resolved) {
+    const status = resolved.error.code === "unavailable" ? 503 : 401;
+    return json(status, { error: resolved.error });
+  }
 
   const route = match(request.method, url.pathname);
   if (!route) return json(404, { error: { code: "unknown_room", message: "not found" } });
@@ -428,7 +431,12 @@ async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise
     return json(400, { error: { code: "invalid_query", message: "signer is required" } });
   }
   deps.signers.forgetSigner?.(signer);
-  const listed = await deps.signers.walletForSigner(signer);
+  let listed: { wallet: string } | null;
+  try {
+    listed = await deps.signers.walletForSigner(signer);
+  } catch {
+    return json(503, { error: { code: "unavailable", message: "signer lookup failed" } });
+  }
   if (!listed) {
     await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);
   }

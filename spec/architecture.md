@@ -59,7 +59,7 @@ The envelope carries both. `wallet` is the member's smart wallet. `signer` is th
 
 There is no preference store, no spending limit, no allowlist, and no per-action confirmation. What an agent is supposed to do lives in that agent's own memory. The gateway never reads it. The supervision score is a row the owner's session inserts. Nothing in authorize, deliver, or the strict send reads it.
 
-Privy is the live delegation check. The gateway also stores the endpoint URL, the agent public key, and the Privy quorum id on `dr_endpoints`. That row is how it knows which key to ask about. A URL left there grants nothing. The owner's session removes the signer in Privy and then calls `POST /signers/revoke`. If Privy no longer lists the quorum, the gateway notifies `dr_revoke` and open streams for that signer close. A later call from that key is 401 even if the revoke call never arrived.
+Privy is the live delegation check. The gateway also stores the endpoint URL, the agent public key, and the Privy quorum id on `dr_endpoints`. That row is how it knows which key to ask about. A URL left there grants nothing. The owner's session removes the signer in Privy and then calls `POST /signers/revoke`. If Privy no longer lists the quorum, the gateway notifies `dr_revoke` and open streams for that signer close. A failed Privy read is 503 `unavailable` and does not notify or close those streams. A later call from a key Privy does not list is 401 even if the revoke call never arrived.
 
 The wallet's balance is whatever the chain says. This system does not add a limit on top of the signer.
 

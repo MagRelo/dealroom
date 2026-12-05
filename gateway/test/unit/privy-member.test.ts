@@ -21,19 +21,26 @@ function accounts() {
   ];
 }
 
-function client(verified = true): PrivyMemberApi {
+function client(verified = true, failures?: { verify?: unknown; user?: unknown }): PrivyMemberApi {
   return {
     utils: () => ({
       auth: () => ({
         verifyAccessToken: async (token) => {
-          if (!verified || token !== "good") throw new Error("invalid");
+          if (token === "good" && failures?.verify !== undefined) throw failures.verify;
+          if (!verified || token !== "good") throw Object.assign(new Error("invalid"), { status: 401 });
           return { user_id: "user-1" };
         },
       }),
     }),
     users: () => ({
-      _get: async () => ({ linked_accounts: accounts() }),
-      getBySmartWalletAddress: async () => ({ linked_accounts: accounts() }),
+      _get: async () => {
+        if (failures?.user !== undefined) throw failures.user;
+        return { linked_accounts: accounts() };
+      },
+      getBySmartWalletAddress: async () => {
+        if (failures?.user !== undefined) throw failures.user;
+        return { linked_accounts: accounts() };
+      },
     }),
   };
 }
@@ -63,6 +70,23 @@ test("a verified token uses the speaker header and the kernel wallet", async () 
   assert.equal(await sessions.verify("bad", () => speaker), null);
 });
 
+test("a rejected token stays unauthorized and a privy outage does not", async () => {
+  const header = (name: string) => (name === "x-dr-signer" ? speaker : null);
+  const rejected = privySessions(client());
+  assert.equal(await rejected.verify("bad", header), null);
+  const missingUser = privySessions(client(true, { user: Object.assign(new Error("missing"), { status: 404 }) }));
+  assert.equal(await missingUser.verify("good", header), null);
+  const forbidden = privySessions(client(true, { user: Object.assign(new Error("forbidden"), { status: 403 }) }));
+  assert.equal(await forbidden.verify("good", header), null);
+
+  const server = privySessions(client(true, { verify: Object.assign(new Error("down"), { status: 500 }) }));
+  await assert.rejects(() => server.verify("good", header));
+  const network = privySessions(client(true, { verify: new Error("network") }));
+  await assert.rejects(() => network.verify("good", header));
+  const userDown = privySessions(client(true, { user: Object.assign(new Error("down"), { status: 500 }) }));
+  await assert.rejects(() => userDown.verify("good", header));
+});
+
 test("an agent key is authorized only while its quorum is listed", async () => {
   const db = new PGlite();
   await db.exec(schema);
@@ -81,6 +105,49 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   const removed = privyDirectory(db, rpc(false), client());
   assert.equal(await removed.walletForSigner(speaker), null);
   assert.equal(await listed.walletForSigner("0x04" + "cd".repeat(64)), null);
+  await db.close();
+});
+
+test("a failed wallet read is not a missing signer", async () => {
+  const db = new PGlite();
+  await db.exec(schema);
+  await db.query(
+    `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+    [kernel, "https://agent.example/hook", speaker, "quorum-1"],
+  );
+  const header = (status: number) => Object.assign(new Error("privy"), { status });
+  const down = privyDirectory(db, rpc(true), client(true, { user: header(500) }));
+  await assert.rejects(() => down.walletForSigner(speaker));
+  const missing = privyDirectory(db, rpc(true), client(true, { user: header(404) }));
+  assert.equal(await missing.walletForSigner(speaker), null);
+  const denied = privyDirectory(db, rpc(true), client(true, { user: header(401) }));
+  assert.equal(await denied.walletForSigner(speaker), null);
+  const network = privyDirectory(
+    db,
+    {
+      async signSecp256k1() {
+        return "0x02" as Hex;
+      },
+      async getWallet() {
+        throw new Error("network");
+      },
+    },
+    client(),
+  );
+  await assert.rejects(() => network.walletForSigner(speaker));
+  const refused = privyDirectory(
+    db,
+    {
+      async signSecp256k1() {
+        return "0x02" as Hex;
+      },
+      async getWallet() {
+        throw Object.assign(new Error("down"), { status: 500 });
+      },
+    },
+    client(),
+  );
+  await assert.rejects(() => refused.walletForSigner(speaker));
   await db.close();
 });
 
