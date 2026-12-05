@@ -80,6 +80,7 @@ type Route =
   | { name: "read-agent" }
   | { name: "delete-agent" }
   | { name: "score" }
+  | { name: "scores-summary" }
   | { name: "rooms" }
   | { name: "open-poll"; groupId: string }
   | { name: "list-polls"; groupId: string }
@@ -132,6 +133,7 @@ async function dispatch(
   if (route.name === "read-agent") return readAgent(sql, actor);
   if (route.name === "delete-agent") return deleteAgent(sql, actor);
   if (route.name === "score") return recordScore(deps, actor, body);
+  if (route.name === "scores-summary") return scoresSummary(sql);
   if (route.name === "open-poll") return openPollRoute(deps, actor, route.groupId, body);
   if (route.name === "list-polls") return listPollsRoute(deps, actor, route.groupId);
   if (route.name === "get-poll") return getPollRoute(deps, actor, route.groupId, route.pollId);
@@ -162,6 +164,7 @@ function match(method: string, pathname: string): Route | null {
   if (pathname === "/members/me/agent" && method === "GET") return { name: "read-agent" };
   if (pathname === "/members/me/agent" && method === "DELETE") return { name: "delete-agent" };
   if (method === "POST" && pathname === "/scores") return { name: "score" };
+  if (method === "GET" && pathname === "/scores/summary") return { name: "scores-summary" };
   if (method === "POST" && pathname === "/groups") return { name: "create-group" };
   const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
   if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
@@ -684,6 +687,9 @@ async function adminOf(sql: Database, groupId: string): Promise<string | null> {
   return result.rows[0]?.admin_wallet ?? null;
 }
 
+// Feedback words are short by nature; the message text cap is 2000.
+const WORDS_MAX = 2000;
+
 async function recordScore(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
   let value: unknown;
@@ -695,9 +701,28 @@ async function recordScore(deps: HttpDeps, actor: Actor, body: string): Promise<
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return json(400, { error: { code: "invalid_query", message: "body must be an object" } });
   }
-  const record = value as { score?: unknown; signer?: unknown; room?: unknown; signerSeq?: unknown };
+  const record = value as {
+    score?: unknown;
+    signer?: unknown;
+    room?: unknown;
+    signerSeq?: unknown;
+    summaryId?: unknown;
+    words?: unknown;
+  };
   if (record.score !== -1 && record.score !== 0 && record.score !== 1) {
     return json(400, { error: { code: "invalid_query", message: "score must be -1, 0, or 1" } });
+  }
+  if (record.words !== undefined && record.words !== null && typeof record.words !== "string") {
+    return json(400, { error: { code: "invalid_query", message: "words must be a string" } });
+  }
+  if (typeof record.words === "string" && record.words.length > WORDS_MAX) {
+    return json(400, { error: { code: "invalid_query", message: `words must be at most ${WORDS_MAX} characters` } });
+  }
+  if (record.summaryId !== undefined && record.summaryId !== null && typeof record.summaryId !== "string") {
+    return json(400, { error: { code: "invalid_query", message: "summaryId must be a string" } });
+  }
+  if (typeof record.summaryId === "string" && (record.summaryId.length === 0 || record.summaryId.length > 200)) {
+    return json(400, { error: { code: "invalid_query", message: "summaryId must be a non-empty string of at most 200 characters" } });
   }
   const cited = [record.signer, record.room, record.signerSeq].filter((item) => item !== undefined && item !== null);
   if (cited.length !== 0 && cited.length !== 3) {
@@ -723,13 +748,89 @@ async function recordScore(deps: HttpDeps, actor: Actor, body: string): Promise<
       return json(400, { error: { code: "invalid_query", message: "gateway receipts are not scored" } });
     }
   }
+  const summaryId = typeof record.summaryId === "string" ? record.summaryId : null;
+  if (cited.length === 3 && summaryId !== null) {
+    return json(400, { error: { code: "invalid_query", message: "a score cites a summary or one action, not both" } });
+  }
+  // One tap is one row, as before: a second score for the same target is a
+  // second row, not an update. The target is what the aggregates group by.
+  const targetType = cited.length === 3 ? "action" : "summary";
+  const targetId = cited.length === 3 ? `${signer}:${room}:${signerSeq}` : summaryId;
+  const words = typeof record.words === "string" ? record.words : null;
   const inserted = await deps.sql.query<{ id: number | string }>(
-    `insert into dr_scores (wallet, score, signer, room, signer_seq) values ($1, $2, $3, $4, $5) returning id`,
-    [actor.wallet, record.score, signer, room, signerSeq],
+    `insert into dr_scores (reviewer_id, score, signer, room, signer_seq, target_type, target_id, words) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    [actor.wallet, record.score, signer, room, signerSeq, targetType, targetId, words],
   );
   const id = inserted.rows[0]?.id;
   if (id === undefined) throw new Error("insert did not return id");
   return json(200, { ok: true, id: Number(id) });
+}
+
+type ScoreBucket = {
+  total: number;
+  average: number | null;
+  byValue: { "-1": number; "0": number; "1": number };
+};
+
+type ScoreAggregateRow = {
+  total: number | string;
+  average: number | string | null;
+  neg: number | string;
+  zero: number | string;
+  pos: number | string;
+};
+
+/**
+ * The read-back for the supervision score. Any authenticated member reads
+ * it — the agent needs its own scores to learn, and the aggregates carry no
+ * words. Days are UTC calendar days. Label is derived, not stored: -1 bad,
+ * 0 neutral, 1 good.
+ */
+async function scoresSummary(sql: Database): Promise<Response> {
+  const totals = await sql.query<ScoreAggregateRow>(
+    `select count(*)::int as total,
+            avg(score)::float as average,
+            count(*) filter (where score = -1)::int as neg,
+            count(*) filter (where score = 0)::int as zero,
+            count(*) filter (where score = 1)::int as pos
+       from dr_scores`,
+  );
+  const days = await sql.query<ScoreAggregateRow & { day: string; target_type: string }>(
+    `select to_char(date_trunc('day', created_at at time zone 'UTC'), 'YYYY-MM-DD') as day,
+            target_type,
+            count(*)::int as total,
+            avg(score)::float as average,
+            count(*) filter (where score = -1)::int as neg,
+            count(*) filter (where score = 0)::int as zero,
+            count(*) filter (where score = 1)::int as pos
+       from dr_scores
+      group by 1, 2
+      order by 1, 2`,
+  );
+  const signers = await sql.query<ScoreAggregateRow & { signer: string }>(
+    `select signer,
+            count(*)::int as total,
+            avg(score)::float as average,
+            count(*) filter (where score = -1)::int as neg,
+            count(*) filter (where score = 0)::int as zero,
+            count(*) filter (where score = 1)::int as pos
+       from dr_scores
+      where signer is not null
+      group by 1
+      order by total desc, signer asc`,
+  );
+  const bucket = (row: ScoreAggregateRow): ScoreBucket => ({
+    total: Number(row.total),
+    average: row.average === null ? null : Number(row.average),
+    byValue: { "-1": Number(row.neg), "0": Number(row.zero), "1": Number(row.pos) },
+  });
+  const total = totals.rows[0] ?? { total: 0, average: null, neg: 0, zero: 0, pos: 0 };
+  return json(200, {
+    ok: true,
+    ...bucket(total),
+    byDay: days.rows.map((row) => ({ day: row.day, targetType: row.target_type, ...bucket(row) })),
+    bySigner: signers.rows.map((row) => ({ signer: row.signer, ...bucket(row) })),
+  });
 }
 
 function optionalObject(body: string): { ok: true; value: { name?: unknown } } | { ok: false; message: string } {

@@ -75,6 +75,7 @@ Owner-only routes reject an agent with `403` `forbidden`.
 | DELETE | `/members/me/agent` | yes | |
 | POST | `/signers/revoke` | yes | |
 | POST | `/scores` | yes | |
+| GET | `/scores/summary` | yes | yes |
 
 `:groupId` is `grp_` and 16 lowercase hex characters. `:wallet` is `0x` and 40 hex characters. `:room` is `main`, `dm:<addr>:<addr>` with both addresses lowercase and the first sorted before the second, or `poll:<pollId>`. `:pollId` is `pol_` and 16 lowercase hex characters. `:intentId` is `snd_` and 16 lowercase hex characters. Any other path is `404` `unknown_room`.
 
@@ -386,22 +387,41 @@ The response is the same body as `GET /rooms`.
 Owner only.
 
 ```json
-{ "score": 1 }
+{ "score": 1, "summaryId": "sum-…", "words": "clear, fast" }
 ```
 
 or, to cite one envelope:
 
 ```json
-{ "score": -1, "signer": "0x04…", "room": "main", "signerSeq": 2 }
+{ "score": -1, "signer": "0x04…", "room": "main", "signerSeq": 2, "words": "wrong call" }
 ```
 
-`score` is `-1`, `0`, or `1`. The three citation fields are all present or all absent. `signerSeq` is an integer of at least 1. The cited signer cannot be the gateway speaker. The row is not checked against the log. Nothing in the gateway reads it back.
+`score` is `-1`, `0`, or `1`. The three citation fields are all present or all absent. `signerSeq` is an integer of at least 1. The cited signer cannot be the gateway speaker. The row is not checked against the log. A score cites a summary or one action, not both: `summaryId` and the citation are mutually exclusive. `words` is the human's feedback words, stored with the score, at most 2000 characters. `summaryId` is the caller's id for the summary, an opaque string the gateway does not resolve.
+
+The row records `target_type` and `target_id`: `summary` with the supplied `summaryId` (or null when none is supplied), or `action` with the cited envelope as `signer:room:signerSeq`. Label is derived, not stored: `-1` bad, `0` neutral, `1` good. One tap is one row: a second score for the same target is a second row, not an update. `external_ref` is empty until a future vendor adapter stores its score id there; the row stays the source of truth either way.
 
 `200` `{ "ok": true, "id": 1 }`
 
-`400` `invalid_query` for a bad body, a bad score, a partial citation, or a gateway signer.
+`400` `invalid_query` for a bad body, a bad score, a partial citation, a gateway signer, a score citing both a summary and an action, or words over 2000 characters.
 
-There is no list or get.
+### `GET /scores/summary`
+
+Any member. Aggregates over all scores, so the demonstration can grade itself: did the agent create value, and was supervision cheap. Days are UTC calendar days. There is no row listing: the words are stored durably but this endpoint returns aggregates only.
+
+`200`
+
+```json
+{
+  "ok": true,
+  "total": 5,
+  "average": 0.4,
+  "byValue": { "-1": 1, "0": 1, "1": 3 },
+  "byDay": [{ "day": "2026-12-04", "targetType": "summary", "total": 1, "average": 0, "byValue": { "-1": 0, "0": 1, "1": 0 } }],
+  "bySigner": [{ "signer": "0x04…", "total": 2, "average": 0, "byValue": { "-1": 1, "0": 0, "1": 1 } }]
+}
+```
+
+`average` is `null` when there are no scores. `byDay` has one entry per UTC day and target type. `bySigner` covers only per-action scores — a summary score has no agent signer to roll up — ordered by count, then signer.
 
 ## Polls
 
