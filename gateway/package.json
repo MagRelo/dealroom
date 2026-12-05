@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --import tsx --test test/unit/*.test.ts",
+    "test": "node --import tsx --test --test-force-exit test/unit/*.test.ts",
     "start": "node --import tsx src/main.ts",
     "migrate": "node --env-file=.env --import tsx src/migrate.ts",
     "dev": "node --env-file=.env --import tsx src/migrate.ts && DEV=1 node --env-file=.env --import tsx src/main.ts"
@@ -12,11 +12,14 @@
   "dependencies": {
     "@dealroom/protocol": "0.0.0",
     "@privy-io/node": "^0.39.0",
+    "@semaphore-protocol/group": "4.14.5",
+    "@semaphore-protocol/proof": "4.14.5",
     "pg": "^8.23.1",
     "viem": "^2.47.4"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@semaphore-protocol/identity": "4.14.5",
     "@types/pg": "^8.23.1"
   }
 }

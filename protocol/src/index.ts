@@ -23,6 +23,7 @@ export {
   checkEnvelopeShape,
   envelopeHash,
   envelopeSigValid,
+  isPollRoom,
   roomParties,
   type ChainCode,
   type ChainHead,

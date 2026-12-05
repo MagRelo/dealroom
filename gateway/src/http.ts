@@ -2,12 +2,22 @@
  * Gateway HTTP. handle() is the whole app: no listening socket.
  * Group and room reads live here. Append stays in log.ts.
  */
-import { roomParties } from "@dealroom/protocol";
+import { isPollRoom, roomParties } from "@dealroom/protocol";
 import { defaultAddressLookup, publicEndpointUrl, type AddressLookup } from "./endpoint-url";
 import { getAddress } from "viem";
 import { resolveActor, type Actor, type SessionSource, type SignerDirectory } from "./auth";
 import { type GatewaySigner } from "./gateway-signer";
 import { appendMessage, type AppendCode, type Queryable, type Sql } from "./log";
+import {
+  closePoll,
+  getPoll,
+  listPolls,
+  openPoll,
+  submitBallot,
+  treeAdd,
+  treeRead,
+  treeRemove,
+} from "./poll";
 import { type QuorumSource } from "./quorum";
 import {
   confirmStrictSend,
@@ -53,6 +63,7 @@ const APPEND_STATUS: Record<AppendCode, number> = {
 };
 
 const GROUP = "grp_[0-9a-f]{16}";
+const POLL = "pol_[0-9a-f]{16}";
 
 type Route =
   | { name: "create-group" }
@@ -69,7 +80,15 @@ type Route =
   | { name: "read-agent" }
   | { name: "delete-agent" }
   | { name: "score" }
-  | { name: "rooms" };
+  | { name: "rooms" }
+  | { name: "open-poll"; groupId: string }
+  | { name: "list-polls"; groupId: string }
+  | { name: "get-poll"; groupId: string; pollId: string }
+  | { name: "submit-ballot"; groupId: string; pollId: string }
+  | { name: "close-poll"; groupId: string; pollId: string }
+  | { name: "tree-read"; groupId: string }
+  | { name: "tree-add"; groupId: string }
+  | { name: "tree-remove"; groupId: string; wallet: string };
 
 export async function handle(request: Request, deps: HttpDeps): Promise<Response> {
   const url = new URL(request.url);
@@ -113,8 +132,19 @@ async function dispatch(
   if (route.name === "read-agent") return readAgent(sql, actor);
   if (route.name === "delete-agent") return deleteAgent(sql, actor);
   if (route.name === "score") return recordScore(deps, actor, body);
+  if (route.name === "open-poll") return openPollRoute(deps, actor, route.groupId, body);
+  if (route.name === "list-polls") return listPollsRoute(deps, actor, route.groupId);
+  if (route.name === "get-poll") return getPollRoute(deps, actor, route.groupId, route.pollId);
+  if (route.name === "submit-ballot") return submitBallotRoute(deps, actor, route.groupId, route.pollId, body);
+  if (route.name === "close-poll") return closePollRoute(deps, actor, route.groupId, route.pollId);
+  if (route.name === "tree-read") return treeReadRoute(deps, actor, route.groupId);
+  if (route.name === "tree-add") return treeAddRoute(deps, actor, route.groupId, body);
+  if (route.name === "tree-remove") return treeRemoveRoute(deps, actor, route.groupId, route.wallet);
   const access = await roomAccess(sql, route.groupId, route.room, actor.wallet);
   if (access !== "ok") return access;
+  if (route.name === "post-message" && isPollRoom(route.room) !== null) {
+    return json(403, { error: { code: "forbidden", message: "poll rooms are written by the gateway" } });
+  }
   if (route.name === "post-message") return postMessage(deps, actor, route.groupId, route.room, body);
   if (route.name === "head") return roomHead(sql, route.groupId, route.room);
   if (route.name === "subscribe") return openSubscribe(deps, actor, route.groupId, route.room, url, request);
@@ -138,6 +168,29 @@ function match(method: string, pathname: string): Route | null {
   const removal = new RegExp(`^/groups/(${GROUP})/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
   if (method === "DELETE" && removal?.[1] && removal[2]) {
     return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
+  }
+  const pollOpen = new RegExp(`^/groups/(${GROUP})/polls$`).exec(pathname);
+  if (method === "POST" && pollOpen?.[1]) return { name: "open-poll", groupId: pollOpen[1] };
+  if (method === "GET" && pollOpen?.[1]) return { name: "list-polls", groupId: pollOpen[1] };
+  const ballot = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/ballots$`).exec(pathname);
+  if (method === "POST" && ballot?.[1] && ballot[2]) {
+    return { name: "submit-ballot", groupId: ballot[1], pollId: ballot[2] };
+  }
+  const pollClose = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/close$`).exec(pathname);
+  if (method === "POST" && pollClose?.[1] && pollClose[2]) {
+    return { name: "close-poll", groupId: pollClose[1], pollId: pollClose[2] };
+  }
+  const poll = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})$`).exec(pathname);
+  if (method === "GET" && poll?.[1] && poll[2]) {
+    return { name: "get-poll", groupId: poll[1], pollId: poll[2] };
+  }
+  const tree = new RegExp(`^/groups/(${GROUP})/tree$`).exec(pathname);
+  if (method === "GET" && tree?.[1]) return { name: "tree-read", groupId: tree[1] };
+  const treeMember = new RegExp(`^/groups/(${GROUP})/tree/members$`).exec(pathname);
+  if (method === "POST" && treeMember?.[1]) return { name: "tree-add", groupId: treeMember[1] };
+  const treeRemoval = new RegExp(`^/groups/(${GROUP})/tree/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
+  if (method === "DELETE" && treeRemoval?.[1] && treeRemoval[2]) {
+    return { name: "tree-remove", groupId: treeRemoval[1], wallet: treeRemoval[2].toLowerCase() };
   }
   const confirm = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send/(snd_[0-9a-f]{16})/confirm$`).exec(pathname);
   if (method === "POST" && confirm?.[1] && confirm[2] && confirm[3]) {
@@ -307,6 +360,95 @@ async function confirmSend(
   return json(result.status, result.body);
 }
 
+function pollNow(deps: HttpDeps): number {
+  return deps.now ? deps.now() : Math.floor(Date.now() / 1000);
+}
+
+function pollGateway(deps: HttpDeps): { gateway?: GatewaySigner } {
+  return deps.gateway === undefined ? {} : { gateway: deps.gateway };
+}
+
+async function openPollRoute(deps: HttpDeps, actor: Actor, groupId: string, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await openPoll(deps.sql, {
+    groupId,
+    wallet: actor.wallet,
+    body,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
+}
+
+async function listPollsRoute(deps: HttpDeps, actor: Actor, groupId: string): Promise<Response> {
+  const result = await listPolls(deps.sql, { groupId, wallet: actor.wallet });
+  return json(result.status, result.body);
+}
+
+async function getPollRoute(deps: HttpDeps, actor: Actor, groupId: string, pollId: string): Promise<Response> {
+  const result = await getPoll(deps.sql, { groupId, pollId, wallet: actor.wallet });
+  return json(result.status, result.body);
+}
+
+async function submitBallotRoute(
+  deps: HttpDeps,
+  actor: Actor,
+  groupId: string,
+  pollId: string,
+  body: string,
+): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await submitBallot(deps.sql, {
+    groupId,
+    pollId,
+    body,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
+}
+
+async function closePollRoute(deps: HttpDeps, actor: Actor, groupId: string, pollId: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await closePoll(deps.sql, {
+    groupId,
+    pollId,
+    wallet: actor.wallet,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
+}
+
+async function treeReadRoute(deps: HttpDeps, actor: Actor, groupId: string): Promise<Response> {
+  const result = await treeRead(deps.sql, { groupId, wallet: actor.wallet });
+  return json(result.status, result.body);
+}
+
+async function treeAddRoute(deps: HttpDeps, actor: Actor, groupId: string, body: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await treeAdd(deps.sql, {
+    groupId,
+    wallet: actor.wallet,
+    body,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
+}
+
+async function treeRemoveRoute(deps: HttpDeps, actor: Actor, groupId: string, wallet: string): Promise<Response> {
+  if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
+  const result = await treeRemove(deps.sql, {
+    groupId,
+    wallet: actor.wallet,
+    memberWallet: wallet,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
+}
+
 async function openSubscribe(
   deps: HttpDeps,
   actor: Actor,
@@ -461,13 +603,20 @@ async function listRooms(sql: Database, actor: Actor): Promise<Response> {
       [group.group_id],
     );
     const wallets = members.rows.map((row) => row.wallet);
-    const named: { room: string; kind: "group" | "direct"; members: string[] }[] = [
+    const named: { room: string; kind: "group" | "direct" | "poll"; members: string[] }[] = [
       { room: "main", kind: "group", members: wallets },
     ];
     for (const wallet of wallets) {
       if (wallet === actor.wallet) continue;
       const [left, right] = [actor.wallet, wallet].sort();
       named.push({ room: `dm:${left}:${right}`, kind: "direct", members: [left, right] });
+    }
+    const polls = await sql.query<{ poll_id: string }>(
+      `select poll_id from dr_polls where group_id = $1 order by created_at asc`,
+      [group.group_id],
+    );
+    for (const poll of polls.rows) {
+      named.push({ room: `poll:${poll.poll_id}`, kind: "poll", members: wallets });
     }
     for (const room of named) {
       rooms.push({
@@ -514,6 +663,14 @@ async function roomAccess(
     return json(403, { error: { code: "not_member", message: "wallet is not a member of the group" } });
   }
   if (room === "main") return "ok";
+  const pollId = isPollRoom(room);
+  if (pollId !== null) {
+    const poll = await sql.query(`select 1 from dr_polls where group_id = $1 and poll_id = $2`, [groupId, pollId]);
+    if (poll.rows.length === 0) {
+      return json(404, { error: { code: "unknown_room", message: "poll not found" } });
+    }
+    return "ok";
+  }
   const parties = roomParties(room);
   if (parties !== null && parties !== "main" && parties.includes(wallet)) return "ok";
   return json(404, { error: { code: "unknown_room", message: "room is not writable by this wallet" } });

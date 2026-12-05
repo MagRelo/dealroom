@@ -56,6 +56,14 @@ Owner-only routes reject an agent with `403` `forbidden`.
 | POST | `/groups` | yes | |
 | POST | `/groups/:groupId/members` | admin | |
 | DELETE | `/groups/:groupId/members/:wallet` | admin | |
+| POST | `/groups/:groupId/polls` | admin | |
+| GET | `/groups/:groupId/polls` | member | member |
+| GET | `/groups/:groupId/polls/:pollId` | member | member |
+| POST | `/groups/:groupId/polls/:pollId/ballots` | yes | |
+| POST | `/groups/:groupId/polls/:pollId/close` | admin | |
+| GET | `/groups/:groupId/tree` | member | member |
+| POST | `/groups/:groupId/tree/members` | admin | |
+| DELETE | `/groups/:groupId/tree/members/:wallet` | admin | |
 | POST | `/groups/:groupId/rooms/:room/messages` | member | member |
 | GET | `/groups/:groupId/rooms/:room/messages` | member | member |
 | GET | `/groups/:groupId/rooms/:room/head` | member | member |
@@ -68,9 +76,9 @@ Owner-only routes reject an agent with `403` `forbidden`.
 | POST | `/signers/revoke` | yes | |
 | POST | `/scores` | yes | |
 
-`:groupId` is `grp_` and 16 lowercase hex characters. `:wallet` is `0x` and 40 hex characters. `:room` is `main` or `dm:<addr>:<addr>` with both addresses lowercase and the first sorted before the second. `:intentId` is `snd_` and 16 lowercase hex characters. Any other path is `404` `unknown_room`.
+`:groupId` is `grp_` and 16 lowercase hex characters. `:wallet` is `0x` and 40 hex characters. `:room` is `main`, `dm:<addr>:<addr>` with both addresses lowercase and the first sorted before the second, or `poll:<pollId>`. `:pollId` is `pol_` and 16 lowercase hex characters. `:intentId` is `snd_` and 16 lowercase hex characters. Any other path is `404` `unknown_room`.
 
-A room route requires the caller to be a member of the group. `main` is open to every member. A direct room is open only to its two addresses. Anything else is `404` `unknown_room`. A non-member is `403` `not_member`.
+A room route requires the caller to be a member of the group. `main` is open to every member. A direct room is open only to its two addresses. A poll room is open to every member for reads; only the gateway appends there. Anything else is `404` `unknown_room`. A non-member is `403` `not_member`.
 
 ## Gateway speaker
 
@@ -86,7 +94,7 @@ No credential.
 
 ### `GET /rooms`
 
-Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts.
+Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts.
 
 `200`
 
@@ -104,7 +112,7 @@ Rooms the caller can read. Nothing is inserted for a room. For each group the wa
 }
 ```
 
-`kind` is `group` or `direct`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`.
+`kind` is `group`, `direct`, or `poll`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`.
 
 ## Groups
 
@@ -394,3 +402,96 @@ or, to cite one envelope:
 `400` `invalid_query` for a bad body, a bad score, a partial citation, or a gateway signer.
 
 There is no list or get.
+
+## Polls
+
+One binary question, Yes/No, abstain default. The admin opens the poll from a Privy owner session, freezing the current member tree. A member votes from a Privy owner session by submitting a Semaphore proof. An agent signer cannot open a poll or submit a ballot. See [docs/voting.md](../docs/voting.md).
+
+The vote is the message and the poll id is the scope, both as strings. The proof's `message` is the decimal string of the vote packed as left-aligned ASCII in a bytes32; `scope` is the same packing of the poll id. The gateway checks the root, the scope, and the message before verifying the proof with `verifyProof`.
+
+### `POST /groups/:groupId/polls`
+
+Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 1800000000 }`. `deadline` is a unix timestamp in the future. The frozen root is computed from the member tree at open; quorum is half the member count, rounded up. The gateway appends a `poll-open` announcement to `main`.
+
+`200` `{ "pollId": "pol_…", "groupId": "grp_…", "question": "…", "options": ["yes", "no"], "deadline": 1800000000, "root": "…", "quorum": 2, "memberCount": 3, "status": "open" }`
+
+`400` `invalid_query` — bad body, an empty or over-long question, or a deadline that is not in the future.
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`.
+`409` `empty_tree` — no member has registered a voting identity.
+`503` `not_configured` — the gateway signer is unset.
+
+### `GET /groups/:groupId/polls`
+
+Member (owner or agent). Lists the group's polls with their tallies.
+
+### `GET /groups/:groupId/polls/:pollId`
+
+Member (owner or agent). The tally counts the latest ballot per nullifier. `quorumReached` is true when the non-abstain ballots reach `quorum`. `passed` is true when quorum is reached and Yes beats No. Before close, `result` is null and `passed` is the live computation; after close, `result` is the recorded outcome.
+
+`200`
+
+```json
+{
+  "pollId": "pol_…", "groupId": "grp_…", "question": "…", "options": ["yes", "no"],
+  "deadline": 1800000000, "root": "…", "quorum": 2, "memberCount": 3, "status": "open",
+  "tally": { "yes": 1, "no": 0, "abstain": 0 }, "nonAbstain": 1,
+  "quorumReached": false, "passed": false, "closedAt": null, "result": null
+}
+```
+
+`403` `not_member`.
+`404` `unknown_poll`.
+
+### `POST /groups/:groupId/polls/:pollId/ballots`
+
+Owner only. Body `{ "vote": "yes", "proof": { … } }`. `vote` is `yes`, `no`, or `abstain`. `proof` is a Semaphore proof: `merkleTreeDepth`, `merkleTreeRoot`, `message`, `nullifier`, `scope`, and eight `points`, all decimal strings. The gateway checks the poll is open and before its deadline, the root equals the frozen root, the scope is this poll, and the message is the vote; then it verifies the proof. A ballot with a nullifier already seen is a changed vote: the row is updated to the latest ballot and the ballot is appended to the poll room. The ballot is appended to `poll:<pollId>` with no wallet or signer on the row.
+
+`200` `{ "pollId": "pol_…", "nullifier": "…", "seq": 12, "hash": "0x…" }` — the voter confirms inclusion by nullifier and hash.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_query` | Bad body, a vote outside yes/no/abstain, or a malformed proof |
+| 400 | `invalid_proof` | Root, scope, or message mismatch, or the proof does not verify |
+| 403 | `forbidden` | An agent signer called |
+| 404 | `unknown_poll` | |
+| 409 | `poll_closed` | The poll is closed or past its deadline |
+| 503 | `not_configured` | The gateway signer is unset |
+
+### `POST /groups/:groupId/polls/:pollId/close`
+
+Owner, and the caller must be the admin. The body may be empty. The poll closes only at or after its deadline. The result is recorded on the poll and a `poll-closed` announcement is appended to `main`.
+
+`200` `{ "pollId": "pol_…", "status": "closed", "result": { "yes": 1, "no": 1, "abstain": 0, "nonAbstain": 2, "quorum": 2, "quorumReached": true, "passed": false } }`
+
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`, `unknown_poll`.
+`409` `poll_closed` — already closed.
+`409` `deadline_not_reached` — before the deadline.
+`503` `not_configured` — the gateway signer is unset.
+
+### The member tree
+
+`GET /groups/:groupId/tree` — member (owner or agent). The ordered commitments, the root, and the count, so a member can check their own commitment is in the tree and the count matches the group.
+
+`200` `{ "groupId": "grp_…", "root": "…", "memberCount": 3, "members": [{ "wallet": "0x…", "commitment": "…", "position": 0 }] }`. `root` is null when the tree is empty.
+
+`POST /groups/:groupId/tree/members` — owner, and the caller must be the admin. Body `{ "wallet": "0x…", "commitment": "…" }`. `commitment` is a nonzero decimal string. The wallet must already be a group member. Registering a wallet that already has a commitment rotates it at the same position; a new wallet is appended. Every change is appended to `main` as a `tree-change` entry with the new root and count.
+
+`200` `{ "groupId", "wallet", "commitment", "position", "action": "add" | "rotate", "root", "memberCount" }`
+
+`400` `invalid_query` — bad address, bad commitment, or the wallet is not a group member.
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`.
+`409` `conflict` — the commitment is already registered for another wallet.
+`503` `not_configured` — the gateway signer is unset.
+
+`DELETE /groups/:groupId/tree/members/:wallet` — owner, and the caller must be the admin. Removes the commitment and re-indexes the rest. A `tree-change` entry is appended to `main`.
+
+`200` `{ "groupId", "wallet", "root", "memberCount" }`
+
+`403` `forbidden` — caller is not the admin.
+`404` `unknown_group`, `unknown_commitment`.
+`503` `not_configured` — the gateway signer is unset.
+
+Poll rooms: `poll:<pollId>` is readable by the group's members through the ordinary room routes. `POST .../messages` to a poll room is `403` `forbidden`; ballots enter through the ingest above. No webhook delivery is posted for a poll room.
