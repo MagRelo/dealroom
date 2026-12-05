@@ -1,47 +1,55 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { MIGRATIONS } from "../../src/migrations";
+import { applySchema, loadSchema, RECREATE_DATABASE, SCHEMA_FILENAME } from "../../src/schema";
 
-const SQL_DIR = resolve(import.meta.dirname, "../../sql");
-
-test("every file in gateway/sql is listed, in numeric order, with no gaps", () => {
-  const onDisk = readdirSync(SQL_DIR)
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
-  assert.deepEqual([...MIGRATIONS], onDisk);
-  MIGRATIONS.forEach((name, index) => {
-    assert.equal(name.slice(0, 3), String(index + 1).padStart(3, "0"), `${name} is out of sequence`);
-  });
+test("schema.sql is the only file the runner loads", () => {
+  const schema = loadSchema();
+  assert.equal(schema.filename, SCHEMA_FILENAME);
+  assert.match(schema.checksum, /^[0-9a-f]{64}$/);
+  assert.match(schema.sql, /create table dr_messages/);
+  assert.doesNotMatch(schema.sql, /echo_envelope/);
 });
 
-test("the listed migrations apply in order to an empty database", async () => {
+test("apply records the checksum, and a second run does nothing", async () => {
   const db = new PGlite();
   try {
-    for (const name of MIGRATIONS) {
-      await assert.doesNotReject(db.exec(readFileSync(resolve(SQL_DIR, name), "utf8")), `${name} failed to apply`);
-    }
-    const tables = await db.query<{ name: string }>(
-      `select table_name as name from information_schema.tables
-        where table_schema = 'public' and table_name like 'dr\\_%' order by table_name`,
+    await applySchema(db);
+    await applySchema(db);
+    const recorded = await db.query<{ filename: string; checksum: string }>(
+      `select filename, checksum from dr_schema_migrations`,
     );
-    assert.deepEqual(
-      tables.rows.map((row) => row.name),
-      [
-        "dr_endpoints",
-        "dr_groups",
-        "dr_members",
-        "dr_messages",
-        "dr_nonces",
-        "dr_nullifiers",
-        "dr_polls",
-        "dr_scores",
-        "dr_send_intents",
-        "dr_tree_members",
-      ],
+    assert.deepEqual(recorded.rows, [{ filename: SCHEMA_FILENAME, checksum: loadSchema().checksum }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("a different checksum refuses to alter the database", async () => {
+  const db = new PGlite();
+  try {
+    await applySchema(db);
+    await db.query(`update dr_schema_migrations set checksum = 'stale' where filename = $1`, [SCHEMA_FILENAME]);
+    await assert.rejects(applySchema(db), new Error(RECREATE_DATABASE));
+    const messages = await db.query<{ present: string | null }>(`select to_regclass('public.dr_messages') as present`);
+    assert.ok(messages.rows[0]?.present);
+  } finally {
+    await db.close();
+  }
+});
+
+test("tables left by the old numbered files refuse to migrate", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create table dr_messages (seq bigint primary key)`);
+    await db.exec(
+      `create table dr_schema_migrations (
+         filename text primary key,
+         applied_at timestamptz default now()
+       )`,
     );
+    await db.query(`insert into dr_schema_migrations (filename) values ('001_log.sql')`);
+    await assert.rejects(applySchema(db), new Error(RECREATE_DATABASE));
   } finally {
     await db.close();
   }

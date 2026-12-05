@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { type HttpDeps } from "../../src/http";
 import { BODY_LIMIT, serve } from "../../src/serve";
+import { loadSchema } from "../../src/schema";
 import { NotifyHub } from "../../src/subscribe";
 
-const schema = readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8");
+const schema = loadSchema().sql;
 
 test("a socket serves a group and a live subscribe frame", async () => {
   const db = new PGlite();

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { PGlite } from "@electric-sql/pglite";
@@ -8,8 +6,9 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { hexToBytes, toHex, type Hex } from "viem";
 import { envelopeHash, kernelWalletAddress } from "@dealroom/protocol";
 import { appendMessage, constraintCode, type AppendResult, type Sql } from "../../src/log";
+import { loadSchema } from "../../src/schema";
 
-const schema = readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8");
+const schema = loadSchema().sql;
 
 let db: PGlite;
 let groupCount = 0;

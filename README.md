@@ -104,10 +104,12 @@ npm test                      # protocol and gateway; the gateway tests use in-p
 npm run db:start              # local Postgres 17 on :5432 (dev-only credentials)
 cp gateway/.env.example gateway/.env
 # fill in PRIVY_APP_ID and PRIVY_APP_SECRET; PIMLICO_API_KEY and GATEWAY_SIGNER_KEY are optional
-npm run db:migrate            # applies gateway/sql in order; safe to re-run
+npm run db:migrate            # applies gateway/sql/schema.sql; a second run does nothing
 npm run dev                   # migrates, then serves on 127.0.0.1:8787
 curl localhost:8787/gateway   # the one unauthenticated route; 503 until GATEWAY_SIGNER_KEY is set
 ```
+
+If `schema.sql` changed, or the database was built from the old numbered files, drop the volume and migrate again: `docker compose -f db/docker-compose.yml down -v`.
 
 `npm run check:links` checks every relative link and anchor in the docs. Run it with typecheck and the tests before pushing. The HTTP surface is [spec/api.md](spec/api.md).
 

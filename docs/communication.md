@@ -8,7 +8,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 
 - **Self-hosted, no third-party messenger.** Message contents stay on our own servers, and there's no vendor channel or search model to lock into.
 - **The log can be dumb.** Every envelope is signed and hash-chained, and a `body` may carry its own signatures. The operator stores bytes and fans them out. The log does not interpret `body`.
-- **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
+- **No extra vendor.** DealRoom runs its own Postgres. The log is a table, a `NOTIFY` trigger, and this gateway.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
 The gateway in front of the table does three jobs: Privy and membership checks, append and read, and **ballot ingest** on a **separate route**. Ingest accepts a ballot only from a Privy owner session, verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info on the row. An agent signer is rejected. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
@@ -82,7 +82,7 @@ The operator's `seq` is still the catch-up cursor and the SSE event id. It is th
 
 ## Schema
 
-The tables are in [gateway/sql/](../gateway/sql/): `001_log.sql` for the log, and `012_polls.sql` and `014_ballot_revision.sql` for voting. The shape that matters here:
+The tables are in [gateway/sql/schema.sql](../gateway/sql/schema.sql). The shape that matters here:
 
 - `dr_messages` is insert-only. `seq` is the delivery cursor. `hash` is unique. `(group_id, room, signer, signer_seq)` is unique, which is the per-signer chain. `wallet` is null on a gateway-written row. The stored `envelope` includes `sig`.
 - An insert notifies `dr` with the group, room, and `seq`. Subscribers and delivery wake on it and read from the table.
@@ -232,7 +232,7 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 | Option | Why not the default |
 | --- | --- |
-| **[S2](https://s2.dev)** | A hosted byte log with live SSE reads, prefix-scoped tokens, and an MIT self-host exit ([s2-lite](https://s2.dev)). Generally available since 25 February 2026 ([GA post](https://s2.dev/blog/ga.md)). Cost is about a few dollars a month ([pricing](https://s2.dev/pricing.md)). The strongest managed alternative, and the other "simplest viable default" in the survey. We picked Postgres to avoid adding a vendor, given that Cut already runs Postgres. |
+| **[S2](https://s2.dev)** | A hosted byte log with live SSE reads, prefix-scoped tokens, and an MIT self-host exit ([s2-lite](https://s2.dev)). Generally available since 25 February 2026 ([GA post](https://s2.dev/blog/ga.md)). Cost is about a few dollars a month ([pricing](https://s2.dev/pricing.md)). The strongest managed alternative, and the other "simplest viable default" in the survey. We picked Postgres to avoid adding a vendor. |
 | **[Supabase](https://supabase.com/docs/guides/realtime/pricing) Postgres + Realtime** | Close cousin: it's also Postgres. Hosted Realtime would replace the homemade SSE layer. Pro plan price is **unverified** (about $25/mo). No built-in push. Fine if we later want a hosted Postgres. |
 | **[Ably](https://ably.com/pricing)** | Solid pub/sub and push, free tier covers a 50-person group, Pro from $29/mo. History retention is limited, so it is not really a durable log. The operator reads plaintext. |
 | **Cloudflare Durable Objects** | One object per room, WebSocket hibernation, you write the API. Workers Paid base price is **unverified** (about $5/mo). The API is Cloudflare-only. |

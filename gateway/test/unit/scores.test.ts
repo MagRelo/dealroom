@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { PGlite } from "@electric-sql/pglite";
@@ -9,22 +7,9 @@ import { toHex, type Hex } from "viem";
 import { kernelWalletAddress, signAgentRequest } from "@dealroom/protocol";
 import { handle, type HttpDeps } from "../../src/http";
 import { type SignerDirectory } from "../../src/auth";
+import { loadSchema } from "../../src/schema";
 
-const schema = [
-  readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/002_nonces.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/004_send_intents.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/006_user_op.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/007_authorization.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/008_send_guard.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/009_access.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/011_submission.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/012_polls.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/013_scores.sql"), "utf8"),
-].join("\n");
+const schema = loadSchema().sql;
 
 let db: PGlite;
 
@@ -326,50 +311,6 @@ describe("scores", () => {
       assert.equal(unauthenticated.status, 401);
     } finally {
       await aggDb.close();
-    }
-  });
-
-  test("the 013 migration backfills legacy rows", async () => {
-    const legacy = new PGlite();
-    try {
-      // 001 creates the app_role that 005's revoke needs.
-      await legacy.exec(readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"));
-      await legacy.exec(readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"));
-      await legacy.query(
-        `insert into dr_scores (wallet, score, signer, room, signer_seq) values
-          ('0xabc', 1, null, null, null),
-          ('0xdef', -1, '0x04aabb', 'main', 2)`,
-      );
-      await legacy.exec(readFileSync(resolve(import.meta.dirname, "../../sql/013_scores.sql"), "utf8"));
-      const rows = await legacy.query<{
-        reviewer_id: string;
-        score: number;
-        target_type: string;
-        target_id: string | null;
-        words: string | null;
-        external_ref: string | null;
-      }>(
-        `select reviewer_id, score, target_type, target_id, words, external_ref from dr_scores order by id`,
-      );
-      assert.equal(rows.rows.length, 2);
-      assert.deepEqual(rows.rows[0], {
-        reviewer_id: "0xabc",
-        score: 1,
-        target_type: "summary",
-        target_id: null,
-        words: null,
-        external_ref: null,
-      });
-      assert.deepEqual(rows.rows[1], {
-        reviewer_id: "0xdef",
-        score: -1,
-        target_type: "action",
-        target_id: "0x04aabb:main:2",
-        words: null,
-        external_ref: null,
-      });
-    } finally {
-      await legacy.close();
     }
   });
 });

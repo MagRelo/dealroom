@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { p256 } from "@noble/curves/p256";
 import { PGlite } from "@electric-sql/pglite";
@@ -26,23 +24,10 @@ import { type QuorumSource } from "../../src/quorum";
 import { SubmissionRejected, type AuthorizationSource, type PaymentReceipt, type TransferPreparer, type UserOpSigner, type UserOpSubmitter } from "../../src/strict-send";
 import { type StoredUserOp } from "../../src/user-op";
 import { ticketDigest, ticketHash, type TicketFields } from "../../src/spitshake-fold";
+import { loadSchema } from "../../src/schema";
 import { NotifyHub } from "../../src/subscribe";
 
-const schema = [
-  readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/002_nonces.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/004_send_intents.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/005_scores.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/006_user_op.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/007_authorization.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/008_send_guard.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/009_access.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/011_submission.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/012_polls.sql"), "utf8"),
-  readFileSync(resolve(import.meta.dirname, "../../sql/013_scores.sql"), "utf8"),
-].join("\n");
+const schema = loadSchema().sql;
 
 let db: PGlite;
 let hub: NotifyHub;

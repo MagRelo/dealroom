@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { type Hex } from "viem";
 import { gatewayDeps } from "../../src/main";
 import { Deliverer } from "../../src/deliver";
 import { privyDirectory, privySessions, SIGNER_CACHE_TTL_MS, type PrivyMemberApi } from "../../src/privy-member";
+import { loadSchema } from "../../src/schema";
 import { type WalletRpc } from "../../src/wallet";
 
-const schema = readFileSync(resolve(import.meta.dirname, "../../sql/003_endpoints.sql"), "utf8");
+const schema = loadSchema().sql;
 const kernel = "0xabc0000000000000000000000000000000000001";
 const owner = "0x1111111111111111111111111111111111111111";
 const speaker = "0x04" + "ab".repeat(64);
@@ -96,7 +95,6 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   );
   const listed = privyDirectory(db, rpc(true), client());
   assert.deepEqual(await listed.walletForSigner(speaker), { wallet: kernel });
-  await db.exec(`alter table dr_endpoints alter column endpoint_url drop not null`);
   await db.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [kernel]);
   const knows = listed.knownSigner;
   if (!knows) throw new Error("directory has no known-signer read");
@@ -153,7 +151,6 @@ test("a failed wallet read is not a missing signer", async () => {
 
 test("delivery asks Privy once per signer, and revoke drops that answer", async () => {
   const db = new PGlite();
-  await db.exec(readFileSync(resolve(import.meta.dirname, "../../sql/001_log.sql"), "utf8"));
   await db.exec(schema);
   const alice = "0xaaa0000000000000000000000000000000000001";
   const bob = "0xbbb0000000000000000000000000000000000002";

@@ -107,7 +107,7 @@ This is a deliberate trade. DealRoom gives up formal correctness, Sybil resistan
 
 ### Use existing pieces
 
-Use Privy for login and delegation, a Postgres log of the kind Cut already runs, and Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log. Do not add an agreement protocol of its own. Spitshake, as Play the Cut already runs it, is only an example of a `kind` in `body`. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
+Use Privy for login and delegation, a self-hosted Postgres log, and Semaphore's voting design (and, if we want, its MIT-licensed libraries) verified offchain on that same log. Do not add an agreement protocol of its own. Spitshake, as Play the Cut already runs it, is only an example of a `kind` in `body`. Don't reinvent a piece unless it blocks the product. Don't take on Semaphore's deployed contracts or other project infrastructure just to use the design.
 
 ## 6. What this is not
 

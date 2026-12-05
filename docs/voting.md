@@ -119,10 +119,10 @@ Each member has **one Semaphore identity per group**, made and kept on their pho
 
 These are deliberate scope choices for a modest first demonstration, not shortcomings of the technique. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
 
-- **The admin has a role.** The admin maintains the Merkle tree, freezes membership when a poll opens, and executes the outcome. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
+- **The admin has a role.** The admin authorizes tree changes and executes the outcome. Opening a poll freezes that poll's Merkle root. The group relies on the admin to add only real members' identities. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 - **Whoever verifies sees the counts.** The tally is public inside the group. Who voted stays unnamed on the ballot. In a smaller group, members may be able to assume who voted how from that tally. That is an attribute of the setting. See [The tally](#the-tally).
 - **The gateway can omit or split.** It cannot change a ballot or make up a valid one for a non-member, and it cannot count a second vote under the same nullifier. Dropped ballots and split views are visible through inclusion checks and head-hash comparison. Completeness still depends on the operator.
-- **Membership is fixed while a poll is open.**
+- **The root is frozen at open.** The live tree can still change. A member added after the poll opens cannot vote in it. A member removed after it opens still can.
 - **The record doesn't link a ballot to a voter, but the server can at arrival.** Identities stay on phones, and no ballot on the log names its voter. The gateway still authenticates the Privy session as the ballot arrives, so it can link a ballot to a session in real time — it records no such link. It sees the tally, and it sees request metadata such as source IPs unless a later privacy layer is added.
 - **There is no gas, no paying relayer, and no voting contract.** Front-running a shared on-chain nullifier set is not a concern. An optional later step is to checkpoint a poll room's final head hash on Base, as an external anchor.
 - **Polls do not import anything from `body`.** Group polls are this module.
