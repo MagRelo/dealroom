@@ -109,7 +109,7 @@ npm run dev                   # migrates, then serves on 127.0.0.1:8787
 curl localhost:8787/gateway   # the one unauthenticated route; 503 until GATEWAY_SIGNER_KEY is set
 ```
 
-`npm run check:links` checks every relative link and anchor in the docs. Typecheck, the tests, and the link check are the three CI checks. The HTTP surface is [spec/api.md](spec/api.md).
+`npm run check:links` checks every relative link and anchor in the docs. Run it with typecheck and the tests before pushing. The HTTP surface is [spec/api.md](spec/api.md).
 
 ## Docs
 
