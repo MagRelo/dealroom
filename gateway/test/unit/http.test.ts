@@ -41,6 +41,7 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/011_submission.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/012_polls.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/013_scores.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
