@@ -32,6 +32,6 @@ The same tap records a score from the owner's session. The value is `-1`, `0`, o
 | Summary | Member, time, score, the summary id when the caller supplies one, and the words. |
 | Per nonce | Member, time, score, `signer`, room, and `signerSeq` of each action they scored, and the words. |
 
-That tuple is the only pointer. `signerSeq` is unique per signer and room, not by itself. The row cites the summary id when the caller supplies one, and stores the words; it carries no other payload from `body`.
+That tuple is the only pointer. `signerSeq` is unique per signer and room, not by itself. The row cites the summary id when the caller supplies one, and stores the words; it carries no other payload from `body`. The table is generic: a number, the words, and a pointer, kept so the feedback stays usable later. See [scores.md](scores.md).
 
 The score does not authorize, block, delay, or unwind anything already posted or signed. The gateway stores it and does not read it back when it authorizes, delivers, or submits the strict send.

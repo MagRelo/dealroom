@@ -1,5 +1,6 @@
 -- Supervision scores: vendor-neutral row shape + durable feedback words.
--- See docs/supervision.md. The gateway stores the score and the words;
+-- See docs/scores.md for why the row is generic, and docs/supervision.md
+-- for the review it records. The gateway stores the score and the words;
 -- GET /scores/summary reads the aggregates back, so the demonstration can
 -- grade itself. No vendor, no new service: this table is the store.
 --
