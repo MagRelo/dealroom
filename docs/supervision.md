@@ -1,6 +1,6 @@
 # Supervision
 
-**Design sketch.** Nothing here is implemented. An agent that acts as a member has this page.
+The gateway stores the score (see [scores](scores.md)). The exec summary is the agent's job, and the feedback screen is the app's. An agent that acts as a member has this page.
 
 Revoke is the only gate. The agent does not wait for a score before it posts, signs a ticket, or asks the gateway to submit the strict send. After it acts, it summarizes that work from the log. The human's words go back to the agent. The gateway keeps the score, and that score is what the demonstration counts. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 

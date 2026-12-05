@@ -4,7 +4,7 @@ A group can vote so that **no member knows who voted or how**, yet **any member 
 
 **Voting is for humans.** An admin opens a poll from their Privy owner session. A member votes from their own Privy owner session, on the phone. An agent signer cannot open a poll, cannot hold the voting secret, and cannot submit a ballot.
 
-**Design: Semaphore's design, verified offchain, on our own infrastructure.** This is a design direction, not an implementation commitment. Nothing here is deployed. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
+**Design: Semaphore's design, verified offchain, on our own infrastructure.** The gateway side of the first poll is built and tested: the member tree, poll open, ballot ingest, the tally, and close ([api](../spec/api.md#polls)). The phone side, the identity and the proof, ships with the app. We adapt Semaphore's identity, Merkle-tree group, proof, and nullifier mechanics, and we run them ourselves: a Merkle tree in Postgres, offchain proof verification, a nullifier table, and ballots recorded on the [communication log](communication.md). We do **not** use the Semaphore project's branded or deployed infrastructure: not the Semaphore contracts on Base, and not Semaphore-run relayers or subgraphs.
 
 This fits the [design principles](design-principles.md). A trusted group already votes by show of hands, or by asking the organizer to count. A Semaphore-style ballot lets it vote without anyone watching, and the admin stays the person who acts on the result. We **trust the server socially; cheating is visible.** That is a scope choice for a modest first demonstration in trusted groups, not a shortcoming of the technique (see [scope](design-principles.md#4-scope-a-deliberately-modest-first-demonstration)).
 
@@ -12,7 +12,7 @@ This fits the [design principles](design-principles.md). A trusted group already
 
 The design is Semaphore's. A member holds a secret identity, publishes only a commitment, and makes a zero-knowledge proof that they are in a Merkle tree of commitments, that this ballot is their one vote in this poll, and that the vote is the message bound in the proof. The nullifier, derived from the identity and the poll's scope, prevents a second counted vote without revealing who voted.
 
-We may use the official open-source JavaScript libraries, or reimplement the same logic against the Semaphore circuits:
+The gateway uses the official open-source JavaScript libraries. A client may use them or reimplement the same logic against the Semaphore circuits:
 
 | Package | Role |
 | --- | --- |
@@ -133,12 +133,12 @@ Offchain verification has no gas cost. A 50-person poll does not need a funded r
 
 Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung S23 Ultra), per Semaphore's mobile benchmarks, as recorded in [issue #3](https://github.com/MagRelo/dealroom/issues/3). The React Native path is [`zkmopro/SemaphoreReactNative`](https://github.com/zkmopro/SemaphoreReactNative), an Expo native module (v0.1.0, community-maintained) that needs a development build. That path is **untested end to end** in our stack.
 
-## Next steps (nothing deployed)
+## Next steps
 
-The first poll to build is the binary one in [The first poll](#the-first-poll-one-binary-question).
+The first poll is the binary one in [The first poll](#the-first-poll-one-binary-question).
 
-1. Offchain prototype: build a group with `@semaphore-protocol/group`, make a proof, verify it with `verifyProof`, insert a nullifier, and append the ballot to a poll room.
-2. Postgres: the membership tree, frozen roots, the `dr_nullifiers` table, and the ballot ingest endpoint described in [communication.md](communication.md#ballot-ingest).
+1. Done in the gateway: the membership tree, frozen roots, `dr_nullifiers` with revisions, ballot ingest with offchain `verifyProof`, the tally, and close, as described in [communication.md](communication.md#ballot-ingest). The tests make real proofs with the JavaScript libraries.
+2. Next: a proof made on a phone verifying at ingest (V-8 in [next steps](../spec/next-steps.md#live-checks)).
 3. Expo development build with `SemaphoreReactNative`: Privy login → per-group identity → the admin registers the commitment → vote screen → confirm the nullifier appears in the poll room.
 4. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
 5. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**

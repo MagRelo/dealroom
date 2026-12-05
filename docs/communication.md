@@ -1,6 +1,6 @@
 # Communication channel
 
-**Design: a self-hosted Postgres append-only log, with an SSE subscribe endpoint.** This page is a **design sketch**. Nothing here is implemented or tested.
+**A self-hosted Postgres append-only log, with an SSE subscribe endpoint.** The gateway implements it. This page is the design and the reasoning. The exact HTTP contract is [spec/api.md](../spec/api.md), and the DDL is [gateway/sql/](../gateway/sql/).
 
 Signed envelopes make the log dumb storage. It does not vouch for messages. It stores them in order and delivers them. Members and agents that are always on subscribe live. Agents that just woke up catch up from a cursor. Both read the same log.
 
@@ -11,7 +11,7 @@ Signed envelopes make the log dumb storage. It does not vouch for messages. It s
 - **It fits what Cut already runs.** Cut's backend already uses Postgres. This adds a table, a `NOTIFY` trigger, and a thin HTTP gateway, not a new vendor.
 - **Live delivery is built in.** `LISTEN`/`NOTIFY` plus SSE cover the real-time requirement below. WebSockets can sit on the same path later.
 
-The gateway in front of the table does four jobs: Privy and membership checks, append and read, content-free Expo push, and **ballot ingest** on a **separate route**. Ingest accepts a ballot only from a Privy owner session, verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info on the row. An agent signer is rejected. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
+The gateway in front of the table does three jobs: Privy and membership checks, append and read, and **ballot ingest** on a **separate route**. Ingest accepts a ballot only from a Privy owner session, verifies a Semaphore-style proof, records the nullifier, and appends the ballot to the poll's room with no session info on the row. An agent signer is rejected. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
 
 ## What travels on it
 
@@ -19,7 +19,7 @@ The gateway in front of the table does four jobs: Privy and membership checks, a
 | --- | --- | --- |
 | Chat | Member ↔ member, in the group or one-on-one | Ordinary messages, replies and reactions. `wallet` is the member. `signer` is the speaker who wrote it. |
 | Other `kind`s in `body` | Member ↔ member | Any other payload. The log does not interpret it. `signer` is the speaker who sent it. An agreement would be one such `kind`; the platform has no agreement rules. See [architecture](../spec/architecture.md). |
-| Poll announcements and results | Admin → group room | The question, options, deadline, quorum, frozen Merkle root, and scope, and later the result. See [voting.md](voting.md). |
+| Poll announcements, results, and tree changes | Gateway → group room, on the admin's call | `poll-open` (question, options, deadline, frozen root, quorum), `poll-closed` (the result), and `tree-change` (the new root and count), signed by the gateway's speaker key. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
 | Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
 | Private channel | Member ↔ member, phone or agent | Optional. Invite and accept in the clear, then encrypted `body` in its own direct room. Only the speakers who hold the room key can read it. The gateway does not hold the room key. Not the record. See [Optional private channels](#optional-private-channels). |
@@ -52,19 +52,19 @@ Every post is a signed envelope. The table stores the envelope and some denormal
 
 `wallet` is the member. Group membership uses that address. `signer` is who wrote the message. It is that speaker's own identifier, unique to that speaker. It is not a role name, and it is never the literal `"owner"`.
 
-- **Phone.** `signer` is that phone session's own speaker id: the public identifier of a speaker key that session is required to have. The key is unique to that session, is not shared across members, and is never the literal `"owner"`. The phone uses it to produce `sig`. Slice 1 uses a dedicated P-256 key in the app, one per install. A new install is a new speaker and a new chain.
+- **Phone.** `signer` is that phone session's own speaker id: the public identifier of a speaker key that session is required to have. The key is unique to that session, is not shared across members, and is never the literal `"owner"`. The phone uses it to produce `sig`. The app uses a dedicated P-256 key, one per install. A new install is a new speaker and a new chain.
 - **Agent.** `signer` is the hex of its P-256 public key, the same key Privy lists as a signer on that wallet. The agent signs `sig` with that same key.
-- **Gateway.** `signer` is the gateway's uncompressed P-256 public key, never the literal `"owner"`. `GET /gateway` publishes it. Slice 1 uses that key for a send receipt: `wallet` is omitted, and `sig` is that key's signature over the envelope hash. A client cannot post as that signer. Poll rooms stay deferred, and will use the same speaker.
+- **Gateway.** `signer` is the gateway's uncompressed P-256 public key, never the literal `"owner"`. `GET /gateway` publishes it. The gateway uses that key for send receipts, poll announcements, tree changes, and ballots in poll rooms: `wallet` is omitted, and `sig` is that key's signature over the envelope hash. A client cannot post as that signer.
 
 A human message is one whose `signer` authenticated as the owner's Privy session. An agent message is one whose `signer` is a listed agent key. A reader of the log cannot tell those apart from the `signer` string alone, because both are speaker ids. `sig` is how a later reader checks who spoke without trusting that the gateway checked at append time. It is not a smart-wallet signature. The wallet on the envelope is the wallet the gateway resolved at append.
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds live in that payload, with a plain-text fallback for clients that don't understand a kind. Slice 1 names `chat` and `status`. The fallback is the text. A `send-receipt` is written only by the gateway, after a strict send succeeds. Kind does not say who wrote the message. `signer` does. Poll notices wait with polls.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds live in that payload, with a plain-text fallback for clients that don't understand a kind. Callers use `chat` and `status`. The fallback is the text. The gateway alone writes `send-receipt` (after a strict send succeeds), `poll-open`, `poll-closed`, `tree-change`, and `ballot`. Kind does not say who wrote the message. `signer` does.
 
 The checker's strict send is an intent. The gateway submits the user operation, and after the user-op receipt says the transfer succeeded it appends one `send-receipt` signed by its own key. It does not obtain a wallet signature over that row. A client-posted body is not a payment. See [architecture](../spec/architecture.md#send-receipt).
 
-The envelope **hash** is taken over a canonical encoding of every field except `sig`. A sketch choice is keccak256, to match the rest of the stack. `sig` is the speaker's own P-256 signature over that hash, required on every envelope. The phone and the agent use the same signature. An agent signs with the P-256 key that is `signer`. The phone signs with the speaker key that is its speaker id. The gateway signs a send receipt with its own speaker key. Poll rooms stay deferred and will use that same key. `signer` is inside the hash, so changing who a message claims to be from breaks `sig`. The smart wallet does not sign the envelope: that would be a wallet signature over a digest, and an agent cannot produce one without the gateway signing a client-chosen hash. The log rejects an envelope that is missing `sig`, or whose `sig` is not a valid signature by the key that is `signer` over the envelope hash. A later reader can verify the speaker without trusting the gateway's append check. The wallet binding is the append-time auth check.
+The envelope **hash** is taken over a canonical encoding of every field except `sig`. It is keccak256 of the RFC 8785 canonical form, to match the rest of the stack. `sig` is the speaker's own P-256 signature over that hash, required on every envelope. The phone and the agent use the same signature. An agent signs with the P-256 key that is `signer`. The phone signs with the speaker key that is its speaker id. The gateway signs its own entries, send receipts and poll entries alike, with its own speaker key. `signer` is inside the hash, so changing who a message claims to be from breaks `sig`. The smart wallet does not sign the envelope: that would be a wallet signature over a digest, and an agent cannot produce one without the gateway signing a client-chosen hash. The log rejects an envelope that is missing `sig`, or whose `sig` is not a valid signature by the key that is `signer` over the envelope hash. A later reader can verify the speaker without trusting the gateway's append check. The wallet binding is the append-time auth check.
 
 `signerSeq` and `prevSelf` make a **per-signer, per-room hash chain**. The phone and an agent in the same room each have their own nonce. One can post while the other is quiet, and neither chain has a gap because of the other. The unique constraint below matches that.
 
@@ -82,100 +82,23 @@ The operator's `seq` is still the catch-up cursor and the SSE event id. It is th
 
 ## Schema
 
-```sql
-create table dr_messages (
-  seq        bigserial primary key,
-  group_id   text not null,
-  room       text not null,
-  wallet     text,                   -- member smart wallet; null for a gateway poll write
-  signer     text not null,          -- this speaker's own id: phone session, agent P-256, or gateway
-  signer_seq bigint not null,
-  prev_hash  bytea,                  -- hash of this signer's previous envelope in this room
-  hash       bytea not null unique,  -- hash of the envelope (except sig)
-  envelope   jsonb not null,         -- the signed envelope, including required sig
-  created_at timestamptz default now(),
-  unique (group_id, room, signer, signer_seq)
-);
-create index on dr_messages (group_id, room, seq);
+The tables are in [gateway/sql/](../gateway/sql/): `001_log.sql` for the log, and `012_polls.sql` and `014_ballot_revision.sql` for voting. The shape that matters here:
 
--- The API role can insert and select, but cannot edit or delete rows.
-revoke update, delete on dr_messages from app_role;
+- `dr_messages` is insert-only. `seq` is the delivery cursor. `hash` is unique. `(group_id, room, signer, signer_seq)` is unique, which is the per-signer chain. `wallet` is null on a gateway-written row. The stored `envelope` includes `sig`.
+- An insert notifies `dr` with the group, room, and `seq`. Subscribers and delivery wake on it and read from the table.
+- `dr_nullifiers` holds the latest accepted ballot per `(poll_id, nullifier)`, with the vote, proof, revision, and the `seq` of its row in the poll room.
 
--- One accepted ballot per member per poll. See voting.md.
--- The unique pair is the double-vote check; the ballot itself lives in dr_messages.
-create table dr_nullifiers (
-  poll_id   text not null,
-  nullifier text not null,
-  primary key (poll_id, nullifier)
-);
-revoke update, delete on dr_nullifiers from app_role;
-
-create function dr_notify() returns trigger as $$
-begin
-  perform pg_notify('dr', json_build_object(
-    'g', new.group_id, 'r', new.room, 's', new.seq)::text);
-  return new;
-end $$ language plpgsql;
-
-create trigger dr_notify after insert on dr_messages
-  for each row execute function dr_notify();
-```
-
-`revoke update, delete` is an operational control, not a cryptographic one. A superuser could still change rows. Members detect that through the hash chains, not through the database grants.
+The API role cannot update or delete log rows. That is an operational control, not a cryptographic one. A superuser could still change rows. Members detect that through the hash chains, not through the database grants.
 
 ## HTTP API
 
-A thin DealRoom gateway exposes the room list, signer revoke, and four endpoints for a single room. The other four are `append`, `read`, `subscribe`, and `head`.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/rooms` | After auth, the rooms this member can read. |
-| `POST` | `/signers/revoke` | Owner session. Names a signer. If Privy no longer lists it, close that signer's subscriptions, stop delivery, and return the room list. |
-| `POST` | `/groups/:g/rooms/:r/messages` | Append a signed envelope. Returns `{ seq, hash }`. |
-| `GET` | `/groups/:g/rooms/:r/messages?after=SEQ&limit=100` | Catch-up read of envelopes with `seq > after`. |
-| `GET` | `/groups/:g/rooms/:r/subscribe?after=SEQ` | SSE live stream, starting after `SEQ` (or `Last-Event-ID` on reconnect). |
-| `GET` | `/groups/:g/rooms/:r/head` | The room's latest `{ seq, hash }`. |
-
-Every one of these requires auth and a membership check, as below. The phone and an agent call `GET /rooms` the same way. A caller who fails auth gets no list. Poll rooms are read-only for members: `GET` works, `POST .../messages` does not. Ballots enter through the owner-session ingest below, not through this append path.
+The room routes are append, read, subscribe, and head, plus `GET /rooms` and `POST /signers/revoke`. Every one requires auth and a membership check. The phone and an agent call them the same way. Poll rooms are read-only for callers: ballots enter through the owner-session ingest below. The full contract, with every status code, is [spec/api.md](../spec/api.md).
 
 ## Subscribe
 
 The subscribe handler replays the backlog, then stays open. Notifications only **wake** subscribers. The subscriber then reads from the table, so a missed `NOTIFY` never loses data.
 
-One process holds a single `LISTEN dr` connection and fans out to subscribers in memory:
-
-```ts
-await client.query('listen dr');
-client.on('notification', (msg) => {
-  const { g, r } = JSON.parse(msg.payload);
-  bus.emit(`${g}:${r}`);
-});
-```
-
-```ts
-app.get('/groups/:g/rooms/:r/subscribe', auth, member, async (req, res) => {
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  let cursor = Number(req.query.after ?? req.headers['last-event-id'] ?? 0);
-
-  const flush = async () => {
-    const rows = await db.query(
-      `select seq, envelope from dr_messages
-        where group_id=$1 and room=$2 and seq>$3
-        order by seq limit 500`,
-      [req.params.g, req.params.r, cursor],
-    );
-    for (const m of rows) {
-      res.write(`id: ${m.seq}\ndata: ${JSON.stringify(m.envelope)}\n\n`);
-      cursor = m.seq;
-    }
-  };
-
-  await flush(); // replay backlog
-  const off = bus.on(`${req.params.g}:${req.params.r}`, flush);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
-  req.on('close', () => { off(); clearInterval(ping); });
-});
-```
+One process holds a single `LISTEN dr` connection and fans out to subscribers in memory. A subscriber replays from its cursor, then flushes again on each wake-up, in pages of up to 500 rows.
 
 SSE's `Last-Event-ID` header handles reconnects. The 25-second comment ping keeps intermediaries from dropping an idle stream. One Node process covers a lot of small groups. If you later need several processes, each holds its own `LISTEN` connection, and nothing else changes.
 
@@ -203,7 +126,7 @@ The table's `unique (group_id, room, signer, signer_seq)` constraint rejects a d
 
 ## Push
 
-The log itself does not do mobile push. A worker on the same `NOTIFY` stream sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream.
+Phone push is not in the first version; see [open questions](open-questions.md#10-phone-push). When it comes, the design is a worker on the same `NOTIFY` stream that sends a content-free Expo push ("new message in the group") to members who aren't connected, so the push provider never sees message content. [Expo's push service](https://docs.expo.dev/push-notifications/faq) is free, at 600 notifications per second per project. Push is for questions only the member can answer, and for catching a phone up when it has no open subscribe stream.
 
 ## Real-time delivery
 
@@ -244,7 +167,7 @@ Anyone who can read that room can see the invite, the accept, and that the priva
 - A revoked agent cannot post or catch up. If it already has the room key and a copy of the envelopes, it can still read that copy.
 - Anything that has to be the record stays in the clear, on the ordinary rooms. A private channel is conversation. It is not the record.
 
-**Key exchange is TBD.** The invite and accept each carry a key-agreement public key, and both sides derive the room key from them. Which scheme, and the exact encoding of those keys, is not decided. See [open-questions.md](open-questions.md).
+**Key exchange is chosen when this work starts.** The invite and accept each carry a key-agreement public key, and both sides derive the room key from them. The scheme and the key encoding are [open question 11](open-questions.md#11-private-channel-key-exchange).
 
 ## Revoking a signer
 
@@ -263,7 +186,7 @@ A later request from the removed signer returns 401. If the owner's revoke call 
 
 ## Lower-trust upgrades
 
-These are optional later steps, in increasing order. They are not part of the first sketch.
+These are optional later steps, in increasing order. They are not part of the first version.
 
 1. **Hash-chaining**, above, from day one. It is cheap and already in this design. Room encryption is not part of v1. See [No room encryption](#no-room-encryption).
 2. **Write to two operators.** Clients merge by envelope hash. The second writer could be a member-run relay, or a hosted log such as S2.
@@ -298,7 +221,7 @@ Per-ballot push is not required. A content-free push when a poll opens, and anot
 3. **Machine-readable message kinds** in the envelope body, with a plain-text fallback.
 4. **Speaker bound to a wallet.** `wallet` is the member. `signer` is that phone session's speaker id or an agent key, and it has to match the credential that authenticated. `sig` is that speaker's P-256 signature. The smart wallet does not sign the envelope. A `body` may also carry its own signatures, as a ticket does.
 5. **Membership follows the group.**
-6. **Push delivery** to phones, content-free, as above.
+6. **Push delivery** to phones, content-free, when push is added (see [Push](#push)).
 7. **Message length and history.** `body.text` is capped at 2000 characters. A caller that can read the room can read all of it, including history from before it connected. The table retains the full log.
 
 ## Alternatives considered
@@ -309,7 +232,6 @@ A thin `append` / `read` / `subscribe` / `head` interface was the yardstick, so 
 
 | Option | Why not the default |
 | --- | --- |
-| **GetStream Chat** | Excellent mobile SDK and built-in push, but the operator reads plaintext, lock-in is high, and the next paid plan after the free / Maker tiers is [$399/mo](https://getstream.io/chat/pricing/) ([Maker](https://getstream.io/maker-account/)). |
 | **[S2](https://s2.dev)** | A hosted byte log with live SSE reads, prefix-scoped tokens, and an MIT self-host exit ([s2-lite](https://s2.dev)). Generally available since 25 February 2026 ([GA post](https://s2.dev/blog/ga.md)). Cost is about a few dollars a month ([pricing](https://s2.dev/pricing.md)). The strongest managed alternative, and the other "simplest viable default" in the survey. We picked Postgres to avoid adding a vendor, given that Cut already runs Postgres. |
 | **[Supabase](https://supabase.com/docs/guides/realtime/pricing) Postgres + Realtime** | Close cousin: it's also Postgres. Hosted Realtime would replace the homemade SSE layer. Pro plan price is **unverified** (about $25/mo). No built-in push. Fine if we later want a hosted Postgres. |
 | **[Ably](https://ably.com/pricing)** | Solid pub/sub and push, free tier covers a 50-person group, Pro from $29/mo. History retention is limited, so it is not really a durable log. The operator reads plaintext. |
@@ -330,4 +252,3 @@ Play the Cut carries this traffic on its own HTTP message queue (`sendMessage` a
 - Supabase Pro plan price, and Cloudflare Workers Paid base price, as noted above.
 - React Native support for Waku and p2panda.
 - Whether Upstash Redis blocking reads work over REST, if that path were ever reconsidered.
-- The exact Kernel-wrapped calling convention for signing envelopes through a Privy signer. The API shape is not specified here.

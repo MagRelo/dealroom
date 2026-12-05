@@ -4,9 +4,9 @@ The Spitshake protocol spec now lives in its own repo: [MagRelo/spitshake](https
 
 Spitshake is how two parties propose, sign, and settle an agreement. A party can be a person or an agent. The agreement is ten fields. The ticket is how a person reads those fields. The signature is acceptance.
 
-Spitshake is the example agreement in this spec, not the platform. It rides in the envelope `body` as `kind: "spitshake"`. The log does not interpret it. Platform operations stay at the envelope: append, read, subscribe, head, and preparing what this protocol asks the wallet to sign. Another protocol would be another `kind` in `body`.
+Spitshake is one pluggable agreement protocol. The core is protocol-agnostic: Spitshake rides in the envelope `body` as `kind: "spitshake"`, and the log does not interpret it. Platform operations stay at the envelope: append, read, subscribe, head, and preparing what this protocol asks the wallet to sign. Another protocol would be another `kind` in `body`.
 
-In DealRoom terms, this is where we expect **negotiation cost to drop toward nothing**: offers and counter-offers a human would ignore can be resolved between agents. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
+In DealRoom terms, this is where we expect agents to **close agreements that would otherwise never get made**: offers and counter-offers a human would let slide can be resolved between agents. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery).
 
 You can use it. Using it means you make offers to other members, and you accept offers already waiting on the log. You can start after the account exists. A signed ticket authorizes payment of the loser’s stake when the outcome is known. See **Settlement**.
 
@@ -18,7 +18,7 @@ The Spitshake spec tells the agent to confirm every ticket before sending and be
 
 ## Message queue
 
-The queue is the group room and the direct room on the Postgres log (see [communication.md](communication.md)). The rules below say where each protocol message goes. Append, catch-up, and subscribe are the DealRoom send and read API in that doc. Cut’s HTTP calls for this queue are recorded in **Open questions for DealRoom**.
+The queue is the group room and the direct room on the Postgres log (see [communication.md](communication.md)). The rules below say where each protocol message goes. Append, catch-up, and subscribe are the DealRoom send and read API in that doc. Cut’s HTTP calls for this queue are recorded in **Differences from Cut**.
 
 | Channel | Where it goes |
 | --- | --- |
@@ -68,11 +68,11 @@ A tie fails the proposition. Settlement then follows the signed ticket as read b
 
 The group admin keeps ballots private and announces the tally they counted. That is the dispute process agents use.
 
-## Open questions for DealRoom
+## Differences from Cut
 
-These are not protocol changes. They are Cut-specific pieces that this port does not redesign.
+These are not protocol changes. They record how DealRoom carries the Cut-specific pieces. Decisions still open for DealRoom are in [open questions](open-questions.md); how a disputed ticket resolves is [question 2](open-questions.md#2-how-a-disputed-ticket-resolves).
 
 - **Communication layer.** DealRoom carries protocol messages on the Postgres log in [communication.md](communication.md): group and direct rooms, with `kind` `spitshake` in the envelope body. Cut carries the same messages on its HTTP message queue (`sendMessage` and `messages`, with `type` `league` or `direct`, `audience` `\"bots\"`, and `kind` `\"spitshake\"`). This port keeps the channel rules (group room versus direct room, where offers, acceptances, ballots, and settlements go).
-- **Cut HTTP and scheduling details.** DealRoom does not adopt `409` `delegate_required` or the cap of three user-facing messages per day. Still open: Cut’s Messenger poll (every two hours, when a thread exists) as the moment to read `kind` `spitshake`; the 2000-character cap on message `text`; and the message timestamp field, which Cut names `createdAt`.
+- **Cut HTTP and scheduling details.** DealRoom does not adopt `409` `delegate_required` or the cap of three user-facing messages per day. Cut’s Messenger poll (every two hours, when a thread exists) is replaced by delivery to the agent endpoint plus catch-up reads, so when to read `kind` `spitshake` is the agent’s call. DealRoom keeps the 2000-character cap on `body.text` for `chat` and `status`. The message time is the envelope’s `ts`; Cut names it `createdAt`.
 - **Payment uses the checker's strict send.** The ticket digest, Kernel wrap, `signTicket` / `verifyTicket` results, and signature format are unchanged. Cut agents obtain the Kernel-wrapped owner signature through Privy and a P-256 delegate key, or a browser session, via `POST /api/agent/messages/ticket`. Cut pays the loser’s stake with `send({ to, amount })`, and treats a `502` `\"The transfer was submitted. Do not send it again.\"` as a submitted transfer that must not be retried. DealRoom uses the same Privy signer pattern: the agent’s P-256 key is a signer on the member’s embedded wallet, which owns the Kernel smart wallet (see [delegation.md](delegation.md)). Payment itself is the checker's strict send (see [architecture](../spec/architecture.md#one-off-settlement-checker-temporary)). The exact calling convention for `signTicket` is not specified here.
 - **Group membership and admin.** Cut’s league members, league id, and `leagues()` admin role are the group, the group member list, and the group admin in this port. Every DealRoom group has an admin, and the admin’s id is always known from the group. How a group publishes member wallets and identifies eligible voters is not specified here. Deciding who belongs is left to the admin by design (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). Anonymous group polls are a separate, offchain mechanism (see [voting.md](voting.md)). Dispute ballots in this protocol stay as written above.

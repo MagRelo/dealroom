@@ -2,7 +2,7 @@
 
 Every member signs in with **Privy**. Privy gives them an embedded wallet, and that wallet owns a **Kernel smart wallet on Base**. The smart wallet address is who the member is in DealRoom. It's the member's address in groups and on the log (`wallet`), the address that holds their USDC, and the address their agent acts from.
 
-This is a design proposal. Privy behavior below was checked against [docs.privy.io](https://docs.privy.io) on 30 November 2026, and items marked **unverified** weren't confirmed there. The Kernel and signer pattern is the one Play the Cut runs in production ([MagRelo/cut `spec/agent/access.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/access.md)).
+Privy behavior below was checked against [docs.privy.io](https://docs.privy.io) on 30 November 2026, and items marked **unverified** weren't confirmed there. The Kernel and signer pattern is the one Play the Cut runs in production ([MagRelo/cut `spec/agent/access.md`](https://github.com/MagRelo/cut/blob/main/spec/agent/access.md)).
 
 ## Login
 
@@ -24,9 +24,9 @@ DealRoom uses Privy as its authentication provider. Privy groups its login metho
 | Privy embedded wallet | An EOA whose key Privy holds in secure hardware. Privy describes its embedded wallets as self-custodial and TEE-backed ([embedded wallets](https://docs.privy.io/wallets/overview/embedded)). | The member as owner, plus any signer the member adds. See [delegation.md](delegation.md). |
 | Kernel smart wallet on Base | An ERC-4337 smart account whose owner is the embedded wallet. Privy supports Kernel as a smart wallet type, alongside Alchemy, Biconomy, Safe, Thirdweb and Coinbase Smart Wallet ([dashboard setup](https://docs.privy.io/wallets/using-wallets/evm-smart-wallets/setup/configuring-dashboard)). | Whoever can get the embedded wallet to sign: the member or one of their signers. An agent signer cannot change that owner, or add another way to control the account. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation). |
 
-- **The smart wallet address is the member's identity** in groups, on the log (`wallet`), and for payments. The embedded wallet address is an implementation detail. Envelope signatures use a Kernel wrap because `ecrecover` returns the embedded owner, not the smart wallet.
+- **The smart wallet address is the member's identity** in groups, on the log (`wallet`), and for payments. The embedded wallet address is an implementation detail. Agreement signatures, such as a signed Spitshake ticket, use a Kernel wrap because `ecrecover` returns the embedded owner, not the smart wallet. Log envelopes do not: each speaker signs with its own P-256 key.
 - **Gas.** Privy lets each network have its own bundler and paymaster. If no bundler is set, Privy falls back to Pimlico's public bundler, which Privy says is heavily rate-limited and not for production. DealRoom should configure its own bundler and paymaster on Base. Play the Cut already sponsors gas with an allowlist of calls.
-- **Kernel version.** The Kernel wrap assumes Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`, which is what Cut uses. **Unverified:** that a new Privy app configured for Kernel provisions that same version and validator.
+- **Kernel version.** The Kernel wrap assumes Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`, which is what Cut uses. **Unverified:** that a new Privy app configured for Kernel provisions that same version and validator. That is live check V-1 in [next steps](../spec/next-steps.md#live-checks).
 
 ## What a member is, and isn't
 
