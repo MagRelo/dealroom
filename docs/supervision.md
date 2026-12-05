@@ -21,7 +21,7 @@ The human answers in one form:
 
 One response uses one form. The app does not ask for both.
 
-The phone sends that response to the agent endpoint the member connected, with the context it judges. A summary response carries the summary. A per-nonce response carries that action inside the summary: the decision, why, and the result. The agent writes it into its own memory. The gateway does not see the words.
+The phone sends that response to the agent endpoint the member connected, with the context it judges. A summary response carries the summary. A per-nonce response carries that action inside the summary: the decision, why, and the result. The agent writes it into its own memory. The gateway stores the words with the score.
 
 ## The score
 
@@ -29,9 +29,9 @@ The same tap records a score from the owner's session. The value is `-1`, `0`, o
 
 | Form | Row |
 | --- | --- |
-| Summary | Member, time, score. No nonce. |
-| Per nonce | Member, time, score, and `signer`, room, and `signerSeq` of each action they scored. |
+| Summary | Member, time, score, the summary id when the caller supplies one, and the words. |
+| Per nonce | Member, time, score, `signer`, room, and `signerSeq` of each action they scored, and the words. |
 
-That tuple is the only pointer. `signerSeq` is unique per signer and room, not by itself. The row has no summary, no note, and no payload from `body`.
+That tuple is the only pointer. `signerSeq` is unique per signer and room, not by itself. The row cites the summary id when the caller supplies one, and stores the words; it carries no other payload from `body`.
 
 The score does not authorize, block, delay, or unwind anything already posted or signed. The gateway stores it and does not read it back when it authorizes, delivers, or submits the strict send.
