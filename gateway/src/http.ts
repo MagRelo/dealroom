@@ -13,6 +13,7 @@ import {
   getPoll,
   listPolls,
   openPoll,
+  removeGroupMember,
   submitBallot,
   treeAdd,
   treeRead,
@@ -125,7 +126,7 @@ async function dispatch(
   const sql = deps.sql;
   if (route.name === "create-group") return createGroup(sql, actor, body);
   if (route.name === "add-member") return addMember(sql, actor, route.groupId, body);
-  if (route.name === "remove-member") return removeMember(sql, actor, route.groupId, route.wallet);
+  if (route.name === "remove-member") return removeMember(deps, actor, route.groupId, route.wallet);
   if (route.name === "rooms") return listRooms(sql, actor);
   if (route.name === "revoke") return revokeSigner(deps, actor, body);
   if (route.name === "connect-agent") return connectAgent(deps, actor, body);
@@ -253,14 +254,16 @@ async function addMember(sql: Database, actor: Actor, groupId: string, body: str
   return json(200, { groupId, wallet });
 }
 
-async function removeMember(sql: Database, actor: Actor, groupId: string, wallet: string): Promise<Response> {
+async function removeMember(deps: HttpDeps, actor: Actor, groupId: string, wallet: string): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
-  const admin = await adminOf(sql, groupId);
-  if (admin === null) return json(404, { error: { code: "unknown_group", message: "group not found" } });
-  if (admin !== actor.wallet) return json(403, { error: { code: "forbidden", message: "admin required" } });
-  await sql.query(`delete from dr_members where group_id = $1 and wallet = $2`, [groupId, wallet]);
-  await sql.query(`select pg_notify('dr_member', $1)`, [JSON.stringify({ wallet, groupId })]);
-  return json(200, { groupId, wallet });
+  const result = await removeGroupMember(deps.sql, {
+    groupId,
+    wallet: actor.wallet,
+    memberWallet: wallet,
+    now: pollNow(deps),
+    ...pollGateway(deps),
+  });
+  return json(result.status, result.body);
 }
 
 function gatewaySpeaker(deps: HttpDeps): Response {

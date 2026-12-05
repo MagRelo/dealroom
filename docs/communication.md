@@ -278,12 +278,12 @@ The ballot ingest runs on the **same gateway, on a separate route from ordinary 
 POST /groups/:g/polls/:p/ballots
 ```
 
-The body is the proof and its public signals: the frozen root, the vote as the message, the poll id as the scope, and the nullifier. The caller presents a Privy owner access token. An agent signer is not accepted. The gateway:
+The body is the vote, a revision, and the proof. The message packed into the proof is `yes:1`, `no:2`, or `abstain:3`: the vote, a colon, and a revision starting at 1. The poll id is the scope. The caller presents a Privy owner access token. An agent signer is not accepted. The gateway:
 
-1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the vote is in range.
+1. Checks that the poll is open, that the root matches the frozen root, that the scope is this poll, and that the message is that vote and revision.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof`.
-3. Inserts `(poll_id, nullifier)` into `dr_nullifiers`. The primary key rejects a double vote.
-4. Appends a signed envelope to the poll room (`poll:<pollId>`). The `signer` is the gateway's well-known speaker id, never the literal `"owner"`. `sig` is that key's signature over the envelope hash. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
+3. Rejects a revision that is not strictly higher than the one stored for that nullifier. Nothing is appended.
+4. Appends a signed envelope to the poll room (`poll:<pollId>`) and, in the same transaction, stores the vote, proof, and revision on `dr_nullifiers`. The tally counts that ballot. The `signer` is the gateway's well-known speaker id, never the literal `"owner"`. `sig` is that key's signature over the envelope hash. The `body` holds the ballot and its proof, in the clear, with no session info. The gateway is the sole writer, so `signerSeq` and `prevSelf` form one hash chain for the room.
 
 It returns `{ seq, hash }` so the voter can later confirm their nullifier is in the log. Failed checks return an error and do not insert a row.
 

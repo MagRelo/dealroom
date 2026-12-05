@@ -136,12 +136,13 @@ Owner, and the caller must be the admin. Body `{ "wallet": "0x…" }`. The addre
 
 ### `DELETE /groups/:groupId/members/:wallet`
 
-Owner, and the caller must be the admin. Deletes that member and notifies `dr_member`. Open streams for that wallet in that group close.
+Owner, and the caller must be the admin. Deletes that member and notifies `dr_member`. If the wallet has a voting identity, that commitment is removed and a `tree-change` entry is appended to `main`. Open streams for that wallet in that group close.
 
 `200` `{ "groupId", "wallet" }`
 
 `403` `forbidden` — caller is not the admin.
 `404` `unknown_group`.
+`503` `not_configured` — the wallet has a voting identity and the gateway signer is unset.
 
 There is no group list, rename, or admin transfer.
 
@@ -407,11 +408,11 @@ There is no list or get.
 
 One binary question, Yes/No, abstain default. The admin opens the poll from a Privy owner session, freezing the current member tree. A member votes from a Privy owner session by submitting a Semaphore proof. An agent signer cannot open a poll or submit a ballot. See [docs/voting.md](../docs/voting.md).
 
-The vote is the message and the poll id is the scope, both as strings. The proof's `message` is the decimal string of the vote packed as left-aligned ASCII in a bytes32; `scope` is the same packing of the poll id. The gateway checks the root, the scope, and the message before verifying the proof with `verifyProof`.
+The message is `<vote>:<revision>` and the poll id is the scope, both as strings. `yes:1`, `no:2`, and `abstain:3` are the shape: the vote, a colon, and a revision starting at 1. The proof's `message` is the decimal string of that text packed as left-aligned ASCII in a bytes32; `scope` is the same packing of the poll id. The gateway checks the root, the scope, and the message before verifying the proof with `verifyProof`. A ballot counts only when its revision is strictly higher than the one stored for that nullifier.
 
 ### `POST /groups/:groupId/polls`
 
-Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 1800000000 }`. `deadline` is a unix timestamp in the future. The frozen root is computed from the member tree at open; quorum is half the member count, rounded up. The gateway appends a `poll-open` announcement to `main`.
+Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 1800000000 }`. `deadline` is a unix timestamp in the future. The poll opens only when every current member has a commitment and the tree lists nobody else. The frozen root is that tree. Quorum is half the group, rounded up. The gateway appends a `poll-open` announcement to `main`.
 
 `200` `{ "pollId": "pol_…", "groupId": "grp_…", "question": "…", "options": ["yes", "no"], "deadline": 1800000000, "root": "…", "quorum": 2, "memberCount": 3, "status": "open" }`
 
@@ -419,6 +420,7 @@ Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 
 `403` `forbidden` — caller is not the admin.
 `404` `unknown_group`.
 `409` `empty_tree` — no member has registered a voting identity.
+`409` `incomplete_tree` — a group member has no voting identity, or the tree lists someone who is not a member.
 `503` `not_configured` — the gateway signer is unset.
 
 ### `GET /groups/:groupId/polls`
@@ -427,7 +429,7 @@ Member (owner or agent). Lists the group's polls with their tallies.
 
 ### `GET /groups/:groupId/polls/:pollId`
 
-Member (owner or agent). The tally counts the latest ballot per nullifier. `quorumReached` is true when the non-abstain ballots reach `quorum`. `passed` is true when quorum is reached and Yes beats No. Before close, `result` is null and `passed` is the live computation; after close, `result` is the recorded outcome.
+Member (owner or agent). The tally counts the stored ballot per nullifier, the one with the highest accepted revision. `quorumReached` is true when the non-abstain ballots reach `quorum`. `passed` is true when quorum is reached and Yes beats No. Before close, `result` is null and `passed` is the live computation; after close, `result` is the recorded outcome.
 
 `200`
 
@@ -445,17 +447,18 @@ Member (owner or agent). The tally counts the latest ballot per nullifier. `quor
 
 ### `POST /groups/:groupId/polls/:pollId/ballots`
 
-Owner only. Body `{ "vote": "yes", "proof": { … } }`. `vote` is `yes`, `no`, or `abstain`. `proof` is a Semaphore proof: `merkleTreeDepth`, `merkleTreeRoot`, `message`, `nullifier`, `scope`, and eight `points`, all decimal strings. The gateway checks the poll is open and before its deadline, the root equals the frozen root, the scope is this poll, and the message is the vote; then it verifies the proof. A ballot with a nullifier already seen is a changed vote: the row is updated to the latest ballot and the ballot is appended to the poll room. The ballot is appended to `poll:<pollId>` with no wallet or signer on the row.
+Owner only. Body `{ "vote": "yes", "revision": 1, "proof": { … } }`. `vote` is `yes`, `no`, or `abstain`. `revision` is an integer of 1 or more. `proof` is a Semaphore proof: `merkleTreeDepth`, `merkleTreeRoot`, `message`, `nullifier`, `scope`, and eight `points`, all decimal strings. The gateway checks the poll is open and before its deadline, the root equals the frozen root, the scope is this poll, and the message is `<vote>:<revision>`; then it verifies the proof. A higher revision for a nullifier already seen replaces the stored ballot and is appended to the poll room. An equal or lower revision is rejected and is not appended. The ballot is appended to `poll:<pollId>` with no wallet or signer on the row.
 
 `200` `{ "pollId": "pol_…", "nullifier": "…", "seq": 12, "hash": "0x…" }` — the voter confirms inclusion by nullifier and hash.
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `invalid_query` | Bad body, a vote outside yes/no/abstain, or a malformed proof |
+| 400 | `invalid_query` | Bad body, a vote outside yes/no/abstain, a revision below 1, or a malformed proof |
 | 400 | `invalid_proof` | Root, scope, or message mismatch, or the proof does not verify |
 | 403 | `forbidden` | An agent signer called |
 | 404 | `unknown_poll` | |
 | 409 | `poll_closed` | The poll is closed or past its deadline |
+| 409 | `stale_ballot` | The revision is not strictly higher than the stored ballot |
 | 503 | `not_configured` | The gateway signer is unset |
 
 ### `POST /groups/:groupId/polls/:pollId/close`

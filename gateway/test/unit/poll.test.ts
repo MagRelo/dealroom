@@ -27,6 +27,7 @@ const schema = [
   readFileSync(resolve(import.meta.dirname, "../../sql/010_grants.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/011_submission.sql"), "utf8"),
   readFileSync(resolve(import.meta.dirname, "../../sql/012_polls.sql"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../../sql/013_ballot_revision.sql"), "utf8"),
 ].join("\n");
 
 let db: PGlite;
@@ -189,10 +190,16 @@ async function cast(
   groupId: string,
   pollId: string,
   vote: "yes" | "no" | "abstain",
+  revision = 1,
 ): Promise<Response> {
-  const proof = await generateProof(member.vote.identity, group, vote, pollId);
+  const proof = await generateProof(member.vote.identity, group, `${vote}:${revision}`, pollId);
   return handle(
-    owner(member.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote, proof })),
+    owner(
+      member.token,
+      "POST",
+      `/groups/${groupId}/polls/${pollId}/ballots`,
+      JSON.stringify({ vote, revision, proof }),
+    ),
     appDeps,
   );
 }
@@ -308,7 +315,11 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     const group = treeGroup([alice, bob, carol]);
     const { pollId } = await openPoll(appDeps, alice, groupId, now + 3600);
 
-    const first = await cast(appDeps, alice, group, groupId, pollId, "yes");
+    const yesProof = await generateProof(alice.vote.identity, group, "yes:1", pollId);
+    const first = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof: yesProof })),
+      appDeps,
+    );
     assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
     const receipt = await body<{ pollId: string; nullifier: string; seq: number; hash: string }>(first);
     assert.equal(receipt.pollId, pollId);
@@ -320,13 +331,23 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     assert.equal(view.quorumReached, false);
     assert.equal(view.passed, false);
 
-    const changed = await cast(appDeps, alice, group, groupId, pollId, "no");
+    const changed = await cast(appDeps, alice, group, groupId, pollId, "no", 2);
     assert.equal(changed.status, 200);
     view = await tally(appDeps, bob.token, groupId, pollId);
     assert.deepEqual(view.tally, { yes: 0, no: 1, abstain: 0 });
 
-    const again = await cast(appDeps, alice, group, groupId, pollId, "no");
-    assert.equal(again.status, 200);
+    const replay = await handle(
+      owner(bob.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof: yesProof })),
+      appDeps,
+    );
+    assert.equal(replay.status, 409);
+    assert.equal(await errorCode(replay), "stale_ballot");
+    view = await tally(appDeps, bob.token, groupId, pollId);
+    assert.deepEqual(view.tally, { yes: 0, no: 1, abstain: 0 });
+
+    const again = await cast(appDeps, alice, group, groupId, pollId, "no", 2);
+    assert.equal(again.status, 409);
+    assert.equal(await errorCode(again), "stale_ballot");
     view = await tally(appDeps, bob.token, groupId, pollId);
     assert.deepEqual(view.tally, { yes: 0, no: 1, abstain: 0 });
 
@@ -338,11 +359,12 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
 
     const room = await handle(owner(bob.token, "GET", `/groups/${groupId}/rooms/poll:${pollId}/messages?after=0`), appDeps);
     assert.equal(room.status, 200);
-    const ballots = await body<{ messages: { envelope: { body: { kind: string; vote: string; nullifier: string } } }[] }>(room);
-    assert.equal(ballots.messages.length, 3);
+    const ballots = await body<{ messages: { envelope: { body: { kind: string; vote: string; revision: number; nullifier: string } } }[] }>(room);
+    assert.equal(ballots.messages.length, 2);
     assert.ok(ballots.messages.every((message) => message.envelope.body.kind === "ballot"));
     assert.ok(ballots.messages.every((message) => message.envelope.body.nullifier === receipt.nullifier));
-    assert.deepEqual(ballots.messages.map((message) => message.envelope.body.vote), ["yes", "no", "no"]);
+    assert.deepEqual(ballots.messages.map((message) => message.envelope.body.vote), ["yes", "no"]);
+    assert.deepEqual(ballots.messages.map((message) => message.envelope.body.revision), [1, 2]);
   });
 
   test("tally, quorum, and passed follow the latest ballot per nullifier", async () => {
@@ -367,12 +389,12 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     assert.deepEqual(view.tally, { yes: 2, no: 1, abstain: 0 });
     assert.equal(view.passed, true);
 
-    assert.equal((await cast(appDeps, bob, group, groupId, pollId, "no")).status, 200);
+    assert.equal((await cast(appDeps, bob, group, groupId, pollId, "no", 2)).status, 200);
     view = await tally(appDeps, alice.token, groupId, pollId);
     assert.deepEqual(view.tally, { yes: 1, no: 2, abstain: 0 });
     assert.equal(view.passed, false);
 
-    assert.equal((await cast(appDeps, carol, group, groupId, pollId, "abstain")).status, 200);
+    assert.equal((await cast(appDeps, carol, group, groupId, pollId, "abstain", 2)).status, 200);
     view = await tally(appDeps, alice.token, groupId, pollId);
     assert.deepEqual(view.tally, { yes: 1, no: 1, abstain: 1 });
     assert.equal(view.nonAbstain, 2);
@@ -391,7 +413,7 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     const signer = toHex(p256.getPublicKey(secret, false));
     const agentWallets = new Map([[signer.toLowerCase(), alice.wallet]]);
     const agentApp = app(sessions, agentWallets);
-    const proof = await generateProof(alice.vote.identity, group, "yes", pollId);
+    const proof = await generateProof(alice.vote.identity, group, "yes:1", pollId);
     const nonce = "dd".repeat(16);
     const denied = await handle(
       agentCall(
@@ -399,7 +421,7 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
         signer,
         "POST",
         `/groups/${groupId}/polls/${pollId}/ballots`,
-        JSON.stringify({ vote: "yes", proof }),
+        JSON.stringify({ vote: "yes", revision: 1, proof }),
         now,
         nonce,
       ),
@@ -410,27 +432,27 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
 
     const outsider = voter();
     const otherGroup = new Group([outsider.identity.commitment]);
-    const foreign = await generateProof(outsider.identity, otherGroup, "yes", pollId);
+    const foreign = await generateProof(outsider.identity, otherGroup, "yes:1", pollId);
     const rejected = await handle(
-      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", proof: foreign })),
+      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof: foreign })),
       appDeps,
     );
     assert.equal(rejected.status, 400);
     assert.equal(await errorCode(rejected), "invalid_proof");
 
-    const tampered = await generateProof(alice.vote.identity, group, "yes", pollId);
+    const tampered = await generateProof(alice.vote.identity, group, "yes:1", pollId);
     const points = [...tampered.points];
     points[0] = (BigInt(points[0]!) + 1n).toString();
     const broken = await handle(
-      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", proof: { ...tampered, points } })),
+      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof: { ...tampered, points } })),
       appDeps,
     );
     assert.equal(broken.status, 400);
     assert.equal(await errorCode(broken), "invalid_proof");
 
-    const mismatched = await generateProof(alice.vote.identity, group, "yes", pollId);
+    const mismatched = await generateProof(alice.vote.identity, group, "yes:1", pollId);
     const wrongVote = await handle(
-      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "no", proof: mismatched })),
+      owner(alice.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "no", revision: 1, proof: mismatched })),
       appDeps,
     );
     assert.equal(wrongVote.status, 400);
@@ -446,9 +468,9 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     const second = await openPoll(appDeps, alice, groupId, now + 3600);
     assert.notEqual(first.pollId, second.pollId);
 
-    const proof = await generateProof(alice.vote.identity, group, "yes", first.pollId);
+    const proof = await generateProof(alice.vote.identity, group, "yes:1", first.pollId);
     const crossed = await handle(
-      owner(alice.token, "POST", `/groups/${groupId}/polls/${second.pollId}/ballots`, JSON.stringify({ vote: "yes", proof })),
+      owner(alice.token, "POST", `/groups/${groupId}/polls/${second.pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof })),
       appDeps,
     );
     assert.equal(crossed.status, 400);
@@ -611,5 +633,88 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     );
     assert.equal(notMember.status, 400);
     assert.equal(await errorCode(notMember), "invalid_query");
+  });
+
+  test("a commitment registered for two wallets is a conflict", async () => {
+    const { alice, bob, appDeps } = setup();
+    const groupId = await makeGroup(appDeps, alice, [bob]);
+    await registerTree(appDeps, alice, groupId, [alice]);
+    const duplicate = await handle(
+      owner(
+        alice.token,
+        "POST",
+        `/groups/${groupId}/tree/members`,
+        JSON.stringify({ wallet: bob.checksum, commitment: alice.vote.identity.commitment.toString() }),
+      ),
+      appDeps,
+    );
+    assert.equal(duplicate.status, 409);
+    assert.equal(await errorCode(duplicate), "conflict");
+    const tree = await handle(owner(alice.token, "GET", `/groups/${groupId}/tree`), appDeps);
+    const treeBody = await body<{ memberCount: number; members: { wallet: string }[] }>(tree);
+    assert.equal(treeBody.memberCount, 1);
+    assert.deepEqual(
+      treeBody.members.map((member) => member.wallet),
+      [alice.wallet],
+    );
+  });
+
+  test("a poll does not open until every member is registered", async () => {
+    const { alice, bob, carol, appDeps } = setup();
+    const groupId = await makeGroup(appDeps, alice, [bob, carol]);
+    await registerTree(appDeps, alice, groupId, [alice, bob]);
+    const opened = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/polls`, JSON.stringify({ question: "Run it?", deadline: now + 3600 })),
+      appDeps,
+    );
+    assert.equal(opened.status, 409);
+    assert.equal(await errorCode(opened), "incomplete_tree");
+  });
+
+  test("removing a member drops their commitment and the open poll keeps its root", async () => {
+    const { alice, bob, carol, appDeps } = setup();
+    const groupId = await makeGroup(appDeps, alice, [bob, carol]);
+    await registerTree(appDeps, alice, groupId, [alice, bob, carol]);
+    const before = treeGroup([alice, bob, carol]);
+    const { pollId } = await openPoll(appDeps, alice, groupId, now + 3600);
+    const proof = await generateProof(carol.vote.identity, before, "yes:1", pollId);
+
+    const removed = await handle(owner(alice.token, "DELETE", `/groups/${groupId}/members/${carol.checksum}`), appDeps);
+    assert.equal(removed.status, 200, JSON.stringify(await removed.clone().json()));
+    assert.deepEqual(await body<{ groupId: string; wallet: string }>(removed), { groupId, wallet: carol.wallet });
+
+    const remaining = new Group([alice.vote.identity.commitment, bob.vote.identity.commitment]);
+    const tree = await handle(owner(alice.token, "GET", `/groups/${groupId}/tree`), appDeps);
+    const treeBody = await body<{ root: string; memberCount: number; members: { wallet: string }[] }>(tree);
+    assert.equal(treeBody.memberCount, 2);
+    assert.equal(treeBody.root, remaining.root.toString());
+    assert.deepEqual(
+      treeBody.members.map((member) => member.wallet),
+      [alice.wallet, bob.wallet],
+    );
+
+    const counted = await handle(
+      owner(carol.token, "POST", `/groups/${groupId}/polls/${pollId}/ballots`, JSON.stringify({ vote: "yes", revision: 1, proof })),
+      appDeps,
+    );
+    assert.equal(counted.status, 200, JSON.stringify(await counted.clone().json()));
+    const view = await tally(appDeps, alice.token, groupId, pollId);
+    assert.deepEqual(view.tally, { yes: 1, no: 0, abstain: 0 });
+
+    const next = await openPoll(appDeps, alice, groupId, now + 3600);
+    assert.equal(next.root, remaining.root.toString());
+    assert.equal(next.memberCount, 2);
+    assert.equal(next.quorum, 1);
+
+    const main = await handle(owner(alice.token, "GET", `/groups/${groupId}/rooms/main/messages?after=0`), appDeps);
+    const page = await body<{ messages: { envelope: { body: { kind: string; action?: string; wallet?: string } } }[] }>(main);
+    assert.ok(
+      page.messages.some(
+        (message) =>
+          message.envelope.body.kind === "tree-change" &&
+          message.envelope.body.action === "remove" &&
+          message.envelope.body.wallet === carol.wallet,
+      ),
+    );
   });
 });

@@ -45,16 +45,18 @@ An agent signer cannot.
 
 The group is a Merkle tree of member identity commitments, kept in **our Postgres**, built with `@semaphore-protocol/group` or an equivalent implementation. The tree is kept in line with the real group. It follows the member list the group admin maintains; deciding who belongs is that admin's call (see [design-principles.md](design-principles.md#group-membership-does-the-heavy-lifting)). **The admin authorizes tree changes; the gateway maintains the tree mechanically.** Whoever writes the tree can add commitments for fake members and vote with them — the proofs would still verify — so the tree must not be the operator's to change alone. Every tree change is visible on the log, and members can check that the number of identities matches the number of people.
 
-When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
+Removing a member removes their commitment in the same step, and that change is on the log. A poll opens only when the registered identities are exactly the current members.
+
+When the admin opens a poll, they **freeze the current Merkle root** and pin the poll to it. Members added after that cannot vote in this poll. A member removed after the poll opens can still vote in it, because the root is already frozen. Members can check that their own commitment is in the tree, and that the number of identities matches the number of people.
 
 ### The ballot
 
 The phone makes a Semaphore-style ZK proof:
 
 - the Merkle root is the poll's frozen root
-- the **message** is the vote (for example no, yes, or abstain)
+- the **message** is the vote and a revision, written `yes:1`, `no:2`, or `abstain:3`. The revision is an integer starting at 1
 - the **scope** is the poll id, which must be unique across DealRoom (for example it includes the group id), so nullifiers from different polls can't collide or be linked
-- the **nullifier** is determined by the identity and the scope: one per member per poll, so the tally counts at most one vote per member without naming the voter. A member can change their vote until the deadline — a later ballot with the same nullifier supersedes the earlier one, and the tally counts only the latest.
+- the **nullifier** is determined by the identity and the scope: one per member per poll, so the tally counts at most one vote per member without naming the voter. A member can change their vote until the deadline. A later ballot with the same nullifier supersedes the earlier one only when its revision is strictly higher, and the tally counts that ballot. An older proof replayed from the poll room is rejected and is not appended.
 
 The proof binds the vote, so the gateway cannot change it.
 
@@ -64,10 +66,10 @@ The phone sends the ballot to ingest on a **separate route** from ordinary appen
 
 The ingest then:
 
-1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the vote is in the option range.
+1. Checks that the poll is open, that the proof's root equals the frozen root, that the scope is this poll's id, and that the message is the vote and revision.
 2. Verifies the proof offchain, for example with `verifyProof` from `@semaphore-protocol/proof` (about 12 ms in the [issue #3](https://github.com/MagRelo/dealroom/issues/3) measurements).
-3. Inserts the nullifier into a Postgres table keyed on `(poll_id, nullifier)`. A ballot with an existing pair is a changed vote, not a double vote: the row is updated to the latest ballot, the ballot is appended to the poll room, and the tally counts only the latest per nullifier. That table takes the place of a contract's nullifier set.
-4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info. See [communication.md](communication.md#ballot-ingest).
+3. Reads the nullifier row keyed on `(poll_id, nullifier)`. A revision that is not strictly higher than the stored one is rejected, and nothing is appended.
+4. Appends the ballot and its proof to the **poll's room** on the communication log, with no session info, and stores the vote, proof, and revision on that row in the same transaction. The tally counts that ballot. The row takes the place of a contract's nullifier set. See [communication.md](communication.md#ballot-ingest).
 
 The poll room (for example `poll:<pollId>`) is readable by the group's members and their agents. Only the gateway appends to it. The gateway is the room's single writer: `signer` is its well-known speaker id (never the literal `"owner"`), and `sig` is that key's signature over the envelope hash. Members do not treat the gateway's `sig` as proof that a ballot is valid. They re-verify the ZK proof.
 
@@ -75,7 +77,7 @@ Ballot records are stored in the clear in that room. The tally is meant to be pu
 
 ### The tally
 
-Every member's phone submits a ballot. Abstain is the default. The tally counts the latest ballot per nullifier in the poll room: for, against, and abstain. Quorum is reached when the non-abstain ballots are at least `q`. `passed` is computed from that count. The admin executes the result.
+Every member's phone submits a ballot. Abstain is the default. The tally counts the latest accepted ballot per nullifier: for, against, and abstain. That is the highest revision. An older proof in the room does not count once a higher revision has been accepted. Quorum is reached when the non-abstain ballots are at least `q`. `passed` is computed from that count. The admin executes the result.
 
 Privacy is thinner in a smaller group. Each ballot stays unnamed. A public tally among a few people can be enough for the group to assume who voted how. In a group of 5, a 5–0 or a 4–1 count can do that. That is an attribute of voting in a small trusted group.
 
@@ -85,10 +87,10 @@ This is part of the **verification** cost: a group vote gets cast, tallied and r
 
 The first poll to build is the smallest one that exercises the whole loop: one question, two options. The admin writes the question — for the demonstration, "Run the Hero contest this week?" — with the options Yes and No. Abstain is the default for a member who does not vote.
 
-- **Quorum:** at least half the group casts a non-abstain ballot.
+- **Quorum:** at least half the group casts a non-abstain ballot. The group is the member list at open, which is also the tree.
 - **Passes:** Yes votes outnumber No votes among the ballots counted.
 - **Close:** the poll closes at the deadline in its announcement; the admin then executes the result. If it passes, the contest runs.
-- **Changing a vote:** a member can change their vote until the deadline; the tally counts the latest ballot per nullifier (see [The ballot](#the-ballot)).
+- **Changing a vote:** a member can change their vote until the deadline by submitting a higher revision. The tally counts that ballot. Replaying an older proof does not (see [The ballot](#the-ballot)).
 - **Announcement:** the admin opens the poll with a structured entry on the log — question, options, deadline, frozen root, and quorum — so members and their agents can read it and the agent can do the reminding.
 
 More elaborate polls — multiple options, ranked choices — come later, after this proves the loop.
