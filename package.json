@@ -1,6 +1,9 @@
 {
   "name": "dealroom",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "protocol",
     "gateway",
@@ -9,9 +12,11 @@
   "scripts": {
     "test": "npm run test -w protocol && npm run test -w gateway",
     "typecheck": "tsc -p protocol --noEmit && tsc -p gateway --noEmit",
+    "check:links": "node scripts/check-links.mjs",
     "db:start": "docker compose -f db/docker-compose.yml up -d",
     "db:stop": "docker compose -f db/docker-compose.yml down",
     "db:logs": "docker compose -f db/docker-compose.yml logs -f",
+    "db:migrate": "npm run migrate -w gateway",
     "dev": "npm run dev -w gateway"
   },
   "devDependencies": {
