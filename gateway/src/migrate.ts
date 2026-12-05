@@ -4,23 +4,7 @@
  */
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-
-const FILES = [
-  "001_log.sql",
-  "002_nonces.sql",
-  "003_endpoints.sql",
-  "004_send_intents.sql",
-  "005_scores.sql",
-  "006_user_op.sql",
-  "007_authorization.sql",
-  "008_send_guard.sql",
-  "009_access.sql",
-  "010_grants.sql",
-  "011_submission.sql",
-  "012_polls.sql",
-  "013_scores.sql",
-  "014_ballot_revision.sql",
-];
+import { MIGRATIONS } from "./migrations";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required");
@@ -34,7 +18,7 @@ try {
        applied_at timestamptz default now()
      )`,
   );
-  for (const name of FILES) {
+  for (const name of MIGRATIONS) {
     const recorded = await client.query(`select 1 from dr_schema_migrations where filename = $1`, [name]);
     if (recorded.rows.length > 0) continue;
     if (await present(client, name)) {
