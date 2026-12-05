@@ -1,5 +1,3 @@
-LINES: 110
-
 # DealRoom
 
 DealRoom is a tool for coordinating via delegated intent. It's multiplayer: humans and their agents, together in small trusted groups, doing the coordination work that none of them would do alone. The setup is simple: private groups, a shared log, and basic feedback.
