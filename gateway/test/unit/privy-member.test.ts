@@ -108,20 +108,66 @@ test("an agent key is authorized only while its quorum is listed", async () => {
   await db.close();
 });
 
-test("a failed wallet read is not a missing signer", async () => {
+test("a signer Privy no longer lists has its row cleared", async () => {
   const db = new PGlite();
   await db.exec(schema);
+  const rows = async () => (await db.query(`select wallet from dr_endpoints`)).rows.length;
+
+  // Privy says the quorum is gone, the row says it is there: the lookup
+  // returns null and the stale row is deleted.
   await db.query(
     `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
     [kernel, "https://agent.example/hook", speaker, "quorum-1"],
   );
+  const dropped = privyDirectory(db, rpc(false), client());
+  assert.equal(await dropped.walletForSigner(speaker), null);
+  assert.equal(await rows(), 0);
+
+  // The same disagreement through knownSigner: false, and the row is gone.
+  await db.query(
+    `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+    [kernel, "https://agent.example/hook", speaker, "quorum-1"],
+  );
+  const knows = dropped.knownSigner;
+  if (!knows) throw new Error("directory has no known-signer read");
+  assert.equal(await knows(speaker), false);
+  assert.equal(await rows(), 0);
+
+  // A listed signer keeps its row, and a failed Privy read clears nothing.
+  await db.query(
+    `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+    [kernel, "https://agent.example/hook", speaker, "quorum-1"],
+  );
+  const kept = privyDirectory(db, rpc(true), client());
+  assert.deepEqual(await kept.walletForSigner(speaker), { wallet: kernel });
+  assert.equal(await rows(), 1);
+  const down = privyDirectory(db, rpc(true), client(true, { user: Object.assign(new Error("down"), { status: 500 }) }));
+  await assert.rejects(() => down.walletForSigner(speaker));
+  assert.equal(await rows(), 1);
+  await db.close();
+});
+
+test("a failed wallet read is not a missing signer", async () => {
+  const db = new PGlite();
+  await db.exec(schema);
+  const seed = () =>
+    db.query(
+      `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+      [kernel, "https://agent.example/hook", speaker, "quorum-1"],
+    );
+  await seed();
   const header = (status: number) => Object.assign(new Error("privy"), { status });
   const down = privyDirectory(db, rpc(true), client(true, { user: header(500) }));
   await assert.rejects(() => down.walletForSigner(speaker));
+  // A 404 is a Privy "no", not an outage: it returns null and clears the row.
   const missing = privyDirectory(db, rpc(true), client(true, { user: header(404) }));
   assert.equal(await missing.walletForSigner(speaker), null);
+  assert.equal((await db.query(`select wallet from dr_endpoints`)).rows.length, 0);
+  await seed();
   const denied = privyDirectory(db, rpc(true), client(true, { user: header(401) }));
   assert.equal(await denied.walletForSigner(speaker), null);
+  assert.equal((await db.query(`select wallet from dr_endpoints`)).rows.length, 0);
+  await seed();
   const network = privyDirectory(
     db,
     {
@@ -232,14 +278,16 @@ test("delivery asks Privy once per signer, and revoke drops that answer", async 
   assert.equal(lookups, 2);
   directory.forgetSigner?.(aliceKey);
   assert.equal(await directory.walletForSigner(aliceKey), null);
+  // The first lookup after the drop cleared Alice's stale row, so the
+  // repeat lookup is a local miss with no Privy call.
   assert.equal(await directory.walletForSigner(aliceKey), null);
-  assert.equal(lookups, 4);
+  assert.equal(lookups, 3);
 
   listed = true;
   assert.deepEqual(await directory.walletForSigner(bobKey), { wallet: bob });
   clock.now += SIGNER_CACHE_TTL_MS;
   assert.deepEqual(await directory.walletForSigner(bobKey), { wallet: bob });
-  assert.equal(lookups, 5);
+  assert.equal(lookups, 4);
   await db.close();
 });
 

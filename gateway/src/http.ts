@@ -131,8 +131,8 @@ async function dispatch(
   if (route.name === "rooms") return listRooms(sql, actor);
   if (route.name === "revoke") return revokeSigner(deps, actor, body);
   if (route.name === "connect-agent") return connectAgent(deps, actor, body);
-  if (route.name === "read-agent") return readAgent(sql, actor);
-  if (route.name === "delete-agent") return deleteAgent(sql, actor);
+  if (route.name === "read-agent") return readAgent(deps, actor);
+  if (route.name === "delete-agent") return deleteAgent(deps, actor);
   if (route.name === "score") return recordScore(deps, actor, body);
   if (route.name === "scores-summary") return scoresSummary(sql);
   if (route.name === "open-poll") return openPollRoute(deps, actor, route.groupId, body);
@@ -265,6 +265,7 @@ async function removeMember(deps: HttpDeps, actor: Actor, groupId: string, walle
     memberWallet: wallet,
     now: pollNow(deps),
     ...pollGateway(deps),
+    ...(deps.signers.forgetSigner === undefined ? {} : { forgetSigner: deps.signers.forgetSigner }),
   });
   return json(result.status, result.body);
 }
@@ -531,21 +532,52 @@ async function connectAgent(deps: HttpDeps, actor: Actor, body: string): Promise
   });
 }
 
-async function readAgent(sql: Database, actor: Actor): Promise<Response> {
+async function readAgent(deps: HttpDeps, actor: Actor): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
-  const result = await sql.query<{ endpoint_url: string; agent_public_key: string; quorum_id: string | null }>(
+  const result = await deps.sql.query<{ endpoint_url: string; agent_public_key: string; quorum_id: string | null }>(
     `select endpoint_url, agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
     [actor.wallet],
   );
   const row = result.rows[0];
   if (!row?.endpoint_url) return json(200, null);
+  // The row is a pointer, not the authority. If Privy no longer lists the
+  // key, the lookup clears the row and this reads as no agent connected.
+  let listed: { wallet: string } | null;
+  try {
+    listed = await deps.signers.walletForSigner(row.agent_public_key);
+  } catch {
+    return json(503, { error: { code: "unavailable", message: "signer lookup failed" } });
+  }
+  if (!listed) return json(200, null);
   return json(200, { quorumId: row.quorum_id, agentPublicKey: row.agent_public_key, endpointUrl: row.endpoint_url });
 }
 
-async function deleteAgent(sql: Database, actor: Actor): Promise<Response> {
+async function deleteAgent(deps: HttpDeps, actor: Actor): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
-  await sql.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [actor.wallet]);
-  return json(200, { ok: true });
+  const found = await deps.sql.query<{ agent_public_key: string; quorum_id: string | null }>(
+    `select agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
+    [actor.wallet],
+  );
+  const row = found.rows[0];
+  if (!row) return json(200, { revoked: true });
+  // The owner removes the signer from the Privy quorum first, from the
+  // client. The gateway only verifies: it never claims a disconnect Privy
+  // still contradicts, and it clears the row when Privy agrees it is gone.
+  deps.signers.forgetSigner?.(row.agent_public_key);
+  let listed: { wallet: string } | null;
+  try {
+    listed = await deps.signers.walletForSigner(row.agent_public_key);
+  } catch {
+    return json(503, { error: { code: "unavailable", message: "signer lookup failed" } });
+  }
+  if (listed) {
+    return json(409, {
+      revoked: false,
+      error: { code: "still_listed", message: "agent is still listed in Privy" },
+    });
+  }
+  await deps.sql.query(`delete from dr_endpoints where wallet = $1`, [actor.wallet]);
+  return json(200, { revoked: true });
 }
 
 function agentBody(body: string): { agentPublicKey: string; endpointUrl: string } | { error: string } {
@@ -568,6 +600,12 @@ function isUnique(error: unknown): boolean {
   return error !== null && typeof error === "object" && "code" in error && error.code === "23505";
 }
 
+/**
+ * Verify + reconcile + report. The gateway never removes a signer: the
+ * owner removes it from the Privy quorum first, from the client. This call
+ * drops the cached answer, checks Privy (the source of truth), notifies
+ * only when Privy agrees the key is gone, and says plainly when it is not.
+ */
 async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
   let signer: string;
@@ -587,8 +625,13 @@ async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise
   }
   if (!listed) {
     await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);
+    return json(200, { revoked: true, signer });
   }
-  return listRooms(deps.sql, actor);
+  return json(409, {
+    revoked: false,
+    signer,
+    error: { code: "still_listed", message: "signer is still listed in Privy" },
+  });
 }
 
 async function roomHead(sql: Database, groupId: string, room: string): Promise<Response> {
