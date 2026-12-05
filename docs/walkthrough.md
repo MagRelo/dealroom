@@ -24,4 +24,4 @@ The agent reads that same log and writes Alice an exec summary: what it decided,
 
 She can still take the next action herself from the app, or remove the signer in Privy. The app then tells the gateway, which closes that agent's subscriptions and stops delivery. Earlier envelopes stay readable. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
 
-What we'd look for is those scores. See [open-questions.md](open-questions.md#still-open-product).
+What we'd look for is those scores. What exactly the agent should do in the first demonstration is [open question 1](open-questions.md#1-what-the-agent-does-in-the-first-demonstration).

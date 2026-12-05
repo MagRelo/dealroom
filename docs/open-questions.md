@@ -1,56 +1,146 @@
-# Open questions
+# Open questions for V1
 
-These questions are about this design. What the gateway already does is in [architecture](../spec/architecture.md). What is left to build, and the live checks that have not been run, are in [next steps](../spec/next-steps.md).
+Every decision still open, in one place. Each entry gives the question, why it matters, the options, and a suggested default, so any of them can be closed with a one-word answer. When one is decided, move it to [decisions](decisions.md) as a single line and update the doc it points to.
 
-## Settled for now
+What is already settled is in [decisions](decisions.md). What is left to build, and the live checks still to run, are in [next steps](../spec/next-steps.md).
 
-- The product is for **private, trusted groups**. Membership does the heavy lifting. The system tracks the member list and the admin adds and removes members; deciding who belongs is left to the admin. The admin role is mainly social, and admin involvement is a scope choice for this modest first demonstration, not a shortcoming. See [design-principles.md](design-principles.md#4-scope-a-deliberately-modest-first-demonstration).
-- Login is **Privy**, passkey first. A Privy embedded wallet owns a **Kernel smart wallet on Base**, and that smart wallet is the member's identity. See [identity.md](identity.md).
-- This is a **new system**: its own Expo app and gateway, specified in [architecture](../spec/architecture.md). It is not a mode inside the DealRoom catalog.
-- The **wallet** is the member: group membership, USDC, and `wallet` on the log. The phone owner and each agent key are speakers on that wallet. An envelope carries `wallet` and `signer`. `signer` is that speaker's own id: the phone session's speaker id, or the agent's P-256 public key. It is never the literal `"owner"`. Each signer has its own nonce and hash chain in a room. An agent key is listed on at most one member. A human message is one whose `signer` authenticated as the owner's Privy session. See [communication.md](communication.md#envelope-and-hash-chaining).
-- **`sig` is required** on every envelope, and it is the same signature for the phone and the agent. It is the speaker's own P-256 signature over the envelope hash (a canonical encoding of every field except `sig`). The smart wallet does not sign the envelope. The log rejects an envelope that is missing `sig` or whose `sig` is not a valid signature by the key that is `signer`. A later reader can verify who spoke without trusting the gateway's append check. Wallet binding is checked at append. Each phone session has its own speaker key, required to post. The gateway signs a send receipt with its own speaker key. `GET /gateway` publishes that key. Poll rooms stay deferred and will use the same key. See [communication.md](communication.md#envelope-and-hash-chaining).
-- The **phone speaker key** is a dedicated P-256 key in the app, one per install, kept in SecureStore. The speaker id is that key's public key. The phone passes it as `X-DR-Signer` and proves it with `sig`. A new install is a new speaker and a new chain. There is no speaker registration table.
-- **Signup does not offer an agent.** Sign-in is the passkey, or email, and the speaker key. No funding, no agent, and no contacts at login. The member connects an agent later by giving the app that agent's public key and endpoint URL.
-- An agent is **one endpoint** the member connects. A default agent we later offer uses that same URL. There is no hosted-agent code path. The agent's instructions and preferences stay in its own memory.
-- Delegation is the **Privy signer list**. The gateway keeps no second grant and subscribes to no revocation feed. The owner's session removes the signer in Privy and calls `POST /signers/revoke`. The gateway re-reads Privy and, once the key is gone, closes that signer's subscriptions and stops that signer. A later call from the removed key is 401. See [delegation.md](delegation.md) and [communication.md](communication.md#revoking-a-signer).
-- **Revoke uses the Expo SDK.** The owner session calls `removeSigners({ address })` from `@privy-io/expo`, then `POST /signers/revoke`. That call clears the wallet's signers. This version has one agent, so that is the revoke. No separate one-by-one path.
-- **The log does not record who was listed.** A later reader cannot tell from the log alone whether an agent was listed when it posted. Privy's current signer list is the grant. The strict send is an intent. After the transfer succeeds, the gateway appends a `send-receipt` signed by its own key. The intent row remains the record of the send.
-- **The grant screen shows the key before the tap.** Full public key hex, plus a short fingerprint of the first 8 and last 8 hex characters, the endpoint URL, and a plain statement of what the grant allows.
-- **An open stream is re-checked.** Every flush checks membership, and an agent flush also checks Privy. A removed member's stream closes with `removed`. A dropped agent key closes with `revoked`. Member removal notifies `dr_member`, and revoke notifies `dr_revoke`, so every process closes those streams. A missed notify is covered by the next flush. The agent's next call is still 401 if the key is gone.
-- **An agent call is signed and replay-protected.** The agent signs `timestamp`, `nonce`, method, path, and the body hash with its P-256 key. The clock window is 300 seconds. The nonce is stored per signer for 600 seconds, and only after the key is already a known quorum row.
-- **Webhook delivery is one unsigned POST per envelope:** `event`, `groupId`, `room`, `seq`, `hash`, `envelope`, and `deliveredAt`. Deliveries are not signed and not retried. A missed one is caught up with a read. The URL must be public https.
-- **An agent cannot change the delegation.** Privy already refuses a signer updating the wallet's owner, signers, or policies, or exporting the key. The gateway also never presents those requests for an agent, never prepares a user operation that would change who controls the Kernel, and never lets an agent set the endpoint URL, create a key quorum, or add a signer. Only the owner's session can. This does not stop the agent from acting while its key is still listed. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
-- **Acting while listed is not further locked.** A listed agent can still ask the gateway to submit the strict send, and can still have the wallet sign a ticket that a later send can pay out on. It cannot send USDC to an address of its own choosing, and it cannot get the wallet to sign an arbitrary digest. What bounds the loss is how much is in the wallet, plus revoke. That assumes an honest group and an honest admin. A co-sign rule whose effect "stays in the group" does not add a second bound, so the spec does not add one. Some signatures stay valid after a revoke.
-- **The only on-chain action for a listed signer is the checker's strict send.** The gateway prepares and submits a user operation only to settle a signed ticket: the requester's stake, to the other party on the ticket, exactly that amount. There is no general "prepare a payload" operation, and the gateway does not sign an arbitrary digest, raw payload, or typed data a caller could submit elsewhere, and it holds no authorization key that could. The caller authorizes the one Privy request, `secp256k1_sign` of the user-operation hash the gateway computed. The app is not in the quorum. After the transfer succeeds, the gateway appends a `send-receipt` signed by its own key. The intent row remains the record of the send. The checker is temporary; each further user operation would get its own decision in this spec. See [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).
-- **The agent reaches Privy only through the gateway.** The Privy app secret lives only at the gateway. Wallet RPC needs that secret and the signer's authorization signature. Leave Privy's CLI and agent access (device authorization) off. That path lets an agent call wallet RPC with no app secret. With those off, a listed signer has no on-chain action except through the gateway, and the gateway will only prepare the strict send. This guarantee depends on the gateway's code and on custody of the app secret. The member's own Privy login is unrestricted, which is intended. See [delegation.md](delegation.md#the-agent-cannot-change-the-delegation).
-- The platform has **no intent, preference, policy, spending limit, allowlist, time bound, or per-action confirmation.** The only transfer the gateway will prepare for a listed signer is the checker's strict send, not whatever a `kind` in `body` might ask for. The supervision score is a separate count and does not authorize payment. See [supervision.md](supervision.md).
-- The communication layer is a **self-hosted Postgres append-only log** with an SSE subscribe endpoint. See [communication.md](communication.md). The slice-1 gateway implements that log, the subscribe stream, and delivery. `LISTEN` / `NOTIFY` uses one dedicated connection per process, not a transaction pooler. Confirming that on real Postgres is V-7 in [next steps](../spec/next-steps.md).
-- A caller that can read a room can read **all of its history**. Nothing rotates on revoke or on a membership change. Catch-up is paged. A private channel, if one is built later, is readable only by speakers that hold its room key.
-- Slice 1 message kinds are **`chat` and `status`**, plus a gateway-only **`send-receipt`** after a strict send succeeds. The plain-text fallback is the text itself. `body.text` is capped at **2000 characters**. The envelope time is `ts` (signer-set, not checked for skew). Server receipt time is `created_at`. Order is `seq`.
-- There is **no room encryption.** `body` is stored in the clear. `GET /rooms`, after auth, returns the rooms that member can read. See [communication.md](communication.md#no-room-encryption).
-- **`body` is not the platform.** The log does not interpret it, and there is no general agreement, negotiation, or settlement module. The one exception is the temporary settlement checker, which reads only a signed ticket from the log to compute that one send. Platform operations stay at the envelope: append, read, subscribe, head, and the strict send. The fold is Spitshake **0.12**. See [architecture](../spec/architecture.md) and [spitshake.md](spitshake.md).
-- DealRoom does not adopt Cut's `409 delegate_required` or its cap of three user-facing messages a day. A member with no agent posts from the app.
-- **Every group has an admin.** The admin's id is always known from the group, so agents never need to ask for it.
-- **Voting is for Privy owner sessions.** An admin opens a poll. A human votes. An agent signer cannot do either. The ballot row on the log still omits the wallet and the signer. See [voting.md](voting.md).
-- **The first demonstration** is agents taking on transaction costs (search, negotiation, verification) while acting as their members. The example vehicle is sports betting among friends; the betting itself is incidental, and it is not a platform protocol. See [design-principles.md](design-principles.md#1-purpose-an-environment-for-discovery) and [walkthrough.md](walkthrough.md).
-- **The demonstration's instrument is the score.** The agent writes an exec summary from the log. The human answers the summary, or each action by its signer nonce. The words go to the agent. The gateway stores the score, the words, and a pointer to what was judged, in a generic row kept so the feedback stays useful later. The score does not gate. See [supervision.md](supervision.md) and [scores.md](scores.md).
-- **Semaphore-style anonymous votes, verified offchain.** The Merkle tree and nullifiers live in our Postgres, ballots go on the communication log, and the admin executes outcomes. We use Semaphore's design and may use its MIT-licensed libraries, not the Semaphore project's contracts, relayers, or subgraphs. See [voting.md](voting.md).
-- **The voting Merkle tree is authorized by the group admin and maintained mechanically by the gateway; every tree change is visible on the log.** See [voting.md](voting.md#the-group).
-- **A poll is announced as a structured entry on the log** — question, options, deadline, frozen root, quorum. The first poll is one binary question (Yes/No, abstain default); a member can change their vote until the deadline and the tally counts the latest ballot per nullifier. See [voting.md](voting.md#the-first-poll-one-binary-question).
+| # | Question | Suggested default |
+| --- | --- | --- |
+| 1 | [What the agent does in the first demonstration](#1-what-the-agent-does-in-the-first-demonstration) | One loop end to end: the Hero contest |
+| 2 | [How a disputed ticket resolves](#2-how-a-disputed-ticket-resolves) | Settled by hand in V1; admin-signed resolution next |
+| 3 | [Who can read the score aggregates](#3-who-can-read-the-score-aggregates) | Global while there is one group |
+| 4 | [How feedback words reach the agent](#4-how-feedback-words-reach-the-agent) | The gateway delivers them on `POST /scores` |
+| 5 | [Where the voting identity comes from](#5-where-the-voting-identity-comes-from) | A random identity in SecureStore |
+| 6 | [Who closes a poll at its deadline](#6-who-closes-a-poll-at-its-deadline) | Any member, once the deadline has passed |
+| 7 | [Checkpointing poll results on Base](#7-checkpointing-poll-results-on-base) | Not in V1 |
+| 8 | [Hiding source IPs at ballot ingest](#8-hiding-source-ips-at-ballot-ingest) | Not in V1 |
+| 9 | [Checking the Kernel validator on each wallet](#9-checking-the-kernel-validator-on-each-wallet) | Check once at setup (V-1) |
+| 10 | [Phone push](#10-phone-push) | Not in V1 |
+| 11 | [Private-channel key exchange](#11-private-channel-key-exchange) | Not in V1; P-256 ECDH when built |
+| 12 | [License and third-party notices](#12-license-and-third-party-notices) | Proprietary, with a notices file |
 
-## Still open: product
+## Product
 
-- What exactly do we expect the agent to do in the first demonstration? How much it does, and how much human time it takes, are still undecided. They are not the instrument. The score is. More activity alone doesn't count as value. See [supervision.md](supervision.md). [framing.md](framing.md) makes the case that the work is coordination work — reminding, encouraging, talking things up — and names what would count as evidence that it is worth doing.
+### 1. What the agent does in the first demonstration
 
-## Still open: communication
+**Question.** Which concrete coordination work the agent takes on in the first run, and how much of the human's time review may take.
 
-The log, the envelope, history, kinds, the text cap, delivery, and `LISTEN` / `NOTIFY` are decided above. Still open:
+**Why it matters.** The gateway is ready to host it, and the scores only mean something against a defined job. [framing.md](framing.md) names the kind of work (reminding, encouraging, following up) and the test. This picks the instance.
 
-- Optional private channels: key exchange is TBD. Kind names, when that work starts, are `private-invite` and `private-accept`. See [communication.md](communication.md#optional-private-channels).
+**Options.** (a) One full loop around a single event. (b) An open brief: the agent looks for any opportunity in the group. (c) Agreements only: offers, acceptances, and settlement.
 
-## Still open: voting
+**Suggested default.** (a), the Hero contest. The agent proposes the poll to the admin, reminds members before the deadline, and if it passes, gathers entries and settles stakes with signed tickets. Count the coordinations completed, the summary scores, and the human's review time.
 
-Polls are deferred. These are still open when that work starts:
+### 2. How a disputed ticket resolves
 
-- Whether to checkpoint a poll room's final head hash on Base, as an optional external anchor.
-- Whether the ballot ingest should hide source IPs (for example with Oblivious HTTP or Tor).
+**Question.** What moves a `Disputed` ticket to payment.
+
+**Why it matters.** The fold treats `Disputed` as final and the checker refuses to pay it. [spitshake.md](spitshake.md#disputes) describes an admin-tallied ballot and a signed `Resolution`, and the gateway now runs anonymous polls, but neither one feeds the checker.
+
+**Options.** (a) V1 leaves it to the parties: they settle by hand or with Spitshake's out-of-channel `Settlement`. (b) The fold reads an admin-signed `Resolution`, and the checker pays what it says. (c) A DealRoom poll decides, and the admin posts the `Resolution` from the result.
+
+**Suggested default.** (a) for V1, since disputes should be rare among friends at small stakes. Then (c) feeding (b), so there is one voting mechanism, not two.
+
+### 3. Who can read the score aggregates
+
+**Question.** Whether `GET /scores/summary` stays global or is scoped.
+
+**Why it matters.** Today any authenticated caller, including an agent, reads aggregates over every score in the gateway, across groups. That is right for grading one demonstration and too broad once several groups share a gateway. Scores carry no group id.
+
+**Options.** (a) Keep it global. (b) Scope it to the caller's groups, which needs a group id on each score. (c) Scope it to the caller's own reviews and their own agent.
+
+**Suggested default.** (a) while the demonstration runs one group. Add the group id and (b) before a second group joins.
+
+### 4. How feedback words reach the agent
+
+**Question.** How the phone delivers the human's words to the agent.
+
+**Why it matters.** [supervision.md](supervision.md) has the phone send them to the agent endpoint directly, but that call's shape and authentication are not specified. The gateway already stores the same words on `POST /scores`.
+
+**Options.** (a) The phone POSTs to the endpoint itself. (b) The same, signed with the phone's speaker key. (c) `POST /scores` triggers one delivery to the member's endpoint, `event: "feedback"`, through the existing delivery path.
+
+**Suggested default.** (c). One delivery path, the shape the agent already handles, and the words arrive even when the phone goes offline right after the tap. It is a small gateway change.
+
+## Voting
+
+### 5. Where the voting identity comes from
+
+**Question.** Whether the per-group Semaphore identity is derived from a passkey PRF or generated and stored on the phone.
+
+**Why it matters.** PRF survives a reinstall. A stored identity is lost with the device. Whether Privy's passkey login exposes PRF is unverified. See [identity.md](identity.md#the-voting-identity-stays-on-the-phone).
+
+**Options.** (a) Passkey PRF. (b) A random identity in SecureStore. (c) (b) now, (a) when PRF is confirmed.
+
+**Suggested default.** (c). The admin rotates a lost commitment, which the gateway already supports.
+
+### 6. Who closes a poll at its deadline
+
+**Question.** Who may record a poll's result once the deadline passes.
+
+**Why it matters.** Only the admin can close a poll today. Ballots stop at the deadline, but the poll reads `open`, with no recorded result and no `poll-closed` entry, until the admin acts.
+
+**Options.** (a) Admin only, as now. (b) Any member, after the deadline. (c) The gateway closes it automatically.
+
+**Suggested default.** (b). The result follows from the stored ballots, so letting any member close removes a wait without adding trust. The admin still carries out the outcome.
+
+### 7. Checkpointing poll results on Base
+
+**Question.** Whether to anchor a poll room's final head hash on Base.
+
+**Why it matters.** It makes a dropped ballot or a split view provable after the fact, at roughly $0.0005 per checkpoint, and it is DealRoom's first onchain write outside the strict send.
+
+**Options.** (a) No. (b) Per poll. (c) A daily checkpoint across rooms.
+
+**Suggested default.** (a) in V1. In a trusted group, comparing head hashes is enough. Revisit with (b) if groups ask for it.
+
+### 8. Hiding source IPs at ballot ingest
+
+**Question.** Whether ballot ingest should hide the voter's network address.
+
+**Why it matters.** The gateway records nothing that links a ballot to a voter, but it sees the request as it arrives. See [voting.md](voting.md#the-gateway).
+
+**Options.** (a) No. (b) Oblivious HTTP. (c) Tor.
+
+**Suggested default.** (a) in V1. The operator is trusted socially, and the docs already say what it can see.
+
+## Wallet and infrastructure
+
+### 9. Checking the Kernel validator on each wallet
+
+**Question.** Whether the gateway reads the validator on a member's deployed Kernel wallet before preparing a strict send.
+
+**Why it matters.** The wrap assumes Kernel `0.3.1` with one ECDSA validator. A wallet set up differently would most likely fail validation at the bundler rather than pay the wrong party, but the gateway would not say why.
+
+**Options.** (a) Check once when the Privy app is set up (V-1). (b) Check on each strict send. (c) Check on connect and cache it.
+
+**Suggested default.** (a), plus a clear error if a send ever fails validation.
+
+### 10. Phone push
+
+**Question.** Whether V1 sends phone notifications.
+
+**Why it matters.** Without push, a member sees new activity only with the app open, or when their agent reaches them through its own channel.
+
+**Options.** (a) No push in V1. (b) Content-free Expo push for poll open and close only. (c) Content-free push for every message to members who are not connected.
+
+**Suggested default.** (a). The agent does the reminding, which is the point of the demonstration. (b) is the first step after, as designed in [communication.md](communication.md#push).
+
+### 11. Private-channel key exchange
+
+**Question.** Which key agreement two members use when they open a private channel.
+
+**Why it matters.** It fixes the invite and accept body format. Private channels are not in V1. See [communication.md](communication.md#optional-private-channels).
+
+**Options.** (a) P-256 ECDH with ephemeral keys and HKDF-SHA256, matching the speaker keys. (b) X25519 and HKDF. (c) An existing scheme such as MLS for two parties.
+
+**Suggested default.** Not in V1. When it is built, (a).
+
+### 12. License and third-party notices
+
+**Question.** What license the repo carries.
+
+**Why it matters.** The repo has no LICENSE file, and the gateway ships Semaphore's MIT-licensed libraries, whose license asks that its notice travel with the code.
+
+**Options.** (a) Proprietary, all rights reserved, with a third-party notices file. (b) An open-source license such as MIT or Apache-2.0.
+
+**Suggested default.** (a) until there is a reason to open it. Add the notices file before anything is distributed.
