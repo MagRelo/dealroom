@@ -65,6 +65,23 @@ const APPEND_STATUS: Record<AppendCode, number> = {
 
 const GROUP = "grp_[0-9a-f]{16}";
 const POLL = "pol_[0-9a-f]{16}";
+const WALLET = "0x[0-9a-fA-F]{40}";
+
+// Compiled once at load. match() runs on every request.
+const PATHS = {
+  members: new RegExp(`^/groups/(${GROUP})/members$`),
+  removal: new RegExp(`^/groups/(${GROUP})/members/(${WALLET})$`),
+  polls: new RegExp(`^/groups/(${GROUP})/polls$`),
+  ballot: new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/ballots$`),
+  pollClose: new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/close$`),
+  poll: new RegExp(`^/groups/(${GROUP})/polls/(${POLL})$`),
+  tree: new RegExp(`^/groups/(${GROUP})/tree$`),
+  treeMember: new RegExp(`^/groups/(${GROUP})/tree/members$`),
+  treeRemoval: new RegExp(`^/groups/(${GROUP})/tree/members/(${WALLET})$`),
+  confirm: new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send/(snd_[0-9a-f]{16})/confirm$`),
+  send: new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send$`),
+  room: new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head|subscribe)$`),
+};
 
 type Route =
   | { name: "create-group" }
@@ -167,42 +184,42 @@ function match(method: string, pathname: string): Route | null {
   if (method === "POST" && pathname === "/scores") return { name: "score" };
   if (method === "GET" && pathname === "/scores/summary") return { name: "scores-summary" };
   if (method === "POST" && pathname === "/groups") return { name: "create-group" };
-  const members = new RegExp(`^/groups/(${GROUP})/members$`).exec(pathname);
+  const members = PATHS.members.exec(pathname);
   if (method === "POST" && members?.[1]) return { name: "add-member", groupId: members[1] };
-  const removal = new RegExp(`^/groups/(${GROUP})/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
+  const removal = PATHS.removal.exec(pathname);
   if (method === "DELETE" && removal?.[1] && removal[2]) {
     return { name: "remove-member", groupId: removal[1], wallet: removal[2].toLowerCase() };
   }
-  const pollOpen = new RegExp(`^/groups/(${GROUP})/polls$`).exec(pathname);
+  const pollOpen = PATHS.polls.exec(pathname);
   if (method === "POST" && pollOpen?.[1]) return { name: "open-poll", groupId: pollOpen[1] };
   if (method === "GET" && pollOpen?.[1]) return { name: "list-polls", groupId: pollOpen[1] };
-  const ballot = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/ballots$`).exec(pathname);
+  const ballot = PATHS.ballot.exec(pathname);
   if (method === "POST" && ballot?.[1] && ballot[2]) {
     return { name: "submit-ballot", groupId: ballot[1], pollId: ballot[2] };
   }
-  const pollClose = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})/close$`).exec(pathname);
+  const pollClose = PATHS.pollClose.exec(pathname);
   if (method === "POST" && pollClose?.[1] && pollClose[2]) {
     return { name: "close-poll", groupId: pollClose[1], pollId: pollClose[2] };
   }
-  const poll = new RegExp(`^/groups/(${GROUP})/polls/(${POLL})$`).exec(pathname);
+  const poll = PATHS.poll.exec(pathname);
   if (method === "GET" && poll?.[1] && poll[2]) {
     return { name: "get-poll", groupId: poll[1], pollId: poll[2] };
   }
-  const tree = new RegExp(`^/groups/(${GROUP})/tree$`).exec(pathname);
+  const tree = PATHS.tree.exec(pathname);
   if (method === "GET" && tree?.[1]) return { name: "tree-read", groupId: tree[1] };
-  const treeMember = new RegExp(`^/groups/(${GROUP})/tree/members$`).exec(pathname);
+  const treeMember = PATHS.treeMember.exec(pathname);
   if (method === "POST" && treeMember?.[1]) return { name: "tree-add", groupId: treeMember[1] };
-  const treeRemoval = new RegExp(`^/groups/(${GROUP})/tree/members/(0x[0-9a-fA-F]{40})$`).exec(pathname);
+  const treeRemoval = PATHS.treeRemoval.exec(pathname);
   if (method === "DELETE" && treeRemoval?.[1] && treeRemoval[2]) {
     return { name: "tree-remove", groupId: treeRemoval[1], wallet: treeRemoval[2].toLowerCase() };
   }
-  const confirm = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send/(snd_[0-9a-f]{16})/confirm$`).exec(pathname);
+  const confirm = PATHS.confirm.exec(pathname);
   if (method === "POST" && confirm?.[1] && confirm[2] && confirm[3]) {
     return { name: "confirm-send", groupId: confirm[1], room: confirm[2], intentId: confirm[3] };
   }
-  const send = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/strict-send$`).exec(pathname);
+  const send = PATHS.send.exec(pathname);
   if (method === "POST" && send?.[1] && send[2]) return { name: "strict-send", groupId: send[1], room: send[2] };
-  const room = new RegExp(`^/groups/(${GROUP})/rooms/(.+)/(messages|head|subscribe)$`).exec(pathname);
+  const room = PATHS.room.exec(pathname);
   if (!room?.[1] || !room[2] || !room[3]) return null;
   if (room[3] === "messages" && method === "POST") {
     return { name: "post-message", groupId: room[1], room: room[2] };
