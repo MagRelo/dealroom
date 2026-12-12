@@ -2,7 +2,7 @@
 
 The built system is the protocol library, the gateway, and an Expo shell in `app/`. The shell is a development build with the template screens still in place. Product screens are not built. How to run it is in [Working on the phone app](../docs/expo.md). The gateway runs the log, delegation, the settlement checker, scores, and the first poll (member tree, open, ballot ingest, tally, close). Private channels are designed in [docs/](../docs/) and are not built. Design rationale stays in docs/. The HTTP surface is [api.md](api.md).
 
-The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store preferences, policies, or limits, and it does not read the supervision score back into an action. It does store a strict-send intent for the one transfer it prepares.
+The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. Speaker keys follow Privy's P-256 authorization keys; the encodings are in [crypto](crypto.md). The gateway does not store preferences, policies, or limits, and it does not read the supervision score back into an action. It does store a strict-send intent for the one transfer it prepares.
 
 An agent is an endpoint the member connects. The gateway delivers events to that URL, and the agent calls back as a signer on the member's wallet. No endpoint means only the owner session acts. Instructions and preferences belong to the agent. The platform does not read them.
 
@@ -123,4 +123,4 @@ This guarantee depends on the gateway's code and on the caller checking the Priv
 
 ## Not built yet
 
-The Expo client, including the phone-side Semaphore identity and proof, private channels, and phone push. [next-steps.md](next-steps.md) is what remains to build and the live checks still to run. [docs/communication.md](../docs/communication.md#optional-private-channels) describes private channels. [docs/open-questions.md](../docs/open-questions.md) is the list of decisions still open for V1. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.
+The Expo client is the chunk plan in [next-steps.md](next-steps.md). Private channels and phone push stay outside that plan. The live checks still to run are there too. [docs/communication.md](../docs/communication.md#optional-private-channels) describes private channels. [docs/open-questions.md](../docs/open-questions.md) is the list of decisions still open for V1. [docs/walkthrough.md](../docs/walkthrough.md) is the path the clients are meant to follow.

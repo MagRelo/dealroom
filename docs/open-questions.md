@@ -67,7 +67,7 @@ What is already settled is in [decisions](decisions.md). What is left to build, 
 
 **Question.** Whether the per-group Semaphore identity is derived from a passkey PRF or generated and stored on the phone.
 
-**Why it matters.** PRF survives a reinstall. A stored identity is lost with the device. Whether Privy's passkey login exposes PRF is unverified. See [identity.md](identity.md#the-voting-identity-stays-on-the-phone).
+**Why it matters.** PRF survives a reinstall. A stored identity is lost with the device. Login is email, and passkey login is not in the current app, so PRF waits on that. Whether Privy's passkey login exposes PRF is unverified. See [identity.md](identity.md#the-voting-identity-stays-on-the-phone).
 
 **Options.** (a) Passkey PRF. (b) A random identity in SecureStore. (c) (b) now, (a) when PRF is confirmed.
 

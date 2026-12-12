@@ -111,7 +111,7 @@ A public tally is fine. Anonymity covers who voted and how, not the count.
 
 ## The voting identity
 
-Each member has **one Semaphore identity per group**, made and kept on their phone. One per group matters, because the same commitment in two groups' public trees would link a person's memberships. How it's derived under Privy login is covered in [identity.md](identity.md#the-voting-identity-stays-on-the-phone). Preferred is a passkey PRF, with a random identity in secure storage as the fallback. If a member loses it, the admin rotates their commitment in the Postgres tree (for example `Group.updateMember`). Past ballots stay counted and can't be linked to the new identity.
+Each member has **one Semaphore identity per group**, made and kept on their phone. One per group matters, because the same commitment in two groups' public trees would link a person's memberships. How it's derived under Privy login is covered in [identity.md](identity.md#the-voting-identity-stays-on-the-phone). This build uses a random identity in secure storage. A passkey PRF is the later option, if passkey login is added. If a member loses it, the admin rotates their commitment in the Postgres tree (for example `Group.updateMember`). Past ballots stay counted and can't be linked to the new identity.
 
 **The agent never holds this secret, and never votes.** If it did, whoever runs that agent could compute the member's nullifier and match it to their ballot. Opening a poll and casting a ballot both require the human's Privy owner session. An agent key is rejected. See [architecture](../spec/architecture.md).
 
@@ -138,10 +138,9 @@ Phones prove natively in **about 143 ms** (iPhone 16 Pro) **to 166 ms** (Samsung
 The first poll is the binary one in [The first poll](#the-first-poll-one-binary-question).
 
 1. Done in the gateway: the membership tree, frozen roots, `dr_nullifiers` with revisions, ballot ingest with offchain `verifyProof`, the tally, and close, as described in [communication.md](communication.md#ballot-ingest). The tests make real proofs with the JavaScript libraries.
-2. Next: a proof made on a phone verifying at ingest (V-8 in [next steps](../spec/next-steps.md#live-checks)).
-3. Expo development build with `SemaphoreReactNative`: Privy login → per-group identity → the admin registers the commitment → vote screen → confirm the nullifier appears in the poll room.
-4. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
-5. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
+2. The phone proof is [voting](../spec/next-steps.md#8-voting) in the app plan: a per-group identity, the admin registering the commitment, a proof from `SemaphoreReactNative`, and the nullifier showing up in the poll room. That run is V-8 in [next steps](../spec/next-steps.md#live-checks).
+3. Agent role: deadline nudges, "your ballot was counted," and the reminder to submit an abstain ballot.
+4. Optional later: checkpoint the poll room's final head hash on Base. **No mainnet deploy or on-chain write without Matt's OK.**
 
 ## On-chain alternative
 
@@ -158,6 +157,6 @@ That version would use the shared Semaphore v4.14.5 contracts, exact-match verif
 ## Unverified
 
 - A `SemaphoreReactNative` / `semaphore-rs` proof verifying end to end with offchain `verifyProof`, including how the message is encoded (strings are packed as left-aligned ASCII into a `uint256`).
-- PRF on the passkey stack we actually ship, now under Privy login. See [identity.md](identity.md#the-voting-identity-stays-on-the-phone).
+- PRF on a passkey, if passkey login is added later. Login is email, and the voting identity in this build is a random key in secure storage. See [identity.md](identity.md#the-voting-identity-stays-on-the-phone).
 - Hermes WebAssembly support and WebView proving times, if we ever skip native proving.
 - Network-level anonymity at the ballot ingest (source IPs).

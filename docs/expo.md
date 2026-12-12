@@ -2,7 +2,7 @@
 
 How to run `app/` day to day. Checked against [docs.expo.dev](https://docs.expo.dev) on 8 December 2026. The project is Expo SDK 58 (`expo` ~58.1.1) on React Native 0.88.1. The archived note in [prior-art/mobile-release.md](../prior-art/mobile-release.md) starts from Expo Go. This guide does not.
 
-`app/` is the phone client. The screens in `src/app/` are still the Expo template: a Home tab and an Explore tab. Login, rooms, the speaker key, and voting are not built. Until they are, any client that presents a Privy access token and a speaker key can talk to the gateway. See [next steps](../spec/next-steps.md#expo-app).
+`app/` is the phone client. The screens in `src/app/` are still the Expo template: a Home tab and an Explore tab. Login, rooms, the speaker key, and voting are the work chunks in [next steps](../spec/next-steps.md#chunks). Until they are built, any client that presents a Privy access token and a speaker key can talk to the gateway.
 
 ## The command
 
@@ -49,7 +49,7 @@ That selects the version SDK 58 ships. The repo is one npm workspace, and the lo
 - `ios/` and `android/` are generated when the native app is compiled (`npm run dev` for iOS, `npm run android` inside `app/` for Android). Both are gitignored. The next compile rewrites them. Edit a generated file only when a library cannot be configured from `app.json`, and at that point the generated project becomes something you keep.
 - [tsconfig.json](../app/tsconfig.json) extends `expo/tsconfig.base`. It does not use the repo's [tsconfig.base.json](../tsconfig.base.json). `npm run typecheck` at the root still covers `protocol/` and `gateway/` only.
 
-`npm run reset-project` inside `app/` moves the template screens aside and leaves a blank route tree. Leave it until the product screens replace the template on purpose.
+`npm run reset-project` inside `app/` moves the template screens aside and leaves a blank route tree. The product screens replace those routes in [chunk 3](../spec/next-steps.md#3-rooms). Leave the reset command alone.
 
 ## Simulator now, a phone later
 
@@ -59,7 +59,7 @@ On 8 December 2026, the iOS compile on this machine stopped before the simulator
 
 With a new enough Xcode, `npm run dev` opens the iOS Simulator. Layout and navigation can be checked there. The first prebuild chose the bundle identifier `com.anonymous.dealroom`, which is Expo's default when `ios.bundleIdentifier` is unset in `app.json`. Setting one is a native change, and the next `npm run dev` picks it up.
 
-A real iPhone is a later step. Passkeys need Apple Associated Domains on a device, which is live check V-4 in [next steps](../spec/next-steps.md#live-checks). That build needs a paid Apple Developer account. EAS Build is one way to produce it. It is not required for the simulator.
+A real iPhone is a later step. It is not required for the simulator. Passkey login is not in the current plan. If it is added, it needs Apple Associated Domains on a device, which is live check V-4 in [next steps](../spec/next-steps.md#live-checks), and a paid Apple Developer account. EAS Build is one way to produce that device build.
 
 Android is the same loop with `npm run android` from `app/`, once Android Studio and an emulator are installed. That is not part of this step.
 

@@ -11,9 +11,9 @@ DealRoom uses Privy as its authentication provider. Privy groups its login metho
 - **Direct methods**, where the user owns the credential: **passkey** (WebAuthn) and external-wallet login (Sign-In With Ethereum).
 - **Delegated methods**, where a third party controls the credential: OAuth and social logins (Google, Apple, and others), and **email or SMS** one-time codes.
 
-**Recommendation: passkey first,** with email as a fallback or a linked account. Privy's docs warn that "account access is wallet access." When a delegated method such as email is the primary login, Privy recommends requiring MFA with a passkey or an authenticator app. Every method produces the same Privy user object with a unique Privy ID, and an access token the app can use with our backend.
+**Login is email.** An email one-time code is the only method the app offers. Passkey login can be added later, if it is needed. Privy's docs warn that "account access is wallet access," and they recommend MFA with a passkey or an authenticator app when email is the primary login. That MFA is the same later passkey work. Every method produces the same Privy user object with a unique Privy ID, and an access token the app can use with our backend.
 
-**Mobile.** The app is Expo / React Native. Privy's Expo SDK is `@privy-io/expo`. Privy's install guide says it needs an Expo **development build** with the New Architecture enabled, and that it doesn't run in Expo Go ([installation](https://docs.privy.io/basics/react-native/installation)). In React Native, passkey login is `loginWithPasskey({ relyingParty })`. `relyingParty` is the origin that serves our Apple App Site Association and Digital Asset Links files ([passkey login](https://docs.privy.io/authentication/user-authentication/login-methods/passkey)), so DealRoom needs a domain that serves those files.
+**Mobile.** The app is Expo / React Native. Privy's Expo SDK is `@privy-io/expo`. Privy's install guide says it needs an Expo **development build** with the New Architecture enabled, and that it doesn't run in Expo Go ([installation](https://docs.privy.io/basics/react-native/installation)). Email login does not need a relying-party domain. Passkey login, when it is added, is `loginWithPasskey({ relyingParty })`. `relyingParty` is the origin that serves the Apple App Site Association and Digital Asset Links files ([passkey login](https://docs.privy.io/authentication/user-authentication/login-methods/passkey)). That check is V-4 in [next steps](../spec/next-steps.md#live-checks).
 
 **Ask only when it's needed.** Signing in shouldn't require funding a wallet, turning on an agent, or syncing contacts. Each of those is offered when it first matters.
 
@@ -39,11 +39,11 @@ DealRoom uses Privy as its authentication provider. Privy groups its login metho
 Voting needs a second, unlinkable identity. If it could be derived from anything the agent or DealRoom can reproduce, the operator could match ballots to people. So:
 
 - **Don't derive it from an embedded-wallet signature.** A signer, such as the agent, can ask Privy for the same signature. That reasoning is ours and isn't stated in Privy's docs, but it follows from how signers work.
-- **Preferred: a passkey PRF.** Derive `HKDF(PRF(passkey, "dealroom-semaphore-v1"), groupId)` on the phone. **Unverified:** whether Privy's passkey login exposes the WebAuthn PRF extension, and whether the passkey Privy registers can be reused for PRF from our own code. If not, the app can register its own passkey under the same relying party only for PRF, or use the fallback below.
-- **Fallback:** generate a random identity and keep it in the platform keystore (for example Expo SecureStore). If the device is lost, the admin rotates the member's commitment.
+- **This build: a random identity in SecureStore.** One per group. If the device is lost, the admin rotates the member's commitment. See [open question 5](open-questions.md#5-where-the-voting-identity-comes-from).
+- **Later, if passkey login is added: a passkey PRF.** Derive `HKDF(PRF(passkey, "dealroom-semaphore-v1"), groupId)` on the phone. **Unverified:** whether Privy's passkey login exposes the WebAuthn PRF extension, and whether the passkey Privy registers can be reused for PRF from our own code. If not, the app can register its own passkey under the same relying party only for PRF.
 
 ## Trust boundaries
 
 - Privy holds the embedded wallet key in its enclave. DealRoom's servers never see it. We rely on Privy's availability and its enforcement of owner and signer rules.
-- Anyone who can sign in as the member can use their wallet. That's why passkey or MFA comes first.
+- Anyone who can sign in as the member can use their wallet. Login is email. A passkey or other MFA can be added later.
 - An agent key can act as the member only while Privy lists it as a signer. The gateway learns that in API auth, not from a record of its own. The Privy app secret lives only at the gateway and is not a signing key, so a listed signer has no on-chain action except the checker's strict send. See [delegation.md](delegation.md) and [architecture](../spec/architecture.md#one-off-settlement-checker-temporary).

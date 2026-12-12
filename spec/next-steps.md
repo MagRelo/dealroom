@@ -1,40 +1,131 @@
 # Next steps
 
-What is left after the gateway in [architecture.md](architecture.md). This is not a second description of the running process. Decisions that are still open are in [open questions](../docs/open-questions.md).
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build, and the screens are still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-## Expo app
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
-`app/` is an Expo SDK 58 development build. The template screens are still in place, and product screens are not built. How to run it is in [Working on the phone app](../docs/expo.md). Until those screens exist, the phone is any client that presents a Privy access token and a speaker key. The app does not run in Expo Go.
+Chunk 3 replaces the template screens. Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
-- Login is passkey first, with email as the fallback. The phone speaker is a P-256 key in SecureStore, one per install, passed as `X-DR-Signer`.
-- Rooms are `GET /rooms`, a paged catch-up, and the SSE subscribe.
-- The grant screen shows the full public key and a short fingerprint before the owner adds that quorum as a signer in Privy.
-- Scoring sends the words to the agent endpoint from the phone, and records the same tap on `dr_scores`. See [scores](../docs/scores.md).
-- Revoke is `removeSigners` in the Expo SDK, then `POST /signers/revoke`.
-- Voting: a per-group Semaphore identity on the phone, registered through the admin (`POST /groups/:groupId/tree/members`), a proof made natively, and `POST .../ballots` from the owner session. The gateway side of the first poll is built and tested. See [voting](../docs/voting.md).
+## Chunks
+
+1. [Session](#1-session). Privy login and a client that can call the gateway.
+2. [Speaker](#2-speaker). This install's P-256 key, on every owner call.
+3. [Rooms](#3-rooms). The list, the thread, catch-up, and the live stream.
+4. [Membership](#4-membership). Add or remove a wallet, for a group this phone created.
+5. [Grant and revoke](#5-grant-and-revoke). Connect an agent, then remove it.
+6. [Review](#6-review). Score a summary, or one action.
+7. [Settle](#7-settle). The owner confirms one strict send.
+8. [Voting](#8-voting). The identity, the proof, and the ballot.
+
+### 1. Session
+
+Privy login, then a client that sends the access token. The only method is email. The screen does not ask for funds, an agent, or contacts. Passkey login is later, if it is needed. See [identity](../docs/identity.md#login).
+
+Install `@privy-io/expo` and `expo-secure-store` with `npx expo install` from `app/`, then `npm install` at the repo root so the lockfile follows, then `npm run dev` so the native app picks them up. The Privy app id is configuration for this build. The app secret stays in the gateway's environment and is not in the app. The gateway origin for the simulator is `http://127.0.0.1:8787`.
+
+The Kernel smart wallet address is the member. The embedded wallet address is what later chunks pass to `addSigners` and `removeSigners`. Show both after login.
+
+**Done.** A simulator session is signed in with email, both addresses are on screen, and `GET /gateway` returns the gateway speaker (or `503` `not_configured` when `GATEWAY_SIGNER_KEY` is unset).
+
+### 2. Speaker
+
+One P-256 key for this install, private key in SecureStore. The speaker id is the uncompressed public key, `0x04` plus 128 hex characters. A new install is a new speaker and a new chain. The id is not registered anywhere. Every owner call sends it as `X-DR-Signer`. See [decisions](../docs/decisions.md) on the phone speaker key.
+
+Signing matches [protocol](../protocol/src/envelope.ts): keccak256 of the RFC 8785 canonical envelope with `sig` removed, then a raw P-256 signature, `prehash: false`, compact `r || s`, 64 bytes. Call `envelopeHash` from `@dealroom/protocol` if Metro loads that package. If a dependency needs Node-only I/O, sign in the app with those same inputs and keep one test vector next to `protocol/test/envelope.test.ts` so the two hashes cannot drift.
+
+The next append for this speaker in a room is `signerSeq` one past that speaker's latest row, and `prevSelf` that row's hash. The first append in that room is `signerSeq` 1 and `prevSelf` null. `seen` may be empty. `ts` is ISO-8601 UTC. `wallet` is the Kernel address. `signer` is this speaker id.
+
+**Done.** `GET /rooms` returns 200 with this speaker id on the request. The sign function reproduces a vector from the protocol tests.
+
+### 3. Rooms
+
+This chunk replaces the Home and Explore tabs.
+
+`GET /rooms` is the list: `main`, one `dm:` room per other member, and one `poll:` room per poll. A room with `head: null` is still listed. There is no group-list route. The first control on an empty list is create group (`POST /groups`). Remember each group id this phone created, and that this wallet is its admin. Later launches need that memory; the API does not return it again.
+
+Opening a room pages `GET .../messages` with `after`, then holds `GET .../subscribe` from the last `seq`. Read the stream as events arrive. A client that waits for the body to end never shows a live row. On `removed`, leave the room. Coming back pages forward from the last `seq` and subscribes again. The app has no push. See [open question 10](../docs/open-questions.md#10-phone-push).
+
+The composer posts `{ "kind": "chat", "text": "…" }` to `main` and to a `dm:` room. Text is at most 2000 characters. A `poll:` room has no composer. Only the gateway appends there.
+
+Render a row by who signed it. `GET /gateway` is the gateway speaker: `poll-open`, `poll-closed`, `tree-change`, `send-receipt`, and `ballot` are readable rows, not chat this phone wrote. A ballot row does not name a voter. Any other signer shows `body.text` and a fingerprint of `signer` (the first 8 and last 8 hex characters). Verify `sig` with `envelopeSigValid` before showing the row as that speaker's.
+
+**Done.** This phone creates a group and posts in `main`. A second client in that group sees the post without a reload. Relaunching the app shows the same history. The template tabs are gone.
+
+### 4. Membership
+
+For a group this phone created, add a member by pasting a Kernel address (`POST .../members`) and remove one (`DELETE .../members/:wallet`). The address is the smart wallet, not the embedded wallet. No contact import.
+
+**Done.** The added wallet's session sees the group in `GET /rooms`. After removal, that session's subscribe ends with `event: removed`, and `GET /rooms` no longer lists the group.
+
+### 5. Grant and revoke
+
+The human pastes the agent's uncompressed public key and its `https` endpoint. The phone does not generate that key.
+
+`POST /members/me/agent` creates the quorum, or writes the URL back onto the existing one. The screen then shows the quorum id, the full public key, the fingerprint (first 8 and last 8 hex characters), the endpoint URL, and a plain statement of what the grant allows: the key can read and post as the member, and it can ask the gateway to submit the strict send, with no policy. The tap calls `addSigners` on the **embedded** wallet, with that quorum id and no policy ids. See [delegation](../docs/delegation.md#how-a-dealroom-agent-gets-access).
+
+`GET /members/me/agent` is the connected state. `null` means no URL, or Privy no longer lists the key.
+
+Revoke is `removeSigners({ address })` on the embedded wallet, then `POST /signers/revoke` with the agent public key. The gateway does not remove the signer in Privy. A `409` `still_listed` stays on screen; the signer is still there. See [revoke](api.md#post-signersrevoke).
+
+**Done.** After the grant, a client using that agent key can append. After revoke, `GET /members/me/agent` is `null` and that key's next call is 401.
+
+### 6. Review
+
+One envelope, one form. The member scores that envelope as a summary, or scores one action, not both in the same tap. See [supervision](../docs/supervision.md#feedback).
+
+A summary score is `POST /scores` with `-1`, `0`, or `1`, optional `words` (at most 2000 characters), and `summaryId` set to that envelope's hash. An action score sends `signer`, `room`, and `signerSeq` of the envelope being judged, and no `summaryId`. The gateway does not check the citation against the log. A second tap on the same target inserts another row.
+
+The phone sends the words only on `POST /scores`. It does not call the agent URL itself. How those words are delivered is [open question 4](../docs/open-questions.md#4-how-feedback-words-reach-the-agent). A separate screen shows `GET /scores/summary` as the gateway returns it, which is global while one group is the demonstration ([open question 3](../docs/open-questions.md#3-who-can-read-the-score-aggregates)). The score does not change the log or the grant.
+
+**Done.** A summary tap and an action tap each move the counts on `GET /scores/summary`. Scoring the same target again adds a count; it does not replace the earlier row.
+
+### 7. Settle
+
+From a room, the owner can settle a ticket the fold says is Accepted, when this wallet is a party. `POST .../strict-send` with the ticket hash quotes the transfer. The screen shows the counterparty and the stake in USDC base units, and it checks that `authorizationPayload` is Privy's `secp256k1_sign` of the quoted user-operation hash before `generateAuthorizationSignature`. Confirm posts that signature to `.../strict-send/:intentId/confirm`.
+
+`submitted` means the bundler accepted the operation. The phone treats the transfer as done when a `send-receipt` row arrives, signed by the gateway speaker. A `Disputed` ticket has no pay action ([open question 2](../docs/open-questions.md#2-how-a-disputed-ticket-resolves)). The phone does not build a general ticket composer in this chunk. Posting an offer is an ordinary signed envelope; this chunk is the quote and the confirm.
+
+The funded round trip is [V-2](#live-checks) and [V-6](#live-checks). Those need the Privy app from [V-1](#live-checks), a bundler key, and a balance. The screen is done when the gateway returns a quote and confirm accepts a signature, or returns the documented refusal. V-2 does not block chunk 8.
+
+**Done.** On an Accepted ticket, the owner sees the counterparty and the stake, signs the quoted bytes, and confirm returns. A Disputed ticket offers no settle action.
+
+### 8. Voting
+
+One Semaphore identity per group, generated at random and kept in SecureStore. It is not derived from the wallet or the passkey. That is the current half of [open question 5](../docs/open-questions.md#5-where-the-voting-identity-comes-from). A lost identity is rotated by the admin; the phone cannot reconstruct it.
+
+The member's phone shows the commitment. The admin's phone, for a group it created, registers that commitment with `POST .../tree/members` for the member's Kernel address. The member reads `GET .../tree` and checks that their commitment is listed and that `memberCount` matches the group.
+
+The admin opens the poll with a question and a deadline in the future (`POST .../polls`). Chunk 3 already renders `poll-open` in `main`. This chunk adds the vote.
+
+Install `SemaphoreReactNative` with `npx expo install` from a path the module supports, then compile again with `npm run dev`. The proof is made on the phone. The message is `<vote>:<revision>` (`yes:1`, `no:2`, `abstain:3` on the first ballot) packed as left-aligned ASCII into the field the gateway checks. The scope is the poll id, packed the same way. The root is the poll's frozen root. `POST .../ballots` uses the owner session. The phone then finds the returned nullifier and hash in `poll:<pollId>`. A change of vote is a new proof with a strictly higher revision.
+
+The tally is `GET .../polls/:pollId`. The admin closes at or after the deadline (`POST .../close`). Who else may close is [open question 6](../docs/open-questions.md#6-who-closes-a-poll-at-its-deadline); this chunk follows the API, which is admin only. The phone does not file an abstain on its own when the member has not voted.
+
+**Done.** A proof made on the phone is accepted at ingest ([V-8](#live-checks)). The voter finds that nullifier in the poll room. The tally on the poll screen matches `GET .../polls/:pollId`.
+
+## Not in these chunks
+
+- **Private channels.** When that work starts, the kind names are `private-invite` and `private-accept`. See [communication](../docs/communication.md#optional-private-channels) and [open question 11](../docs/open-questions.md#11-private-channel-key-exchange).
+- **Phone push.** The live path is the open subscribe stream. See [open question 10](../docs/open-questions.md#10-phone-push).
+- **Richer polls.** More than one binary question, after this loop works. See [voting](../docs/voting.md#the-first-poll-one-binary-question).
+- **Passkey login.** Email is the only method in these chunks. `loginWithPasskey`, Associated Domains, and a real-device passkey check are [V-4](#live-checks), and they wait until passkey login is added.
+- **Passkey PRF** as the voting identity. SecureStore is the identity these chunks use.
+- **Android, EAS, and a store listing.** The simulator is the check for chunks 1–8.
 
 ## Live checks
 
-None of these have been run. They are checks, not new design. V-2 blocks moving real funds. V-8 blocks the first real poll. The others confirm the wallet, revoke, and subscribe assumptions.
+None of these have been run. They are checks. The phone chunks above do not replace the ones that have no phone work.
 
-- **V-1.** A new Privy app provisions Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. The wrap assumes that. If a new app provisions something else, stop and re-decide.
-- **V-2.** One strict-send round trip: the caller signs the Privy `secp256k1_sign` bytes, the gateway forwards that signature, and Privy returns a signature of the user-op hash. Chat envelopes are not part of this check. They use the speaker's P-256 `sig`.
-- **V-4.** Apple and Google Associated Domains for passkeys on the DealRoom domain. `loginWithPasskey` on a development build and a real device.
-- **V-5.** The server-side Privy read of a wallet's signer list, including immediately after a removal.
-- **V-6.** The gateway's bundler and paymaster on Base, through inclusion of one strict-send user operation.
-- **V-7.** `LISTEN` / `NOTIFY` on one dedicated connection, and a revoke or member removal closing streams on a second process.
-- **V-8.** A proof made on a phone (`SemaphoreReactNative`) verifies at the gateway's ballot ingest, including the left-aligned ASCII packing of `<vote>:<revision>` and the poll id. The gateway tests use proofs made with the JavaScript libraries.
+- **V-1.** A new Privy app provisions Kernel `0.3.1` with ECDSA validator `0x845ADb2C711129d4f3966735eD98a9F09fC4cE57`. The wrap assumes that. If a new app provisions something else, stop and re-decide. No phone chunk. This blocks a funded [settle](#7-settle).
+- **V-2.** One strict-send round trip: the caller signs the Privy `secp256k1_sign` bytes, the gateway forwards that signature, and Privy returns a signature of the user-op hash. The owner path is [settle](#7-settle). Chat envelopes are not part of this check. They use the speaker's P-256 `sig`.
+- **V-4.** Apple and Google Associated Domains for passkeys on the DealRoom domain, then `loginWithPasskey` on a development build and a real device. Passkey login is not part of [session](#1-session). This check runs only if that login is added.
+- **V-5.** The server-side Privy read of a wallet's signer list, including immediately after a removal. No phone chunk. [Grant and revoke](#5-grant-and-revoke) assume it.
+- **V-6.** The gateway's bundler and paymaster on Base, through inclusion of one strict-send user operation. The funded run of [settle](#7-settle).
+- **V-7.** `LISTEN` / `NOTIFY` on one dedicated connection, and a revoke or member removal closing streams on a second process. No phone chunk. The process is still one Node process.
+- **V-8.** A proof made on a phone (`SemaphoreReactNative`) verifies at ballot ingest, including the left-aligned ASCII packing of `<vote>:<revision>` and the poll id. That is [voting](#8-voting). The gateway tests use proofs made with the JavaScript libraries.
 
-## Later, by design
-
-These are outside the first version on purpose. The design notes are already written.
-
-- **Private channels.** Kind names, when that work starts, are `private-invite` and `private-accept`. See [communication](../docs/communication.md#optional-private-channels).
-- **Phone push.** The first version relies on the open stream while the app is in use, and on the agent doing the reminding.
-- **Richer polls.** Multiple options and ranked choice come after the binary poll proves the loop.
-
-## Known edges in this build
+## Gateway edges these chunks leave alone
 
 - A `Disputed` ticket cannot be paid through the checker, and the gateway does not resolve a dispute. How a dispute resolves is [open question 2](../docs/open-questions.md#2-how-a-disputed-ticket-resolves).
-- The process is one Node process. `dr`, `dr_revoke`, and `dr_member` are the seam for a second process, and a second process has not been run (V-7).
+- `dr`, `dr_revoke`, and `dr_member` are the seam for a second process. A second process has not been run (V-7).
 - The code assumes the Kernel validator in V-1. It does not read the validator on the deployed wallet.
