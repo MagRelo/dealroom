@@ -4,10 +4,13 @@
  * by submitting a Semaphore proof; an agent signer is rejected. The tally
  * counts the latest ballot per nullifier. See docs/voting.md.
  *
- * Message and scope are the vote and the poll id as strings. Semaphore packs
- * a short string as left-aligned ASCII into a uint256, so the proof's
- * message and scope are the decimal strings of those packed values.
- * The gateway checks them against the same packing before verifying.
+ * Message and scope are strings. The message is `<vote>:<revision>`
+ * (`yes:1`, `no:2`, `abstain:3`). Semaphore packs a short string as
+ * left-aligned ASCII into a uint256, so the proof's message and scope
+ * are the decimal strings of those packed values. The gateway checks
+ * them against the same packing before verifying. A ballot counts only
+ * when its revision is strictly higher than the one stored for that
+ * nullifier, so a replay of an older public proof does not replace it.
  */
 import { Group } from "@semaphore-protocol/group";
 import { verifyProof, type SemaphoreProof } from "@semaphore-protocol/proof";
@@ -54,8 +57,12 @@ export function textToBigInt(value: string): bigint {
   return BigInt(`0x${bytes.toString("hex").padEnd(64, "0")}`);
 }
 
-export function messageForVote(vote: Vote): string {
-  return textToBigInt(vote).toString();
+export function voteMessage(vote: Vote, revision: number): string {
+  return `${vote}:${revision}`;
+}
+
+export function messageForVote(vote: Vote, revision: number): string {
+  return textToBigInt(voteMessage(vote, revision)).toString();
 }
 
 export function scopeForPoll(pollId: string): string {
@@ -97,6 +104,20 @@ async function isMember(sql: Queryable, groupId: string, wallet: string): Promis
     [groupId, wallet],
   );
   return result.rows.length > 0;
+}
+
+async function groupWallets(sql: Queryable, groupId: string): Promise<string[]> {
+  const result = await sql.query<{ wallet: string }>(
+    `select wallet from dr_members where group_id = $1 order by wallet`,
+    [groupId],
+  );
+  return result.rows.map((row) => row.wallet);
+}
+
+function sameMembers(group: string[], tree: TreeRow[]): boolean {
+  if (group.length !== tree.length) return false;
+  const registered = new Set(tree.map((member) => member.wallet));
+  return group.every((wallet) => registered.has(wallet));
 }
 
 async function treeMembers(sql: Queryable, groupId: string): Promise<TreeRow[]> {
@@ -233,8 +254,12 @@ export async function openPoll(
     await tx.query(`select pg_advisory_xact_lock(hashtext($1))`, [`tree/${input.groupId}`]);
     const members = await treeMembers(tx, input.groupId);
     if (members.length === 0) return refuse(409, "empty_tree", "no member has registered a voting identity");
+    const wallets = await groupWallets(tx, input.groupId);
+    if (!sameMembers(wallets, members)) {
+      return refuse(409, "incomplete_tree", "every group member needs a voting identity");
+    }
     const root = buildGroup(members.map((member) => member.commitment)).root.toString();
-    const memberCount = members.length;
+    const memberCount = wallets.length;
     const quorum = quorumFor(memberCount);
     await tx.query(
       `insert into dr_polls (poll_id, group_id, question, deadline, root, quorum, member_count, status)
@@ -324,16 +349,21 @@ export async function submitBallot(
   },
 ): Promise<PollResult> {
   let vote: unknown;
+  let revision: unknown;
   let rawProof: unknown;
   try {
-    const parsed = JSON.parse(input.body) as { vote?: unknown; proof?: unknown };
+    const parsed = JSON.parse(input.body) as { vote?: unknown; revision?: unknown; proof?: unknown };
     vote = parsed.vote;
+    revision = parsed.revision;
     rawProof = parsed.proof;
   } catch {
     return refuse(400, "invalid_query", "body must be json");
   }
   if (typeof vote !== "string" || !VOTES.includes(vote)) {
     return refuse(400, "invalid_query", "vote must be yes, no, or abstain");
+  }
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) {
+    return refuse(400, "invalid_query", "revision must be an integer of 1 or more");
   }
   const shaped = proofShape(rawProof);
   if (!shaped.ok) return refuse(400, "invalid_query", shaped.message);
@@ -349,7 +379,7 @@ export async function submitBallot(
   if (proof.scope !== scopeForPoll(input.pollId)) {
     return refuse(400, "invalid_proof", "proof scope is not this poll");
   }
-  if (proof.message !== messageForVote(vote as Vote)) {
+  if (proof.message !== messageForVote(vote as Vote, revision)) {
     return refuse(400, "invalid_proof", "proof message does not match the vote");
   }
   let valid: boolean;
@@ -370,6 +400,14 @@ export async function submitBallot(
       if (!fresh || fresh.status !== "open" || Number(fresh.deadline) <= input.now) {
         return refuse(409, "poll_closed", "the poll is closed");
       }
+      const existing = await tx.query<{ revision: number | string }>(
+        `select revision from dr_nullifiers where poll_id = $1 and nullifier = $2`,
+        [input.pollId, proof.nullifier],
+      );
+      const stored = existing.rows[0];
+      if (stored && Number(stored.revision) >= revision) {
+        return refuse(409, "stale_ballot", "a later ballot is already stored");
+      }
       const appended = await appendGatewayReceiptInTx(tx, {
         groupId: input.groupId,
         room: `poll:${input.pollId}`,
@@ -380,6 +418,7 @@ export async function submitBallot(
           kind: "ballot",
           pollId: input.pollId,
           vote,
+          revision,
           nullifier: proof.nullifier,
           proof,
           text: "Ballot cast",
@@ -387,11 +426,12 @@ export async function submitBallot(
       });
       if ("error" in appended) throw new Error(appended.error.message);
       await tx.query(
-        `insert into dr_nullifiers (poll_id, nullifier, vote, proof, seq, updated_at)
-         values ($1, $2, $3, $4::jsonb, $5, now())
+        `insert into dr_nullifiers (poll_id, nullifier, vote, proof, seq, revision, updated_at)
+         values ($1, $2, $3, $4::jsonb, $5, $6, now())
          on conflict (poll_id, nullifier)
-         do update set vote = excluded.vote, proof = excluded.proof, seq = excluded.seq, updated_at = now()`,
-        [input.pollId, proof.nullifier, vote, JSON.stringify(proof), appended.seq],
+         do update set vote = excluded.vote, proof = excluded.proof, seq = excluded.seq,
+           revision = excluded.revision, updated_at = now()`,
+        [input.pollId, proof.nullifier, vote, JSON.stringify(proof), appended.seq, revision],
       );
       return {
         status: 200,
@@ -532,10 +572,14 @@ export async function treeAdd(
   try {
     changed = await sql.transaction(async (tx) => {
       await tx.query(`select pg_advisory_xact_lock(hashtext($1))`, [`tree/${input.groupId}`]);
+      if (!(await isMember(tx, input.groupId, wallet))) {
+        return refuse(400, "invalid_query", "wallet is not a member of the group");
+      }
       const members = await treeMembers(tx, input.groupId);
       const existing = members.find((member) => member.wallet === wallet);
       const action = existing ? "rotate" : "add";
       const position = existing ? existing.position : members.length;
+      await tx.query("savepoint tree_member");
       try {
         if (existing) {
           await tx.query(
@@ -551,6 +595,7 @@ export async function treeAdd(
           );
         }
       } catch (error) {
+        await tx.query("rollback to savepoint tree_member");
         if (isUniqueViolation(error)) {
           return refuse(409, "conflict", "commitment is already registered");
         }
@@ -609,43 +654,133 @@ export async function treeRemove(
       const members = await treeMembers(tx, input.groupId);
       const existing = members.find((member) => member.wallet === input.memberWallet);
       if (!existing) return refuse(404, "unknown_commitment", "no voting identity for this wallet");
-      await tx.query(`delete from dr_tree_members where group_id = $1 and wallet = $2`, [
-        input.groupId,
-        input.memberWallet,
-      ]);
-      const rest = members.filter((member) => member.wallet !== input.memberWallet);
-      for (let index = 0; index < rest.length; index += 1) {
-        await tx.query(
-          `update dr_tree_members set position = $3 where group_id = $1 and wallet = $2`,
-          [input.groupId, rest[index]!.wallet, index],
-        );
-      }
-      const root = rest.length === 0 ? null : buildGroup(rest.map((member) => member.commitment)).root.toString();
-      const announced = await appendGatewayReceiptInTx(tx, {
+      const dropped = await dropCommitment(tx, {
         groupId: input.groupId,
-        room: "main",
-        signer: gateway.signer,
-        sign: gateway.sign,
-        ts: iso(input.now),
-        body: {
-          kind: "tree-change",
-          action: "remove",
-          wallet: input.memberWallet,
-          root,
-          memberCount: rest.length,
-          text: `Voting tree updated: ${input.memberWallet} removed. ${rest.length} member${rest.length === 1 ? "" : "s"}.`,
-        },
+        memberWallet: input.memberWallet,
+        members,
+        now: input.now,
+        gateway,
       });
-      if ("error" in announced) throw new Error(announced.error.message);
       return {
         status: 200,
-        body: { groupId: input.groupId, wallet: input.memberWallet, root, memberCount: rest.length },
+        body: {
+          groupId: input.groupId,
+          wallet: input.memberWallet,
+          root: dropped.root,
+          memberCount: dropped.memberCount,
+        },
       };
     });
   } catch (error) {
     return refuse(500, "internal", error instanceof Error ? error.message : "internal error");
   }
   return changed;
+}
+
+export async function removeGroupMember(
+  sql: Sql & Queryable,
+  input: {
+    groupId: string;
+    wallet: string;
+    memberWallet: string;
+    now: number;
+    gateway?: GatewaySigner;
+    forgetSigner?: (signer: string) => void;
+  },
+): Promise<PollResult> {
+  const admin = await adminOf(sql, input.groupId);
+  if (admin === null) return refuse(404, "unknown_group", "group not found");
+  if (admin !== input.wallet) return refuse(403, "forbidden", "admin required");
+
+  let removed: PollResult;
+  let agentKey: string | null = null;
+  try {
+    removed = await sql.transaction(async (tx) => {
+      await tx.query(`select pg_advisory_xact_lock(hashtext($1))`, [`tree/${input.groupId}`]);
+      const members = await treeMembers(tx, input.groupId);
+      const existing = members.find((member) => member.wallet === input.memberWallet);
+      if (existing && !input.gateway) {
+        return refuse(503, "not_configured", "gateway signer is not configured");
+      }
+      await tx.query(`delete from dr_members where group_id = $1 and wallet = $2`, [
+        input.groupId,
+        input.memberWallet,
+      ]);
+      if (existing && input.gateway) {
+        await dropCommitment(tx, {
+          groupId: input.groupId,
+          memberWallet: input.memberWallet,
+          members,
+          now: input.now,
+          gateway: input.gateway,
+        });
+      }
+      // Removing the member disconnects their agent too. The row is a
+      // pointer to the Privy quorum, not the authority, and a stale row
+      // must never authorize afterward. The row is per wallet, not per
+      // group, so this disconnects the member's agent everywhere; the
+      // Privy quorum itself is removed client-side, by the member. The
+      // cached answer is dropped after the transaction commits, below.
+      const agent = await tx.query<{ agent_public_key: string }>(
+        `select agent_public_key from dr_endpoints where wallet = $1`,
+        [input.memberWallet],
+      );
+      agentKey = agent.rows[0]?.agent_public_key ?? null;
+      if (agentKey !== null) {
+        await tx.query(`delete from dr_endpoints where wallet = $1`, [input.memberWallet]);
+      }
+      await tx.query(`select pg_notify('dr_member', $1)`, [
+        JSON.stringify({ wallet: input.memberWallet, groupId: input.groupId }),
+      ]);
+      return { status: 200, body: { groupId: input.groupId, wallet: input.memberWallet } };
+    });
+  } catch (error) {
+    return refuse(500, "internal", error instanceof Error ? error.message : "internal error");
+  }
+  if (removed.status === 200 && agentKey !== null) input.forgetSigner?.(agentKey);
+  return removed;
+}
+
+async function dropCommitment(
+  tx: Queryable,
+  input: {
+    groupId: string;
+    memberWallet: string;
+    members: TreeRow[];
+    now: number;
+    gateway: GatewaySigner;
+  },
+): Promise<{ root: string | null; memberCount: number }> {
+  await tx.query(`delete from dr_tree_members where group_id = $1 and wallet = $2`, [
+    input.groupId,
+    input.memberWallet,
+  ]);
+  const rest = input.members.filter((member) => member.wallet !== input.memberWallet);
+  for (let index = 0; index < rest.length; index += 1) {
+    await tx.query(`update dr_tree_members set position = $3 where group_id = $1 and wallet = $2`, [
+      input.groupId,
+      rest[index]!.wallet,
+      index,
+    ]);
+  }
+  const root = rest.length === 0 ? null : buildGroup(rest.map((member) => member.commitment)).root.toString();
+  const announced = await appendGatewayReceiptInTx(tx, {
+    groupId: input.groupId,
+    room: "main",
+    signer: input.gateway.signer,
+    sign: input.gateway.sign,
+    ts: iso(input.now),
+    body: {
+      kind: "tree-change",
+      action: "remove",
+      wallet: input.memberWallet,
+      root,
+      memberCount: rest.length,
+      text: `Voting tree updated: ${input.memberWallet} removed. ${rest.length} member${rest.length === 1 ? "" : "s"}.`,
+    },
+  });
+  if ("error" in announced) throw new Error(announced.error.message);
+  return { root, memberCount: rest.length };
 }
 
 function isUniqueViolation(error: unknown): boolean {

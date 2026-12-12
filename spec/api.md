@@ -75,6 +75,7 @@ Owner-only routes reject an agent with `403` `forbidden`.
 | DELETE | `/members/me/agent` | yes | |
 | POST | `/signers/revoke` | yes | |
 | POST | `/scores` | yes | |
+| GET | `/scores/summary` | yes | yes |
 
 `:groupId` is `grp_` and 16 lowercase hex characters. `:wallet` is `0x` and 40 hex characters. `:room` is `main`, `dm:<addr>:<addr>` with both addresses lowercase and the first sorted before the second, or `poll:<pollId>`. `:pollId` is `pol_` and 16 lowercase hex characters. `:intentId` is `snd_` and 16 lowercase hex characters. Any other path is `404` `unknown_room`.
 
@@ -136,12 +137,13 @@ Owner, and the caller must be the admin. Body `{ "wallet": "0x…" }`. The addre
 
 ### `DELETE /groups/:groupId/members/:wallet`
 
-Owner, and the caller must be the admin. Deletes that member and notifies `dr_member`. Open streams for that wallet in that group close.
+Owner, and the caller must be the admin. Deletes that member and notifies `dr_member`. If the wallet has a voting identity, that commitment is removed and a `tree-change` entry is appended to `main`. Open streams for that wallet in that group close.
 
 `200` `{ "groupId", "wallet" }`
 
 `403` `forbidden` — caller is not the admin.
 `404` `unknown_group`.
+`503` `not_configured` — the wallet has a voting identity and the gateway signer is unset.
 
 There is no group list, rename, or admin transfer.
 
@@ -343,13 +345,18 @@ The first call creates a Privy key quorum with that one key and inserts the row.
 
 Owner only.
 
-`200` `{ "quorumId", "agentPublicKey", "endpointUrl" }` when a URL is set. `200` `null` when there is no row or the URL was cleared. `quorumId` may be `null`.
+`200` `{ "quorumId", "agentPublicKey", "endpointUrl" }` when a URL is set and Privy still lists the key. `200` `null` when there is no row, the URL was cleared, or Privy no longer lists the key — in the last case the stale row is cleared. `quorumId` may be `null`.
+
+`503` `unavailable` when the signer lookup fails.
 
 ### `DELETE /members/me/agent`
 
-Owner only. Sets the URL to null. The quorum row and the Privy signer stay.
+Owner only. The owner removes the signer from the Privy quorum first, from the client with the owner's Privy session — the gateway cannot remove it (deleting a key quorum needs authorization signatures from the quorum's own keys, which the gateway does not hold). The gateway verifies against Privy: if Privy still lists the key, the call is `409` `still_listed`, the row stays, and nothing is disconnected; if Privy no longer lists it, the gateway deletes the agent row.
 
-`200` `{ "ok": true }`
+`200` `{ "revoked": true }` — the agent is disconnected, and a later agent call is unauthorized. Calling delete with no agent connected is also `200` `{ "revoked": true }`.
+
+`409` `still_listed` — the signer is still listed in Privy. Remove it from the quorum first and call again.
+`503` `unavailable` — the signer lookup failed; nothing was cleared.
 
 ### Delivery POST
 
@@ -371,11 +378,15 @@ The POST is unsigned. The timeout is 5 seconds. A non-2xx response or a timeout 
 
 ## Revoke
 
+The split is the same as disconnect. Removing a signer from a Privy key quorum happens via the owner's client, with the owner's Privy session — the gateway cannot do it: deleting a key quorum needs authorization signatures from the quorum's own keys, which the gateway does not hold. What the client calls is app-side work to confirm when the app is built; the documented client flows remove all signers on a wallet (`removeSigners` from `useSigners`, or `revokeWallets` from `useDelegatedActions` / `useHeadlessDelegatedActions`), and a per-signer removal is not yet verified for the React Native SDK. The gateway's job is verify, reconcile, and report honestly.
+
 ### `POST /signers/revoke`
 
-Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close. If the key is still listed, nothing is notified. If the lookup fails, the call is 503 `unavailable` and nothing is notified.
+Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first, from the client. The gateway drops the cached answer and checks Privy, the source of truth. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close, and any agent row for that key is cleared. If the key is still listed, nothing is notified and the row stays.
 
-The response is the same body as `GET /rooms`.
+`200` `{ "revoked": true, "signer": "…" }` — Privy no longer lists the key.
+`409` `{ "revoked": false, "signer": "…", "error": { "code": "still_listed", "message": "signer is still listed in Privy" } }` — the key is still listed. Remove it from the quorum first and call again.
+`503` `unavailable` when the signer lookup fails; nothing is notified and nothing is cleared.
 
 `400` `invalid_query` when `signer` is missing.
 
@@ -386,32 +397,51 @@ The response is the same body as `GET /rooms`.
 Owner only.
 
 ```json
-{ "score": 1 }
+{ "score": 1, "summaryId": "sum-…", "words": "clear, fast" }
 ```
 
 or, to cite one envelope:
 
 ```json
-{ "score": -1, "signer": "0x04…", "room": "main", "signerSeq": 2 }
+{ "score": -1, "signer": "0x04…", "room": "main", "signerSeq": 2, "words": "wrong call" }
 ```
 
-`score` is `-1`, `0`, or `1`. The three citation fields are all present or all absent. `signerSeq` is an integer of at least 1. The cited signer cannot be the gateway speaker. The row is not checked against the log. Nothing in the gateway reads it back.
+`score` is `-1`, `0`, or `1`. The three citation fields are all present or all absent. `signerSeq` is an integer of at least 1. The cited signer cannot be the gateway speaker. The row is not checked against the log. A score cites a summary or one action, not both: `summaryId` and the citation are mutually exclusive. `words` is the human's feedback words, stored with the score, at most 2000 characters. `summaryId` is the caller's id for the summary, an opaque string the gateway does not resolve.
+
+The row records `target_type` and `target_id`: `summary` with the supplied `summaryId` (or null when none is supplied), or `action` with the cited envelope as `signer:room:signerSeq`. Label is derived, not stored: `-1` bad, `0` neutral, `1` good. One tap is one row: a second score for the same target is a second row, not an update. `external_ref` is empty until a future vendor adapter stores its score id there; the row stays the source of truth either way.
 
 `200` `{ "ok": true, "id": 1 }`
 
-`400` `invalid_query` for a bad body, a bad score, a partial citation, or a gateway signer.
+`400` `invalid_query` for a bad body, a bad score, a partial citation, a gateway signer, a score citing both a summary and an action, or words over 2000 characters.
 
-There is no list or get.
+### `GET /scores/summary`
+
+Any member. Aggregates over all scores, so the demonstration can grade itself: did the agent create value, and was supervision cheap. Days are UTC calendar days. There is no row listing: the words are stored durably but this endpoint returns aggregates only.
+
+`200`
+
+```json
+{
+  "ok": true,
+  "total": 5,
+  "average": 0.4,
+  "byValue": { "-1": 1, "0": 1, "1": 3 },
+  "byDay": [{ "day": "2026-12-04", "targetType": "summary", "total": 1, "average": 0, "byValue": { "-1": 0, "0": 1, "1": 0 } }],
+  "bySigner": [{ "signer": "0x04…", "total": 2, "average": 0, "byValue": { "-1": 1, "0": 0, "1": 1 } }]
+}
+```
+
+`average` is `null` when there are no scores. `byDay` has one entry per UTC day and target type. `bySigner` covers only per-action scores — a summary score has no agent signer to roll up — ordered by count, then signer.
 
 ## Polls
 
 One binary question, Yes/No, abstain default. The admin opens the poll from a Privy owner session, freezing the current member tree. A member votes from a Privy owner session by submitting a Semaphore proof. An agent signer cannot open a poll or submit a ballot. See [docs/voting.md](../docs/voting.md).
 
-The vote is the message and the poll id is the scope, both as strings. The proof's `message` is the decimal string of the vote packed as left-aligned ASCII in a bytes32; `scope` is the same packing of the poll id. The gateway checks the root, the scope, and the message before verifying the proof with `verifyProof`.
+The message is `<vote>:<revision>` and the poll id is the scope, both as strings. `yes:1`, `no:2`, and `abstain:3` are the shape: the vote, a colon, and a revision starting at 1. The proof's `message` is the decimal string of that text packed as left-aligned ASCII in a bytes32; `scope` is the same packing of the poll id. The gateway checks the root, the scope, and the message before verifying the proof with `verifyProof`. A ballot counts only when its revision is strictly higher than the one stored for that nullifier.
 
 ### `POST /groups/:groupId/polls`
 
-Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 1800000000 }`. `deadline` is a unix timestamp in the future. The frozen root is computed from the member tree at open; quorum is half the member count, rounded up. The gateway appends a `poll-open` announcement to `main`.
+Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 1800000000 }`. `deadline` is a unix timestamp in the future. The poll opens only when every current member has a commitment and the tree lists nobody else. The frozen root is that tree. Quorum is half the group, rounded up. The gateway appends a `poll-open` announcement to `main`.
 
 `200` `{ "pollId": "pol_…", "groupId": "grp_…", "question": "…", "options": ["yes", "no"], "deadline": 1800000000, "root": "…", "quorum": 2, "memberCount": 3, "status": "open" }`
 
@@ -419,6 +449,7 @@ Owner, and the caller must be the admin. Body `{ "question": "…", "deadline": 
 `403` `forbidden` — caller is not the admin.
 `404` `unknown_group`.
 `409` `empty_tree` — no member has registered a voting identity.
+`409` `incomplete_tree` — a group member has no voting identity, or the tree lists someone who is not a member.
 `503` `not_configured` — the gateway signer is unset.
 
 ### `GET /groups/:groupId/polls`
@@ -427,7 +458,7 @@ Member (owner or agent). Lists the group's polls with their tallies.
 
 ### `GET /groups/:groupId/polls/:pollId`
 
-Member (owner or agent). The tally counts the latest ballot per nullifier. `quorumReached` is true when the non-abstain ballots reach `quorum`. `passed` is true when quorum is reached and Yes beats No. Before close, `result` is null and `passed` is the live computation; after close, `result` is the recorded outcome.
+Member (owner or agent). The tally counts the stored ballot per nullifier, the one with the highest accepted revision. `quorumReached` is true when the non-abstain ballots reach `quorum`. `passed` is true when quorum is reached and Yes beats No. Before close, `result` is null and `passed` is the live computation; after close, `result` is the recorded outcome.
 
 `200`
 
@@ -445,17 +476,18 @@ Member (owner or agent). The tally counts the latest ballot per nullifier. `quor
 
 ### `POST /groups/:groupId/polls/:pollId/ballots`
 
-Owner only. Body `{ "vote": "yes", "proof": { … } }`. `vote` is `yes`, `no`, or `abstain`. `proof` is a Semaphore proof: `merkleTreeDepth`, `merkleTreeRoot`, `message`, `nullifier`, `scope`, and eight `points`, all decimal strings. The gateway checks the poll is open and before its deadline, the root equals the frozen root, the scope is this poll, and the message is the vote; then it verifies the proof. A ballot with a nullifier already seen is a changed vote: the row is updated to the latest ballot and the ballot is appended to the poll room. The ballot is appended to `poll:<pollId>` with no wallet or signer on the row.
+Owner only. Body `{ "vote": "yes", "revision": 1, "proof": { … } }`. `vote` is `yes`, `no`, or `abstain`. `revision` is an integer of 1 or more. `proof` is a Semaphore proof: `merkleTreeDepth`, `merkleTreeRoot`, `message`, `nullifier`, `scope`, and eight `points`, all decimal strings. The gateway checks the poll is open and before its deadline, the root equals the frozen root, the scope is this poll, and the message is `<vote>:<revision>`; then it verifies the proof. A higher revision for a nullifier already seen replaces the stored ballot and is appended to the poll room. An equal or lower revision is rejected and is not appended. The ballot is appended to `poll:<pollId>` with no wallet or signer on the row.
 
 `200` `{ "pollId": "pol_…", "nullifier": "…", "seq": 12, "hash": "0x…" }` — the voter confirms inclusion by nullifier and hash.
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `invalid_query` | Bad body, a vote outside yes/no/abstain, or a malformed proof |
+| 400 | `invalid_query` | Bad body, a vote outside yes/no/abstain, a revision below 1, or a malformed proof |
 | 400 | `invalid_proof` | Root, scope, or message mismatch, or the proof does not verify |
 | 403 | `forbidden` | An agent signer called |
 | 404 | `unknown_poll` | |
 | 409 | `poll_closed` | The poll is closed or past its deadline |
+| 409 | `stale_ballot` | The revision is not strictly higher than the stored ballot |
 | 503 | `not_configured` | The gateway signer is unset |
 
 ### `POST /groups/:groupId/polls/:pollId/close`

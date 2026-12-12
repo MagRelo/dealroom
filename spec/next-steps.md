@@ -9,7 +9,7 @@ What is left after the gateway in [architecture.md](architecture.md). This is no
 - Login is passkey first, with email as the fallback. The phone speaker is a P-256 key in SecureStore, one per install, passed as `X-DR-Signer`.
 - Rooms are `GET /rooms`, a paged catch-up, and the SSE subscribe.
 - The grant screen shows the full public key and a short fingerprint before the owner adds that quorum as a signer in Privy.
-- Scoring sends the words to the agent endpoint from the phone. The gateway only stores the number.
+- Scoring sends the words to the agent endpoint from the phone, and records the same tap on `dr_scores`. See [scores](../docs/scores.md).
 - Revoke is `removeSigners` in the Expo SDK, then `POST /signers/revoke`.
 
 Two things are still open around this piece. Passkey login needs Apple and Google Associated Domains on the DealRoom domain, and that has not been run on a device (V-4 below). What the agent is supposed to do in the demonstration, and how much human time it takes, is still a product question. See [open questions](../docs/open-questions.md#still-open-product).

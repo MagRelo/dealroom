@@ -18,6 +18,8 @@ const FILES = [
   "010_grants.sql",
   "011_submission.sql",
   "012_polls.sql",
+  "013_scores.sql",
+  "014_ballot_revision.sql",
 ];
 
 const connectionString = process.env.DATABASE_URL;
@@ -67,6 +69,8 @@ async function present(client: pg.Client, name: string): Promise<boolean> {
   if (name === "010_grants.sql") return privilege(client);
   if (name === "011_submission.sql") return submission(client);
   if (name === "012_polls.sql") return regclass(client, "dr_polls");
+  if (name === "013_scores.sql") return column(client, "dr_scores", "target_id");
+  if (name === "014_ballot_revision.sql") return column(client, "dr_nullifiers", "revision");
   return false;
 }
 
