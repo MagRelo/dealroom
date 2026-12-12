@@ -550,8 +550,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         app,
       );
       assert.equal(revoked.status, 200);
-      const rooms = (await revoked.json()) as { rooms: { room: string }[] };
-      assert.equal(rooms.rooms.some((room) => room.room === "main"), true);
+      assert.deepEqual(await revoked.json(), { revoked: true, signer: gone.signer });
       const closed = await collect(goneReader, (text) => text.includes("event: revoked"));
       const payload = eventData(closed) as { signer: string };
       assert.equal(payload.signer, gone.signer);
@@ -560,7 +559,12 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         owner(alice.token, "POST", "/signers/revoke", JSON.stringify({ signer: kept.signer })),
         app,
       );
-      assert.equal(untouched.status, 200);
+      assert.equal(untouched.status, 409);
+      assert.deepEqual(await untouched.json(), {
+        revoked: false,
+        signer: kept.signer,
+        error: { code: "still_listed", message: "signer is still listed in Privy" },
+      });
       await wait(100);
       const message = await envelope(alice, groupId, 1, null);
       const posted = await handle(
@@ -963,6 +967,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         app,
       );
       assert.equal(revoked.status, 200);
+      assert.deepEqual(await revoked.json(), { revoked: true, signer: bobAgent.signer });
 
       const second = await envelope(alice, groupId, 2, hash);
       const again = await handle(
@@ -974,9 +979,12 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
       await wait(200);
       assert.equal(webhook(bobUrl).length, 1);
 
+      // The client removes Alice's signer from the Privy quorum first;
+      // only then can the gateway honestly report the disconnect.
+      listed.delete(aliceAgent.signer);
       const removed = await handle(owner(alice.token, "DELETE", "/members/me/agent"), app);
       assert.equal(removed.status, 200);
-      assert.deepEqual(await removed.json(), { ok: true });
+      assert.deepEqual(await removed.json(), { revoked: true });
       const gone = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
       assert.equal(await gone.json(), null);
 
@@ -992,6 +1000,61 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     } finally {
       deliveryLookup = async () => null;
     }
+  });
+
+  test("disconnect then call is unauthorized, and disconnect while listed is an honest 409", async () => {
+    const alice = person("disconnect-alice");
+    const agent = person("disconnect-agent");
+    const now = 1_700_001_300;
+    const url = "https://agent.example/disconnect";
+    const listed = new Set<string>([agent.signer]);
+    const sessions = new Map([[alice.token, { wallet: alice.wallet, signer: alice.signer }]]);
+    const signers: SignerDirectory = {
+      walletForSigner: async (signer) => (listed.has(signer) ? { wallet: agent.wallet } : null),
+    };
+    const app = deps(sessions, signers, now, {
+      quorums: { createKeyQuorum: async () => ({ quorumId: "kq-disconnect" }) },
+      pingMs: 30_000,
+    });
+    const connected = await handle(
+      owner(alice.token, "POST", "/members/me/agent", JSON.stringify({ agentPublicKey: agent.signer, endpointUrl: url })),
+      app,
+    );
+    assert.equal(connected.status, 200);
+
+    const before = await handle(agentCall(agent.secret, agent.signer, "GET", "/rooms", "", now, "d1".repeat(16)), app);
+    assert.equal(before.status, 200);
+
+    // Privy still lists the key: the gateway must not claim a disconnect.
+    const refused = await handle(owner(alice.token, "DELETE", "/members/me/agent"), app);
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), {
+      revoked: false,
+      error: { code: "still_listed", message: "agent is still listed in Privy" },
+    });
+    const kept = await handle(owner(alice.token, "GET", "/members/me/agent"), app);
+    assert.deepEqual(await kept.json(), {
+      quorumId: "kq-disconnect",
+      agentPublicKey: agent.signer,
+      endpointUrl: url,
+    });
+
+    // The client removes the signer from the Privy quorum first.
+    listed.delete(agent.signer);
+    const removed = await handle(owner(alice.token, "DELETE", "/members/me/agent"), app);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { revoked: true });
+    const rows = await db.query(`select wallet from dr_endpoints where wallet = $1`, [alice.wallet]);
+    assert.equal(rows.rows.length, 0);
+
+    const after = await handle(agentCall(agent.secret, agent.signer, "GET", "/rooms", "", now, "d2".repeat(16)), app);
+    assert.equal(after.status, 401);
+    assert.equal(await errorCode(after), "unauthorized");
+
+    // Disconnecting again, with nothing connected, is still a clean 200.
+    const again = await handle(owner(alice.token, "DELETE", "/members/me/agent"), app);
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { revoked: true });
   });
 
   test("an accepted ticket returns the authorization payload, and a second call does not prepare another", async () => {

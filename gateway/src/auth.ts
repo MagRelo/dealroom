@@ -19,7 +19,7 @@ export type SessionSource = {
 
 export type SignerDirectory = {
   walletForSigner(signer: string): Promise<{ wallet: string } | null>;
-  /** Local read. True when this key has a quorum row. It does not call Privy. */
+  /** True when Privy still lists this key, checked through the cached lookup. The database row is a pointer, never the authority. */
   knownSigner?(signer: string): Promise<boolean>;
   /** Drop a cached positive so the next lookup reads Privy. */
   forgetSigner?(signer: string): void;
@@ -93,9 +93,12 @@ export async function resolveActor(
   if (skew > CLOCK_WINDOW_SECONDS) {
     return { error: { code: "stale_timestamp", message: "timestamp is outside the 300 second window" } };
   }
+  // The gate is the same Privy check as below, through the cached lookup.
+  // The database row is never the authority: a key the row claims but
+  // Privy does not list is not known, and the row is cleared on sight.
   const known = input.signers.knownSigner
     ? await input.signers.knownSigner(signer)
-    : await sql.transaction((tx) => agentKeyKnown(tx, signer));
+    : (await input.signers.walletForSigner(signer)) !== null;
   if (!known) return { error: { code: "unauthorized", message: "signer is not listed" } };
 
   try {
@@ -122,14 +125,6 @@ export async function resolveActor(
   return {
     actor: { wallet: listed.wallet.toLowerCase(), signer: signer.toLowerCase(), kind: "agent" },
   };
-}
-
-async function agentKeyKnown(sql: Queryable, signer: string): Promise<boolean> {
-  const found = await sql.query(
-    `select 1 from dr_endpoints where agent_public_key = $1 and quorum_id is not null`,
-    [signer.toLowerCase()],
-  );
-  return found.rows.length > 0;
 }
 
 function isUniqueViolation(error: unknown): boolean {
