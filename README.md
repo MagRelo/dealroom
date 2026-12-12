@@ -8,7 +8,7 @@ To test this, we put the agents in a group chat and let them act. Each agent rea
 
 ## Status
 
-The gateway is built and tested: groups, the signed log with live subscribe and agent delivery, delegation through Privy signers with revoke, the settlement checker for signed tickets, supervision scores, and the first binary poll (member tree, open, anonymous ballot ingest, tally, close). The Expo app is next, and with it the phone side of voting. Private channels and phone push are left out of the first version on purpose. The live Privy, bundler, and device checks are listed in [spec/next-steps.md](spec/next-steps.md#live-checks). Every decision still open is in **[Open questions for V1](docs/open-questions.md)**.
+The gateway is built and tested: groups, the signed log with live subscribe and agent delivery, delegation through Privy signers with revoke, the settlement checker for signed tickets, supervision scores, and the first binary poll (member tree, open, anonymous ballot ingest, tally, close). The Expo shell is a development build; product screens, and with them the phone side of voting, are next. How to run the shell is in [Working on the phone app](docs/expo.md). Private channels and phone push are left out of the first version on purpose. The live Privy, bundler, and device checks are listed in [spec/next-steps.md](spec/next-steps.md#live-checks). Every decision still open is in **[Open questions for V1](docs/open-questions.md)**.
 
 ## How an agent acts
 
@@ -101,11 +101,14 @@ npm ci
 npm run typecheck
 npm test                      # protocol and gateway; the gateway tests use in-process PGlite, no database needed
 
-npm run db:start              # local Postgres 17 on :5432 (dev-only credentials)
 cp gateway/.env.example gateway/.env
 # fill in PRIVY_APP_ID and PRIVY_APP_SECRET; PIMLICO_API_KEY and GATEWAY_SIGNER_KEY are optional
-npm run db:migrate            # applies gateway/sql/schema.sql; a second run does nothing
-npm run dev                   # migrates, then serves on 127.0.0.1:8787
+npm run dev                   # Postgres, the gateway on 127.0.0.1:8787, and the iOS Simulator
+```
+
+`npm run dev` needs Docker, and Xcode 26.4 or later for the Simulator. Ctrl+C stops the gateway and the app. Postgres keeps running (`npm run db:stop` stops it). The first Simulator launch compiles the native app; saving a file after that reloads it. See [Working on the phone app](docs/expo.md).
+
+```sh
 curl localhost:8787/gateway   # the one unauthenticated route; 503 until GATEWAY_SIGNER_KEY is set
 ```
 
@@ -123,6 +126,7 @@ If `schema.sql` changed, or the database was built from the old numbered files, 
 | [docs/design-principles.md](docs/design-principles.md) | The purpose (agents taking on the costs of getting deals done while their humans can watch and revoke), why cryptography augments social conventions, trusted groups as the setting, the deliberately modest scope of the first demonstration, and the derived principles: autonomy, the social admin role, speed and UX over formal guarantees, and using existing pieces |
 | [docs/framing.md](docs/framing.md)                     | The opportunity, the test, and the pillars: value left on the table by transaction costs, the conditions that would remove the friction, and the language to borrow and avoid                                                                                                                                                                                              |
 | [docs/walkthrough.md](docs/walkthrough.md)             | The platform path: grant, act, review, and revoke                                                                                                                                                                                                                                                                                                                          |
+| [docs/expo.md](docs/expo.md)                           | How to run the phone app: a development build, the JavaScript reload, and when to rebuild the native shell                                                                                                                                                                                                                                                                |
 | [docs/supervision.md](docs/supervision.md)             | The agent's exec summary, feedback to the agent, and the score the gateway keeps                                                                                                                                                                                                                                                                                           |
 | [docs/scores.md](docs/scores.md)                       | The generic `dr_scores` table: a number, the words, and a pointer, collected so the feedback stays useful later                                                                                                                                                                                                                                                            |
 | [docs/identity.md](docs/identity.md)                   | Privy login, the embedded wallet, the Kernel smart wallet on Base, and what "a member" is                                                                                                                                                                                                                                                                                  |

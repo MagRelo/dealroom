@@ -4,7 +4,7 @@ What is left after the gateway in [architecture.md](architecture.md). This is no
 
 ## Expo app
 
-`app/` has no source yet. Until it exists, the phone is any client that presents a Privy access token and a speaker key. The app is a development build. It does not run in Expo Go.
+`app/` is an Expo SDK 58 development build. The template screens are still in place, and product screens are not built. How to run it is in [Working on the phone app](../docs/expo.md). Until those screens exist, the phone is any client that presents a Privy access token and a speaker key. The app does not run in Expo Go.
 
 - Login is passkey first, with email as the fallback. The phone speaker is a P-256 key in SecureStore, one per install, passed as `X-DR-Signer`.
 - Rooms are `GET /rooms`, a paged catch-up, and the SSE subscribe.

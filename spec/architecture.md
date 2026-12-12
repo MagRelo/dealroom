@@ -1,6 +1,6 @@
 # Architecture
 
-The built system is two packages: `protocol/` and `gateway/`. `app/` is a workspace name and has no source yet. The gateway runs the log, delegation, the settlement checker, scores, and the first poll (member tree, open, ballot ingest, tally, close). Private channels are designed in [docs/](../docs/) and are not built. Design rationale stays in docs/. The HTTP surface is [api.md](api.md).
+The built system is the protocol library, the gateway, and an Expo shell in `app/`. The shell is a development build with the template screens still in place. Product screens are not built. How to run it is in [Working on the phone app](../docs/expo.md). The gateway runs the log, delegation, the settlement checker, scores, and the first poll (member tree, open, ballot ingest, tally, close). Private channels are designed in [docs/](../docs/) and are not built. Design rationale stays in docs/. The HTTP surface is [api.md](api.md).
 
 The wallet is the member. The phone owner and each agent key are speakers on that wallet, and each has its own nonce on the log. The gateway does not store preferences, policies, or limits, and it does not read the supervision score back into an action. It does store a strict-send intent for the one transfer it prepares.
 
@@ -12,7 +12,7 @@ TypeScript. Shared checks sit in a pure library.
 
 - `protocol/` has no I/O. Envelope shape, hash, and `sig` checks, the per-signer chain, the agent request signature, and the Kernel signature wrap used by the ticket fold. It has no agreement or settlement rules.
 - `gateway/` is the HTTP API and Postgres. Groups, the log, subscribe, delivery, the agent endpoint, scores, polls and the member tree, and the strict send. It is the only runtime that writes Postgres. It calls Privy with the app secret and, when `PIMLICO_API_KEY` is set, sponsors the strict-send user operation on Base.
-- `app/` is not built. The phone is any client that presents a Privy access token and a speaker key.
+- `app/` is an Expo development build. The screens are still the template, so the phone is still any client that presents a Privy access token and a speaker key.
 
 ```mermaid
 flowchart TB
