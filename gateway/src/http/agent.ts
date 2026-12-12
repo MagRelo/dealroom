@@ -1,7 +1,7 @@
 /**
  * The member's connected agent: one public key, one quorum, one webhook URL.
  */
-import { type Actor } from "../auth";
+import { type Actor, type SignerDirectory } from "../auth";
 import { type Queryable, type Sql } from "../log";
 import { type QuorumSource } from "../quorum";
 import { defaultAddressLookup, webhookUrl, type AddressLookup } from "../webhook-url";
@@ -70,7 +70,7 @@ export async function connectAgent(
   };
 }
 
-export async function readAgent(sql: Database, actor: Actor): Promise<RouteResult> {
+export async function readAgent(sql: Database, actor: Actor, signers: SignerDirectory): Promise<RouteResult> {
   if (actor.kind !== "owner") return forbidden();
   const result = await sql.query<{ endpoint_url: string; agent_public_key: string; quorum_id: string | null }>(
     `select endpoint_url, agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
@@ -78,13 +78,47 @@ export async function readAgent(sql: Database, actor: Actor): Promise<RouteResul
   );
   const row = result.rows[0];
   if (!row?.endpoint_url) return { status: 200, body: null };
+  // The row is a pointer, not the authority. If Privy no longer lists the
+  // key, the lookup clears the row and this reads as no agent connected.
+  let listed: { wallet: string } | null;
+  try {
+    listed = await signers.walletForSigner(row.agent_public_key);
+  } catch {
+    return { status: 503, body: { error: { code: "unavailable", message: "signer lookup failed" } } };
+  }
+  if (!listed) return { status: 200, body: null };
   return { status: 200, body: { quorumId: row.quorum_id, agentPublicKey: row.agent_public_key, endpointUrl: row.endpoint_url } };
 }
 
-export async function deleteAgent(sql: Database, actor: Actor): Promise<RouteResult> {
+export async function deleteAgent(sql: Database, actor: Actor, signers: SignerDirectory): Promise<RouteResult> {
   if (actor.kind !== "owner") return forbidden();
-  await sql.query(`update dr_endpoints set endpoint_url = null where wallet = $1`, [actor.wallet]);
-  return { status: 200, body: { ok: true } };
+  const found = await sql.query<{ agent_public_key: string; quorum_id: string | null }>(
+    `select agent_public_key, quorum_id from dr_endpoints where wallet = $1`,
+    [actor.wallet],
+  );
+  const row = found.rows[0];
+  if (!row) return { status: 200, body: { revoked: true } };
+  // The owner removes the signer from the Privy quorum first, from the
+  // client. The gateway only verifies: it never claims a disconnect Privy
+  // still contradicts, and it clears the row when Privy agrees it is gone.
+  signers.forgetSigner?.(row.agent_public_key);
+  let listed: { wallet: string } | null;
+  try {
+    listed = await signers.walletForSigner(row.agent_public_key);
+  } catch {
+    return { status: 503, body: { error: { code: "unavailable", message: "signer lookup failed" } } };
+  }
+  if (listed) {
+    return {
+      status: 409,
+      body: {
+        revoked: false,
+        error: { code: "still_listed", message: "agent is still listed in Privy" },
+      },
+    };
+  }
+  await sql.query(`delete from dr_endpoints where wallet = $1`, [actor.wallet]);
+  return { status: 200, body: { revoked: true } };
 }
 
 function forbidden(): RouteResult {

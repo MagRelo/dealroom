@@ -68,8 +68,12 @@ create table dr_nonces (
   primary key (signer, nonce)
 );
 
--- One agent endpoint per member. The URL is where to deliver events. Clearing
--- it leaves the quorum, which is the grant. Privy's signer list is the grant.
+-- One agent endpoint per member. The row is where to deliver events.
+-- Privy's signer list is the grant. A URL left here grants nothing.
+-- Disconnect deletes the row. The owner removes the signer from the Privy
+-- quorum first, from the client; the gateway verifies against Privy and
+-- reports honestly when it is still listed. A row whose signer Privy no
+-- longer lists is stale and is cleared on sight.
 
 create table dr_endpoints (
   wallet           text primary key,

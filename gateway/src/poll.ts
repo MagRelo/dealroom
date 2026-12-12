@@ -685,6 +685,7 @@ export async function removeGroupMember(
     memberWallet: string;
     now: number;
     gateway?: GatewaySigner;
+    forgetSigner?: (signer: string) => void;
   },
 ): Promise<PollResult> {
   const admin = await adminOf(sql, input.groupId);
@@ -692,6 +693,7 @@ export async function removeGroupMember(
   if (admin !== input.wallet) return refuse(403, "forbidden", "admin required");
 
   let removed: PollResult;
+  let agentKey: string | null = null;
   try {
     removed = await sql.transaction(async (tx) => {
       await tx.query(`select pg_advisory_xact_lock(hashtext($1))`, [`tree/${input.groupId}`]);
@@ -713,6 +715,20 @@ export async function removeGroupMember(
           gateway: input.gateway,
         });
       }
+      // Removing the member disconnects their agent too. The row is a
+      // pointer to the Privy quorum, not the authority, and a stale row
+      // must never authorize afterward. The row is per wallet, not per
+      // group, so this disconnects the member's agent everywhere; the
+      // Privy quorum itself is removed client-side, by the member. The
+      // cached answer is dropped after the transaction commits, below.
+      const agent = await tx.query<{ agent_public_key: string }>(
+        `select agent_public_key from dr_endpoints where wallet = $1`,
+        [input.memberWallet],
+      );
+      agentKey = agent.rows[0]?.agent_public_key ?? null;
+      if (agentKey !== null) {
+        await tx.query(`delete from dr_endpoints where wallet = $1`, [input.memberWallet]);
+      }
       await tx.query(`select pg_notify('dr_member', $1)`, [
         JSON.stringify({ wallet: input.memberWallet, groupId: input.groupId }),
       ]);
@@ -721,6 +737,7 @@ export async function removeGroupMember(
   } catch (error) {
     return refuse(500, "internal", error instanceof Error ? error.message : "internal error");
   }
+  if (removed.status === 200 && agentKey !== null) input.forgetSigner?.(agentKey);
   return removed;
 }
 

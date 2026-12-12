@@ -139,8 +139,8 @@ async function dispatch(
   if (route.name === "connect-agent") {
     return replied(await connectAgent(sql, actor, body, deps.quorums, deps.addressLookup));
   }
-  if (route.name === "read-agent") return replied(await readAgent(sql, actor));
-  if (route.name === "delete-agent") return replied(await deleteAgent(sql, actor));
+  if (route.name === "read-agent") return replied(await readAgent(sql, actor, deps.signers));
+  if (route.name === "delete-agent") return replied(await deleteAgent(sql, actor, deps.signers));
   if (route.name === "score") return replied(await recordScore(sql, actor, body, deps.gateway?.signer));
   if (route.name === "scores-summary") return replied(await scoresSummary(sql));
   if (route.name === "open-poll") return openPollRoute(deps, actor, route.groupId, body);
@@ -235,6 +235,7 @@ async function removeMember(deps: HttpDeps, actor: Actor, groupId: string, walle
     memberWallet: wallet,
     now: pollNow(deps),
     ...pollGateway(deps),
+    ...(deps.signers.forgetSigner === undefined ? {} : { forgetSigner: deps.signers.forgetSigner }),
   });
   return json(result.status, result.body);
 }
@@ -406,6 +407,12 @@ function cursor(raw: string | null): number | "bad" {
   return value;
 }
 
+/**
+ * Verify + reconcile + report. The gateway never removes a signer: the
+ * owner removes it from the Privy quorum first, from the client. This call
+ * drops the cached answer, checks Privy (the source of truth), notifies
+ * only when Privy agrees the key is gone, and says plainly when it is not.
+ */
 async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise<Response> {
   if (actor.kind !== "owner") return json(403, { error: { code: "forbidden", message: "owner session required" } });
   let signer: string;
@@ -425,8 +432,13 @@ async function revokeSigner(deps: HttpDeps, actor: Actor, body: string): Promise
   }
   if (!listed) {
     await deps.sql.query(`select pg_notify('dr_revoke', $1)`, [JSON.stringify({ signer })]);
+    return json(200, { revoked: true, signer });
   }
-  return replied(await listRooms(deps.sql, actor));
+  return json(409, {
+    revoked: false,
+    signer,
+    error: { code: "still_listed", message: "signer is still listed in Privy" },
+  });
 }
 
 function replied(result: { status: number; body: unknown }): Response {

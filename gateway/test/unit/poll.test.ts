@@ -664,9 +664,17 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     const { pollId } = await openPoll(appDeps, alice, groupId, now + 3600);
     const proof = await generateProof(carol.vote.identity, before, "yes:1", pollId);
 
+    // Carol has an agent connected. Removing her must clear the agent row
+    // too, so a stale row can never authorize afterward.
+    await db.query(
+      `insert into dr_endpoints (wallet, endpoint_url, agent_public_key, quorum_id) values ($1, $2, $3, $4)`,
+      [carol.wallet, "https://agent.example/carol", carol.signer, "quorum-carol"],
+    );
     const removed = await handle(owner(alice.token, "DELETE", `/groups/${groupId}/members/${carol.checksum}`), appDeps);
     assert.equal(removed.status, 200, JSON.stringify(await removed.clone().json()));
     assert.deepEqual(await body<{ groupId: string; wallet: string }>(removed), { groupId, wallet: carol.wallet });
+    const endpoints = await db.query(`select wallet from dr_endpoints where wallet = $1`, [carol.wallet]);
+    assert.equal(endpoints.rows.length, 0);
 
     const remaining = new Group([alice.vote.identity.commitment, bob.vote.identity.commitment]);
     const tree = await handle(owner(alice.token, "GET", `/groups/${groupId}/tree`), appDeps);

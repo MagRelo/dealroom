@@ -345,13 +345,18 @@ The first call creates a Privy key quorum with that one key and inserts the row.
 
 Owner only.
 
-`200` `{ "quorumId", "agentPublicKey", "endpointUrl" }` when a URL is set. `200` `null` when there is no row or the URL was cleared. `quorumId` may be `null`.
+`200` `{ "quorumId", "agentPublicKey", "endpointUrl" }` when a URL is set and Privy still lists the key. `200` `null` when there is no row, the URL was cleared, or Privy no longer lists the key — in the last case the stale row is cleared. `quorumId` may be `null`.
+
+`503` `unavailable` when the signer lookup fails.
 
 ### `DELETE /members/me/agent`
 
-Owner only. Sets the URL to null. The quorum row and the Privy signer stay.
+Owner only. The owner removes the signer from the Privy quorum first, from the client with the owner's Privy session — the gateway cannot remove it (deleting a key quorum needs authorization signatures from the quorum's own keys, which the gateway does not hold). The gateway verifies against Privy: if Privy still lists the key, the call is `409` `still_listed`, the row stays, and nothing is disconnected; if Privy no longer lists it, the gateway deletes the agent row.
 
-`200` `{ "ok": true }`
+`200` `{ "revoked": true }` — the agent is disconnected, and a later agent call is unauthorized. Calling delete with no agent connected is also `200` `{ "revoked": true }`.
+
+`409` `still_listed` — the signer is still listed in Privy. Remove it from the quorum first and call again.
+`503` `unavailable` — the signer lookup failed; nothing was cleared.
 
 ### Delivery POST
 
@@ -373,11 +378,15 @@ The POST is unsigned. The timeout is 5 seconds. A non-2xx response or a timeout 
 
 ## Revoke
 
+The split is the same as disconnect. Removing a signer from a Privy key quorum happens via the owner's client, with the owner's Privy session — the gateway cannot do it: deleting a key quorum needs authorization signatures from the quorum's own keys, which the gateway does not hold. What the client calls is app-side work to confirm when the app is built; the documented client flows remove all signers on a wallet (`removeSigners` from `useSigners`, or `revokeWallets` from `useDelegatedActions` / `useHeadlessDelegatedActions`), and a per-signer removal is not yet verified for the React Native SDK. The gateway's job is verify, reconcile, and report honestly.
+
 ### `POST /signers/revoke`
 
-Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close. If the key is still listed, nothing is notified. If the lookup fails, the call is 503 `unavailable` and nothing is notified.
+Owner only. Body `{ "signer": "…" }`. This does not remove the signer in Privy. The owner does that first, from the client. The gateway drops the cached answer and checks Privy, the source of truth. If Privy no longer lists the key, the gateway notifies `dr_revoke` and streams for that signer close, and any agent row for that key is cleared. If the key is still listed, nothing is notified and the row stays.
 
-The response is the same body as `GET /rooms`.
+`200` `{ "revoked": true, "signer": "…" }` — Privy no longer lists the key.
+`409` `{ "revoked": false, "signer": "…", "error": { "code": "still_listed", "message": "signer is still listed in Privy" } }` — the key is still listed. Remove it from the quorum first and call again.
+`503` `unavailable` when the signer lookup fails; nothing is notified and nothing is cleared.
 
 `400` `invalid_query` when `signer` is missing.
 
