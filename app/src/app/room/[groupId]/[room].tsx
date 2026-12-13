@@ -1,0 +1,425 @@
+import { usePrivy } from '@privy-io/expo';
+import { type ChainHead, type Envelope } from '@dealroom/protocol/envelope';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { SessionButton } from '@/components/session-button';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { roomLabel } from '@/display';
+import { errorCode, errorMessage, isAbortError, signerOf } from '@/errors';
+import { gatewayFetch, gatewaySubscribe } from '@/gateway';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  describeRow,
+  isPollKind,
+  logRowFromEnvelope,
+  mergeRows,
+  parseMessagePage,
+  roomApiPath,
+  speakerHead,
+  TEXT_MAX,
+  type LogRow,
+} from '@/rooms';
+import { getSpeaker } from '@/speaker';
+import { takeFrames } from '@/sse';
+import { memberAddress } from '@/wallets';
+
+export default function RoomScreen() {
+  const theme = useTheme();
+  const router = useRouter();
+  const { isReady, user, getAccessToken } = usePrivy();
+  const params = useLocalSearchParams<{ groupId: string; room: string }>();
+  const groupId = Array.isArray(params.groupId) ? params.groupId[0] : params.groupId;
+  const room = decodeURIComponent(Array.isArray(params.room) ? (params.room[0] ?? '') : (params.room ?? ''));
+
+  const [rows, setRows] = useState<LogRow[]>([]);
+  const [status, setStatus] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [gatewaySigner, setGatewaySigner] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const userId = user?.id ?? null;
+  const member = user ? memberAddress(user.linked_accounts) : null;
+  const chainRef = useRef<ChainHead>(null);
+
+  const pollRoom = isPollKind(room);
+  const title = roomLabel(room, member);
+
+  useEffect(() => {
+    if (isReady && !userId) router.replace('/');
+  }, [isReady, userId, router]);
+
+  useEffect(() => {
+    if (!isReady || !userId || !groupId || !room) return;
+    const ac = new AbortController();
+    let cancelled = false;
+    setReady(false);
+    setStatus(null);
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          setStatus('No session');
+          return;
+        }
+        const gateway = await gatewayFetch('/gateway', null);
+        if (cancelled) return;
+        setGatewaySigner(gateway.status === 200 ? signerOf(gateway.body) : null);
+        const speaker = await getSpeaker();
+        let after = 0;
+        const collected: LogRow[] = [];
+        while (!cancelled) {
+          const page = await gatewayFetch(
+            `${roomApiPath(groupId, room, 'messages')}?after=${after}&limit=100`,
+            token,
+          );
+          if (cancelled) return;
+          if (page.status === 403 && errorCode(page.body) === 'not_member') {
+            router.back();
+            return;
+          }
+          const parsed = page.status === 200 ? parseMessagePage(page.body) : null;
+          if (!parsed) {
+            setStatus(`${page.status} ${errorCode(page.body) ?? 'unknown'}`);
+            return;
+          }
+          collected.push(...parsed.messages);
+          after = parsed.nextAfter;
+          if (parsed.messages.length < 100) break;
+        }
+        if (cancelled) return;
+        const merged = mergeRows([], collected);
+        chainRef.current = speakerHead(merged, speaker.id);
+        setRows(merged);
+        setReady(true);
+        await holdSubscribe({
+          groupId,
+          room,
+          token,
+          after,
+          signal: ac.signal,
+          cancelled: () => cancelled,
+          signerId: speaker.id,
+          chainRef,
+          setRows,
+          setStatus,
+          leave: () => router.back(),
+        });
+      } catch (cause) {
+        if (cancelled || isAbortError(cause)) return;
+        setStatus(errorMessage(cause));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [isReady, userId, groupId, room, router, getAccessToken]);
+
+  async function onSend() {
+    const nextText = text.trim();
+    if (busy || pollRoom || !member || !groupId || nextText.length === 0 || nextText.length > TEXT_MAX) {
+      return;
+    }
+    setBusy(true);
+    setStatus(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setStatus('No session');
+        return;
+      }
+      const posted = await postChat(groupId, room, member, nextText, chainRef.current, token, rows);
+      if ('error' in posted) {
+        setStatus(posted.error);
+        return;
+      }
+      chainRef.current = {
+        signerSeq: posted.row.envelope.signerSeq,
+        hash: posted.row.hash,
+      };
+      setRows((current) => mergeRows(current, [posted.row]));
+      setText('');
+    } catch (cause) {
+      setStatus(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!groupId || !room) {
+    return (
+      <ThemedView style={styles.container}>
+        <ThemedText>Missing room.</ThemedText>
+      </ThemedView>
+    );
+  }
+
+  return (
+    <ThemedView style={styles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.container}>
+        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+          <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}>
+            <ThemedText type="smallBold">Rooms</ThemedText>
+          </Pressable>
+          <ThemedText type="smallBold" style={styles.heading}>
+            {title}
+          </ThemedText>
+          {!ready && !status ? (
+            <ActivityIndicator color={theme.text} style={styles.centered} />
+          ) : (
+            <FlatList
+              data={rows}
+              keyExtractor={(item) => String(item.seq)}
+              contentContainerStyle={styles.list}
+              renderItem={({ item }) => {
+                const view = describeRow(item, gatewaySigner);
+                return (
+                  <ThemedView type="backgroundElement" style={styles.row}>
+                    <ThemedText type="smallBold">{view.heading}</ThemedText>
+                    {view.body.length > 0 ? <ThemedText>{view.body}</ThemedText> : null}
+                    <ThemedText type="code" themeColor="textSecondary">
+                      seq {item.seq}
+                    </ThemedText>
+                  </ThemedView>
+                );
+              }}
+              ListEmptyComponent={
+                <ThemedText themeColor="textSecondary">No messages yet.</ThemedText>
+              }
+            />
+          )}
+          {status ? (
+            <ThemedText themeColor="textSecondary" style={styles.status}>
+              {status}
+            </ThemedText>
+          ) : null}
+          {pollRoom ? (
+            <ThemedText themeColor="textSecondary" style={styles.status}>
+              The gateway writes this room.
+            </ThemedText>
+          ) : (
+            <View style={styles.composer}>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder="Message"
+                placeholderTextColor={theme.textSecondary}
+                editable={!busy}
+                maxLength={TEXT_MAX}
+                style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+              />
+              <SessionButton
+                label="Send"
+                disabled={busy || !member || text.trim().length === 0}
+                onPress={() => void onSend()}
+              />
+            </View>
+          )}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
+    </ThemedView>
+  );
+}
+
+async function holdSubscribe(input: {
+  groupId: string;
+  room: string;
+  token: string;
+  after: number;
+  signal: AbortSignal;
+  cancelled: () => boolean;
+  signerId: string;
+  chainRef: MutableRefObject<ChainHead>;
+  setRows: Dispatch<SetStateAction<LogRow[]>>;
+  setStatus: Dispatch<SetStateAction<string | null>>;
+  leave: () => void;
+}): Promise<void> {
+  let cursor = input.after;
+  while (!input.signal.aborted && !input.cancelled()) {
+    try {
+      const response = await gatewaySubscribe(roomApiPath(input.groupId, input.room, 'subscribe'), input.token, {
+        after: cursor,
+        signal: input.signal,
+      });
+      if (input.cancelled() || input.signal.aborted) return;
+      if (response.status === 403) {
+        const body: unknown = await response.json();
+        if (errorCode(body) === 'not_member') {
+          input.leave();
+          return;
+        }
+        input.setStatus(`${response.status} ${errorCode(body) ?? 'unknown'}`);
+        return;
+      }
+      if (!response.ok || !response.body) {
+        input.setStatus(`subscribe ${response.status}`);
+        await delay(1000);
+        continue;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!input.signal.aborted && !input.cancelled()) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const taken = takeFrames(buffer);
+        buffer = taken.rest;
+        for (const frame of taken.frames) {
+          if (frame.event === 'removed' || frame.event === 'revoked') {
+            input.leave();
+            return;
+          }
+          if (frame.event !== 'message' || frame.id === null) continue;
+          const seq = Number(frame.id);
+          if (!Number.isInteger(seq)) continue;
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(frame.data);
+          } catch {
+            continue;
+          }
+          const row = logRowFromEnvelope(seq, parsed);
+          if (!row) continue;
+          cursor = Math.max(cursor, seq);
+          input.setRows((current) => {
+            const next = mergeRows(current, [row]);
+            input.chainRef.current = speakerHead(next, input.signerId);
+            return next;
+          });
+        }
+      }
+    } catch (cause) {
+      if (input.cancelled() || isAbortError(cause) || input.signal.aborted) return;
+      input.setStatus(errorMessage(cause));
+    }
+    if (input.signal.aborted || input.cancelled()) return;
+    await delay(1000);
+  }
+}
+
+async function postChat(
+  groupId: string,
+  room: string,
+  wallet: string,
+  text: string,
+  head: ChainHead,
+  token: string,
+  rows: LogRow[],
+): Promise<{ row: LogRow } | { error: string }> {
+  const speaker = await getSpeaker();
+  const path = roomApiPath(groupId, room, 'messages');
+  const first = await postOnce(path, token, speaker.signEnvelope({ groupId, room, wallet, head, body: { kind: 'chat', text } }).envelope);
+  if (!('errorCode' in first)) return first;
+  if (first.errorCode !== 'seq_gap' && first.errorCode !== 'prev_mismatch') {
+    return { error: `${first.status} ${first.errorCode}` };
+  }
+  const page = await gatewayFetch(`${path}?after=0&limit=500`, token);
+  const parsed = page.status === 200 ? parseMessagePage(page.body) : null;
+  const known = parsed ? mergeRows(rows, parsed.messages) : rows;
+  const retryHead = speakerHead(known, speaker.id);
+  const retry = await postOnce(
+    path,
+    token,
+    speaker.signEnvelope({ groupId, room, wallet, head: retryHead, body: { kind: 'chat', text } }).envelope,
+  );
+  if (!('errorCode' in retry)) return retry;
+  return { error: `${retry.status} ${retry.errorCode}` };
+}
+
+async function postOnce(
+  path: string,
+  token: string,
+  envelope: Envelope,
+): Promise<{ row: LogRow } | { status: number; errorCode: string }> {
+  const result = await gatewayFetch(path, token, { method: 'POST', body: JSON.stringify(envelope) });
+  if (result.status === 200 && isPostResult(result.body)) {
+    const row = logRowFromEnvelope(result.body.seq, envelope, result.body.hash);
+    if (row) return { row };
+  }
+  return { status: result.status, errorCode: errorCode(result.body) ?? 'unknown' };
+}
+
+function isPostResult(body: unknown): body is { seq: number; hash: string } {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'seq' in body &&
+    'hash' in body &&
+    typeof body.seq === 'number' &&
+    typeof body.hash === 'string'
+  );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    width: '100%',
+  },
+  centered: {
+    flex: 1,
+  },
+  back: {
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.one,
+  },
+  heading: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: Spacing.two,
+  },
+  list: {
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+    gap: Spacing.two,
+  },
+  row: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  status: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: Spacing.two,
+  },
+  composer: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: Spacing.four,
+    gap: Spacing.two,
+  },
+  input: {
+    borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    fontSize: 16,
+  },
+});

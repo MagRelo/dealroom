@@ -208,23 +208,35 @@ function match(method: string, pathname: string): Route | null {
   }
   const confirm = PATHS.confirm.exec(pathname);
   if (method === "POST" && confirm?.[1] && confirm[2] && confirm[3]) {
-    return { name: "confirm-send", groupId: confirm[1], room: confirm[2], intentId: confirm[3] };
+    return { name: "confirm-send", groupId: confirm[1], room: decodePathRoom(confirm[2]), intentId: confirm[3] };
   }
   const send = PATHS.send.exec(pathname);
-  if (method === "POST" && send?.[1] && send[2]) return { name: "strict-send", groupId: send[1], room: send[2] };
+  if (method === "POST" && send?.[1] && send[2]) {
+    return { name: "strict-send", groupId: send[1], room: decodePathRoom(send[2]) };
+  }
   const room = PATHS.room.exec(pathname);
   if (!room?.[1] || !room[2] || !room[3]) return null;
+  const roomName = decodePathRoom(room[2]);
   if (room[3] === "messages" && method === "POST") {
-    return { name: "post-message", groupId: room[1], room: room[2] };
+    return { name: "post-message", groupId: room[1], room: roomName };
   }
   if (room[3] === "messages" && method === "GET") {
-    return { name: "get-messages", groupId: room[1], room: room[2] };
+    return { name: "get-messages", groupId: room[1], room: roomName };
   }
-  if (room[3] === "head" && method === "GET") return { name: "head", groupId: room[1], room: room[2] };
+  if (room[3] === "head" && method === "GET") return { name: "head", groupId: room[1], room: roomName };
   if (room[3] === "subscribe" && method === "GET") {
-    return { name: "subscribe", groupId: room[1], room: room[2] };
+    return { name: "subscribe", groupId: room[1], room: roomName };
   }
   return null;
+}
+
+/** Node keeps %3A in pathname. Clients encode dm: / poll: colons. */
+function decodePathRoom(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 async function removeMember(deps: HttpDeps, actor: Actor, groupId: string, wallet: string): Promise<Response> {

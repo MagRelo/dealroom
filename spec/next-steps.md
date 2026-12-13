@@ -1,16 +1,16 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session) and [speaker](#2-speaker) are built: Home is email login, this install's P-256 key, and a client that sends the access token and `X-DR-Signer`. Explore is still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), and [rooms](#3-rooms) are built: email login, this install's P-256 key, a stack of rooms / Account / thread, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Rooms](#3-rooms) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Membership](#4-membership) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
-Chunk 3 replaces the template screens. Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
+Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
 ## Chunks
 
 1. [Session](#1-session). Built. Privy login and a client that can call the gateway.
 2. [Speaker](#2-speaker). Built. This install's P-256 key, on every owner call.
-3. [Rooms](#3-rooms). The list, the thread, catch-up, and the live stream.
+3. [Rooms](#3-rooms). Built. The list, the thread, catch-up, and the live stream.
 4. [Membership](#4-membership). Add or remove a wallet, for a group this phone created.
 5. [Grant and revoke](#5-grant-and-revoke). Connect an agent, then remove it.
 6. [Review](#6-review). Score a summary, or one action.
@@ -21,37 +21,37 @@ Chunk 3 replaces the template screens. Leave `npm run reset-project` alone. Inst
 
 Home is email login, then a client that sends the access token. The only method is `useLoginWithEmail`: send a code, then sign in with the code. The screen does not ask for funds, an agent, or contacts. Passkey login is later, if it is needed. See [identity](../docs/identity.md#login).
 
-`@privy-io/expo` and `expo-secure-store` are installed. `app/index.ts` loads Privy's polyfills, then Expo Router. `app/src/privy-config.ts` reads `EXPO_PUBLIC_PRIVY_APP_ID` and `EXPO_PUBLIC_PRIVY_CLIENT_ID` from `app/.env`. `app/src/app/_layout.tsx` wraps the tabs in `PrivyProvider` when both are set. Missing names show `MissingPrivyConfig` and skip the provider. The app secret stays in the gateway's environment. `app/src/gateway.ts` uses `EXPO_PUBLIC_GATEWAY_ORIGIN`, default `http://127.0.0.1:8787`. An owner call sends `Authorization: Bearer` and `X-DR-Signer`. A public call sends neither.
+`@privy-io/expo` and `expo-secure-store` are installed. `app/index.ts` loads Privy's polyfills, then Expo Router. `app/src/privy-config.ts` reads `EXPO_PUBLIC_PRIVY_APP_ID` and `EXPO_PUBLIC_PRIVY_CLIENT_ID` from `app/.env`. `app/src/app/_layout.tsx` wraps the stack in `PrivyProvider` when both are set. Missing names show `MissingPrivyConfig` and skip the provider. The app secret stays in the gateway's environment. `app/src/gateway.ts` uses `EXPO_PUBLIC_GATEWAY_ORIGIN`, default `http://127.0.0.1:8787`. An owner call sends `Authorization: Bearer` and `X-DR-Signer`. A public call sends neither.
 
-The Kernel smart wallet address is the member (`smart_wallet` in `linked_accounts`). The embedded wallet address is the Ethereum embedded wallet. Both come from `app/src/wallets.ts`. Home (`app/src/app/index.tsx`) shows both after login, then `GET /gateway`. A 200 shows the gateway speaker. A 503 with `not_configured` is when `GATEWAY_SIGNER_KEY` is unset.
+The Kernel smart wallet address is the member (`smart_wallet` in `linked_accounts`). The embedded wallet address is the Ethereum embedded wallet. Both come from `app/src/wallets.ts`. Home (`app/src/app/index.tsx`) shows both after login. `GET /gateway` is public: a 200 shows the gateway speaker, a 503 with `not_configured` is when `GATEWAY_SIGNER_KEY` is unset. The speaker id and `GET /rooms` are [speaker](#2-speaker).
 
 **Done.** A simulator session is signed in with email, both addresses are on screen, and `GET /gateway` returns the gateway speaker (or `503` `not_configured` when `GATEWAY_SIGNER_KEY` is unset).
 
 ### 2. Speaker
 
-One P-256 key for this install, private key in SecureStore as `dr.speaker.secret`. The speaker id is the uncompressed public key, `0x04` plus 128 hex characters. A new install is a new speaker and a new chain. The id is not registered anywhere. Every owner call sends it as `X-DR-Signer`. See [decisions](../docs/decisions.md) on the phone speaker key.
+One P-256 key for this install. The private key is 64 lowercase hex characters in SecureStore as `dr.speaker.secret`, `AFTER_FIRST_UNLOCK`. The speaker id is the uncompressed public key, `0x04` plus 128 hex characters. A new install, or a corrupt stored value, is a new speaker and a new chain. The id is not registered anywhere. Every owner call sends it as `X-DR-Signer`. See [decisions](../docs/decisions.md) on the phone speaker key.
 
-`app/` depends on `@dealroom/protocol`. Metro watches `protocol/` and resolves `@dealroom/protocol/envelope`, not the Kernel barrel. `generateSpeakerSecret`, `speakerIdFromSecret`, `signEnvelopeHash`, and `signEnvelope` live in `protocol/src/envelope.ts`. `app/src/speaker.ts` keeps the secret and wraps `signEnvelope`. `gatewayFetch` sends the speaker id only when it has a token.
+`app/` depends on `@dealroom/protocol`. `protocol/package.json` exports `./envelope`. Metro watches `protocol/` in `app/metro.config.js` and resolves `@dealroom/protocol/envelope`, not the Kernel barrel. `generateSpeakerSecret`, `speakerIdFromSecret`, `signEnvelopeHash`, and `signEnvelope` live in `protocol/src/envelope.ts`. `app/src/speaker.ts` is `getSpeaker()`: load or create the secret, derive the id, wrap `signEnvelope`. `gatewayFetch` sends `X-DR-Signer` only when it has a token.
 
-`signEnvelope` builds the next append: `signerSeq` one past `head`, `prevSelf` that hash, or `signerSeq` 1 and `prevSelf` null on the first. `seen` may be empty. `ts` is ISO-8601 UTC. `wallet` is the Kernel address, lowercased. `signer` is this speaker id. `sig` is compact `r || s` over `envelopeHash`, `prehash: false`. The pinned vector is in `protocol/test/envelope.test.ts`.
+`signEnvelope` builds the next append: `signerSeq` one past `head`, `prevSelf` that hash, or `signerSeq` 1 and `prevSelf` null on the first. `seen` may be empty. `ts` is ISO-8601 UTC. `wallet` is the Kernel address, lowercased. `signer` is this speaker id. `sig` is compact `r || s` over `envelopeHash`, `prehash: false`. The pinned vector is `a pinned speaker signs the first envelope and the next` in `protocol/test/envelope.test.ts`.
 
-Home shows this install's speaker id, then `GET /rooms`. A 200 with zero rooms is success.
+Home shows this install's speaker id, public `GET /gateway`, and owner `GET /rooms`. A 200 with zero rooms is success.
 
-**Done.** `GET /rooms` returns 200 with this speaker id on the request. The sign function reproduces a vector from the protocol tests.
+**Done.** A simulator session shows the speaker id, `GET /rooms` returns 200 with this speaker id on the request, and the sign function reproduces the protocol vector.
 
 ### 3. Rooms
 
-This chunk replaces the Home and Explore tabs.
+Built. NativeTabs and Explore are gone. `app/src/app/_layout.tsx` is Privy plus an Expo Router `Stack`: rooms list, Account, thread. Unsigned Home is email login. Signed Home is `GET /rooms`. Account (`app/src/app/account.tsx`) is the session screen (member, embedded, speaker, `GET /gateway`). The thread is `app/src/app/room/[groupId]/[room].tsx`. The `room` path segment is `encodeURIComponent` so `dm:` / `poll:` colons survive; the screen decodes it.
 
-`GET /rooms` is the list: `main`, one `dm:` room per other member, and one `poll:` room per poll. A room with `head: null` is still listed. There is no group-list route. The first control on an empty list is create group (`POST /groups`). Remember each group id this phone created, and that this wallet is its admin. Later launches need that memory; the API does not return it again.
+`GET /rooms` is the list: `main`, one `dm:` room per other member, and one `poll:` room per poll. A room with `head: null` is still listed. There is no group-list route. Create group is `POST /groups` with `{}` (no name field). Each created group id is stored in SecureStore as `dr.admin.groups`, `AFTER_FIRST_UNLOCK`, JSON `{ [wallet]: groupId[] }` (`app/src/admin-groups.ts`). `GET /rooms` does not say who is admin. Pull-to-refresh and refresh on focus. Live “second client sees it” is the thread stream, not the list.
 
-Opening a room pages `GET .../messages` with `after`, then holds `GET .../subscribe` from the last `seq`. Read the stream as events arrive. A client that waits for the body to end never shows a live row. On `removed`, leave the room. Coming back pages forward from the last `seq` and subscribes again. The app has no push. See [open question 10](../docs/open-questions.md#10-phone-push).
+`app/src/gateway.ts` `gatewayFetch` sends `method` and an optional JSON string `body`. `gatewaySubscribe` is not that helper: it uses `import { fetch } from 'expo/fetch'`, `accept: text/event-stream`, and `Last-Event-ID`, then reads `response.body` with a `ReadableStream` reader. `app/src/sse.ts` splits on `\n\n`, ignores `: ping`, treats a missing event as `message` (`id` is log `seq`, `data` is the envelope JSON, no hash), and treats `event: removed` and `event: revoked` as end-of-stream. Room HTTP paths are `/groups/${groupId}/rooms/${encodeURIComponent(room)}/{messages,subscribe}`.
 
-The composer posts `{ "kind": "chat", "text": "…" }` to `main` and to a `dm:` room. Text is at most 2000 characters. A `poll:` room has no composer. Only the gateway appends there.
+Opening a room caches `GET /gateway` for the gateway speaker, pages `GET .../messages?after=` (limit 100) until a short page, merges by `seq`, then holds `GET .../subscribe` from the last `seq`. New `id`s append; duplicates drop. On `removed` or 403 `not_member`, pop back to the list. This speaker's chain head is not `rooms[].head`. Scan loaded rows where `envelope.signer` is this speaker; `head = { signerSeq, hash }` from that row (GET wrapper `hash`, or `envelopeHash` on SSE). None → `head: null` (`signerSeq` 1, `prevSelf` null). Keep the last successful POST `{ signerSeq, hash }`. On 409 `seq_gap` / `prev_mismatch`, rescan and retry once.
 
-Render a row by who signed it. `GET /gateway` is the gateway speaker: `poll-open`, `poll-closed`, `tree-change`, `send-receipt`, and `ballot` are readable rows, not chat this phone wrote. A ballot row does not name a voter. Any other signer shows `body.text` and a fingerprint of `signer` (the first 8 and last 8 hex characters). Verify `sig` with `envelopeSigValid` before showing the row as that speaker's.
+The composer posts a signed `{ kind: "chat", text }` envelope on `main` and `dm:` (`text.length` in 1…2000). `wallet` is the Kernel address. `poll:` has no composer. Before attributing a row, `envelopeHash` + `envelopeSigValid` from `@dealroom/protocol/envelope`. Invalid `sig` is not shown as that speaker. Fingerprint: strip `0x`, first 8 and last 8 hex of `signer`. Gateway speaker rows render by `body.kind`: `poll-open`, `poll-closed`, `tree-change`, `ballot` use `body.text`; `send-receipt` shows ticket/amount/counterparty. A ballot does not name a voter. Any other signer is `body.text` plus the fingerprint.
 
-**Done.** This phone creates a group and posts in `main`. A second client in that group sees the post without a reload. Relaunching the app shows the same history. The template tabs are gone.
+**Done.** This phone creates a group and posts in `main`. A second client in that group sees the post without a reload (open subscribe). Relaunching the app pages the same history. Explore / NativeTabs are gone. Session is Account (and login on the list when unsigned).
 
 ### 4. Membership
 
