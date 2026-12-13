@@ -1,11 +1,11 @@
 /**
- * Envelope hash and speaker checks. No I/O.
+ * Envelope hash, speaker id, and sig. No I/O.
  * The hash is keccak256 of the RFC 8785 canonical envelope with sig removed.
  * sig is a raw P-256 signature of that 32-byte hash by signer.
  */
 import { p256 } from "@noble/curves/p256";
 import canonicalize from "canonicalize";
-import { hexToBytes, isHex, keccak256, toBytes, type Hex } from "viem";
+import { hexToBytes, isHex, keccak256, toBytes, toHex, type Hex } from "viem";
 
 const GROUP_ID = /^grp_[0-9a-f]{16}$/;
 const POLL_ID = /^pol_[0-9a-f]{16}$/;
@@ -35,12 +35,64 @@ export type ChainHead = { signerSeq: number; hash: string } | null;
 
 export type ChainCode = "seq_gap" | "prev_mismatch";
 
+export type SignEnvelopeInput = {
+  groupId: string;
+  room: string;
+  wallet: string;
+  head: ChainHead;
+  seen?: string[];
+  ts?: string;
+  body: EnvelopeBody;
+};
+
+const SIGN = { prehash: false } as const;
+
 export function envelopeHash(envelope: object): Hex {
   const copy: Record<string, unknown> = { ...(envelope as Record<string, unknown>) };
   delete copy.sig;
   const canonical = canonicalize(copy);
   if (canonical === undefined) throw new Error("envelope did not canonicalize");
   return keccak256(toBytes(canonical));
+}
+
+export function generateSpeakerSecret(): Uint8Array {
+  return p256.utils.randomPrivateKey();
+}
+
+/** Uncompressed `0x04` plus 128 lowercase hex characters. */
+export function speakerIdFromSecret(secret: Uint8Array): Hex {
+  return toHex(p256.getPublicKey(secret, false));
+}
+
+/** 64-byte compact `r || s` over the raw envelope hash. */
+export function signEnvelopeHash(hash: Hex, secret: Uint8Array): Hex {
+  return toHex(p256.sign(hexToBytes(hash), secret, SIGN).toBytes("compact"));
+}
+
+/**
+ * First append is signerSeq 1 and prevSelf null. The next is one past head
+ * and prevSelf that hash. ts defaults to now. wallet is lowercased. signer
+ * is this secret's speaker id.
+ */
+export function signEnvelope(
+  input: SignEnvelopeInput,
+  secret: Uint8Array,
+): { envelope: Envelope; hash: Hex } {
+  const envelope: Envelope = {
+    v: 1,
+    groupId: input.groupId,
+    room: input.room,
+    wallet: input.wallet.toLowerCase(),
+    signer: speakerIdFromSecret(secret),
+    signerSeq: input.head ? input.head.signerSeq + 1 : 1,
+    prevSelf: input.head ? input.head.hash.toLowerCase() : null,
+    seen: input.seen ?? [],
+    ts: input.ts ?? new Date().toISOString(),
+    body: input.body,
+  };
+  const hash = envelopeHash(envelope);
+  envelope.sig = signEnvelopeHash(hash, secret);
+  return { envelope, hash };
 }
 
 /** 64-byte r || s over the raw envelope hash. signer is uncompressed 0x04‖x‖y. */

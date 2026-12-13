@@ -1,15 +1,15 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. Home is the email session. Explore is still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session) and [speaker](#2-speaker) are built: Home is email login, this install's P-256 key, and a client that sends the access token and `X-DR-Signer`. Explore is still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Rooms](#3-rooms) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
 Chunk 3 replaces the template screens. Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
 ## Chunks
 
-1. [Session](#1-session). Privy login and a client that can call the gateway.
-2. [Speaker](#2-speaker). This install's P-256 key, on every owner call.
+1. [Session](#1-session). Built. Privy login and a client that can call the gateway.
+2. [Speaker](#2-speaker). Built. This install's P-256 key, on every owner call.
 3. [Rooms](#3-rooms). The list, the thread, catch-up, and the live stream.
 4. [Membership](#4-membership). Add or remove a wallet, for a group this phone created.
 5. [Grant and revoke](#5-grant-and-revoke). Connect an agent, then remove it.
@@ -19,21 +19,23 @@ Chunk 3 replaces the template screens. Leave `npm run reset-project` alone. Inst
 
 ### 1. Session
 
-Privy login, then a client that sends the access token. The only method is email. The screen does not ask for funds, an agent, or contacts. Passkey login is later, if it is needed. See [identity](../docs/identity.md#login).
+Home is email login, then a client that sends the access token. The only method is `useLoginWithEmail`: send a code, then sign in with the code. The screen does not ask for funds, an agent, or contacts. Passkey login is later, if it is needed. See [identity](../docs/identity.md#login).
 
-Install `@privy-io/expo` and `expo-secure-store` with `npx expo install` from `app/`, then `npm install` at the repo root so the lockfile follows, then `npm run dev` so the native app picks them up. The Privy app id is configuration for this build. The app secret stays in the gateway's environment and is not in the app. The gateway origin for the simulator is `http://127.0.0.1:8787`.
+`@privy-io/expo` and `expo-secure-store` are installed. `app/index.ts` loads Privy's polyfills, then Expo Router. `app/src/privy-config.ts` reads `EXPO_PUBLIC_PRIVY_APP_ID` and `EXPO_PUBLIC_PRIVY_CLIENT_ID` from `app/.env`. `app/src/app/_layout.tsx` wraps the tabs in `PrivyProvider` when both are set. Missing names show `MissingPrivyConfig` and skip the provider. The app secret stays in the gateway's environment. `app/src/gateway.ts` uses `EXPO_PUBLIC_GATEWAY_ORIGIN`, default `http://127.0.0.1:8787`. An owner call sends `Authorization: Bearer` and `X-DR-Signer`. A public call sends neither.
 
-The Kernel smart wallet address is the member. The embedded wallet address is what later chunks pass to `addSigners` and `removeSigners`. Show both after login.
+The Kernel smart wallet address is the member (`smart_wallet` in `linked_accounts`). The embedded wallet address is the Ethereum embedded wallet. Both come from `app/src/wallets.ts`. Home (`app/src/app/index.tsx`) shows both after login, then `GET /gateway`. A 200 shows the gateway speaker. A 503 with `not_configured` is when `GATEWAY_SIGNER_KEY` is unset.
 
 **Done.** A simulator session is signed in with email, both addresses are on screen, and `GET /gateway` returns the gateway speaker (or `503` `not_configured` when `GATEWAY_SIGNER_KEY` is unset).
 
 ### 2. Speaker
 
-One P-256 key for this install, private key in SecureStore. The speaker id is the uncompressed public key, `0x04` plus 128 hex characters. A new install is a new speaker and a new chain. The id is not registered anywhere. Every owner call sends it as `X-DR-Signer`. See [decisions](../docs/decisions.md) on the phone speaker key.
+One P-256 key for this install, private key in SecureStore as `dr.speaker.secret`. The speaker id is the uncompressed public key, `0x04` plus 128 hex characters. A new install is a new speaker and a new chain. The id is not registered anywhere. Every owner call sends it as `X-DR-Signer`. See [decisions](../docs/decisions.md) on the phone speaker key.
 
-Signing matches [protocol](../protocol/src/envelope.ts): keccak256 of the RFC 8785 canonical envelope with `sig` removed, then a raw P-256 signature, `prehash: false`, compact `r || s`, 64 bytes. Call `envelopeHash` from `@dealroom/protocol` if Metro loads that package. If a dependency needs Node-only I/O, sign in the app with those same inputs and keep one test vector next to `protocol/test/envelope.test.ts` so the two hashes cannot drift.
+`app/` depends on `@dealroom/protocol`. Metro watches `protocol/` and resolves `@dealroom/protocol/envelope`, not the Kernel barrel. `generateSpeakerSecret`, `speakerIdFromSecret`, `signEnvelopeHash`, and `signEnvelope` live in `protocol/src/envelope.ts`. `app/src/speaker.ts` keeps the secret and wraps `signEnvelope`. `gatewayFetch` sends the speaker id only when it has a token.
 
-The next append for this speaker in a room is `signerSeq` one past that speaker's latest row, and `prevSelf` that row's hash. The first append in that room is `signerSeq` 1 and `prevSelf` null. `seen` may be empty. `ts` is ISO-8601 UTC. `wallet` is the Kernel address. `signer` is this speaker id.
+`signEnvelope` builds the next append: `signerSeq` one past `head`, `prevSelf` that hash, or `signerSeq` 1 and `prevSelf` null on the first. `seen` may be empty. `ts` is ISO-8601 UTC. `wallet` is the Kernel address, lowercased. `signer` is this speaker id. `sig` is compact `r || s` over `envelopeHash`, `prehash: false`. The pinned vector is in `protocol/test/envelope.test.ts`.
+
+Home shows this install's speaker id, then `GET /rooms`. A 200 with zero rooms is success.
 
 **Done.** `GET /rooms` returns 200 with this speaker id on the request. The sign function reproduces a vector from the protocol tests.
 

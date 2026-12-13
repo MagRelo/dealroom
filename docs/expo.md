@@ -2,7 +2,7 @@
 
 How to run `app/` day to day. Checked against [docs.expo.dev](https://docs.expo.dev) on 8 December 2026. The project is Expo SDK 58 (`expo` ~58.1.1) on React Native 0.88.1. The archived note in [prior-art/mobile-release.md](../prior-art/mobile-release.md) starts from Expo Go. This guide does not.
 
-`app/` is the phone client. Home is the email session. Explore is still the template. The Privy app id and client id are public build config in `app/.env`. The speaker key, rooms, and voting are the later chunks in [next steps](../spec/next-steps.md#chunks). An authenticated gateway call still needs a speaker key.
+`app/` is the phone client. Home is the email session and this install's speaker. Explore is still the template. The Privy app id and client id are public build config in `app/.env`. Owner calls send `X-DR-Signer`. Rooms and voting are the later chunks in [next steps](../spec/next-steps.md#chunks).
 
 ## The command
 
@@ -40,11 +40,11 @@ npx expo install <package>
 
 That selects the version SDK 58 ships. The repo is one npm workspace, and the lockfile lives at the root. Run `npm install` from the root when a package.json changes and the lockfile should follow. Do not add a second lockfile under `app/`.
 
-`npx expo-doctor` in `app/` checks that the installed versions match the SDK. [metro.config.js](../app/metro.config.js) sends the `jose` import to its browser build, because Metro otherwise loads the Node build, which the phone cannot run.
+`npx expo-doctor` in `app/` checks that the installed versions match the SDK. [metro.config.js](../app/metro.config.js) sends the `jose` import to its browser build, because Metro otherwise loads the Node build, which the phone cannot run. It also watches `protocol/` so the phone can import `@dealroom/protocol/envelope`.
 
 ## Where the files are
 
-- [index.ts](../app/index.ts) loads Privy's polyfills, then Expo Router. `src/app/` is the route tree. [src/app/_layout.tsx](../app/src/app/_layout.tsx) is the root layout. [src/app/index.tsx](../app/src/app/index.tsx) is the Home tab, the email session. [src/app/explore.tsx](../app/src/app/explore.tsx) is the Explore tab and is still the template. A file added here is a new route. The tabs themselves are declared in [src/components/app-tabs.tsx](../app/src/components/app-tabs.tsx).
+- [index.ts](../app/index.ts) loads Privy's polyfills, then Expo Router. `src/app/` is the route tree. [src/app/_layout.tsx](../app/src/app/_layout.tsx) is the root layout. [src/app/index.tsx](../app/src/app/index.tsx) is the Home tab: the email session, this install's speaker id, and `GET /rooms`. [src/speaker.ts](../app/src/speaker.ts) is the P-256 key in SecureStore. [src/app/explore.tsx](../app/src/app/explore.tsx) is the Explore tab and is still the template. A file added here is a new route. The tabs themselves are declared in [src/components/app-tabs.tsx](../app/src/components/app-tabs.tsx).
 - [app.json](../app/app.json) is the native config Expo reads when it generates the Xcode or Gradle project. The on-device name is DealRoom. The npm package is `@dealroom/app`.
 - `ios/` and `android/` are generated when the native app is compiled (`npm run dev` for iOS, `npm run android` inside `app/` for Android). Both are gitignored. The next compile rewrites them. Edit a generated file only when a library cannot be configured from `app.json`, and at that point the generated project becomes something you keep.
 - [tsconfig.json](../app/tsconfig.json) extends `expo/tsconfig.base`. It does not use the repo's [tsconfig.base.json](../tsconfig.base.json). `npm run typecheck` at the root still covers `protocol/` and `gateway/` only.
@@ -65,4 +65,4 @@ Android is the same loop with `npm run android` from `app/`, once Android Studio
 
 ## Not in this step
 
-The speaker key, Semaphore, rooms, EAS, push, and a store listing. Privy and SecureStore are installed for the email session.
+Semaphore, rooms UI, EAS, push, and a store listing. Privy, SecureStore, and the speaker key are installed.

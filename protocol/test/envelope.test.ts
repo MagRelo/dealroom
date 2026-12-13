@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { p256 } from "@noble/curves/p256";
-import { bytesToHex, hexToBytes, toHex, type Hex } from "viem";
-import { checkChain, checkEnvelopeShape, envelopeHash, envelopeSigValid, isPollRoom, roomParties } from "../src/index";
+import { bytesToHex, hexToBytes } from "viem";
+import {
+  checkChain,
+  checkEnvelopeShape,
+  envelopeHash,
+  envelopeSigValid,
+  generateSpeakerSecret,
+  isPollRoom,
+  roomParties,
+  signEnvelope,
+  signEnvelopeHash,
+  speakerIdFromSecret,
+} from "../src/index";
 
 function base(overrides: Record<string, unknown> = {}) {
   return {
@@ -21,13 +31,8 @@ function base(overrides: Record<string, unknown> = {}) {
 }
 
 function speaker() {
-  const secret = p256.utils.randomPrivateKey();
-  const signer = toHex(p256.getPublicKey(secret, false));
-  return { secret, signer };
-}
-
-function sign(secret: Uint8Array, hash: Hex): Hex {
-  return toHex(p256.sign(hexToBytes(hash), secret, { prehash: false }).toBytes("compact"));
+  const secret = generateSpeakerSecret();
+  return { secret, signer: speakerIdFromSecret(secret) };
 }
 
 test("the envelope hash covers the signer and ignores sig", () => {
@@ -43,7 +48,7 @@ test("a P-256 signature verifies, and a tampered hash does not", () => {
   const { secret, signer } = speaker();
   const envelope = base({ signer });
   const hash = envelopeHash(envelope);
-  const signature = sign(secret, hash);
+  const signature = signEnvelopeHash(hash, secret);
   assert.equal(envelopeSigValid(hash, signature, signer), true);
   const bytes = hexToBytes(hash);
   bytes[31] = (bytes[31] ?? 0) ^ 0xff;
@@ -90,4 +95,47 @@ test("shape accepts a poll room and rejects a malformed one", () => {
   assert.equal(isPollRoom("poll:xyz"), null);
   // A poll room has no member pair: only the gateway writes there.
   assert.equal(roomParties("poll:pol_0123456789abcdef"), null);
+});
+
+test("a pinned speaker signs the first envelope and the next", () => {
+  const secret = hexToBytes(`0x${"11".repeat(32)}`);
+  const signer =
+    "0x040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794";
+  assert.equal(speakerIdFromSecret(secret), signer);
+
+  const fields = {
+    groupId: "grp_0123456789abcdef",
+    room: "main",
+    wallet: `0x${"AB".repeat(20)}`,
+    ts: "2026-12-03T14:00:00.000Z",
+    body: { kind: "chat", text: "hi" },
+  };
+  const first = signEnvelope({ ...fields, head: null, seen: [] }, secret);
+  assert.equal(first.envelope.signer, signer);
+  assert.equal(first.envelope.wallet, `0x${"ab".repeat(20)}`);
+  assert.equal(first.envelope.signerSeq, 1);
+  assert.equal(first.envelope.prevSelf, null);
+  assert.equal(first.hash, "0xbe5f6ab5e55ccb50b0c9beabba5e7ce8b601ca55afabff3bfc834dda590c77bf");
+  assert.equal(
+    first.envelope.sig,
+    "0x487d6d4f5519cfc0bb4a7282e39e885da8adc9354b6e70fb720c2d49c53789fe8bd8a0d313530731fc7d5e20038bca11a5bbcceb6f554bcbfff06e7ddcabaa91",
+  );
+  assert.equal(checkEnvelopeShape(first.envelope).ok, true);
+  assert.equal(envelopeSigValid(first.hash, first.envelope.sig ?? "", signer), true);
+  assert.deepEqual(checkChain(first.envelope, null), { ok: true });
+
+  const next = signEnvelope(
+    { ...fields, head: { signerSeq: 1, hash: first.hash }, seen: [first.hash] },
+    secret,
+  );
+  assert.equal(next.envelope.signerSeq, 2);
+  assert.equal(next.envelope.prevSelf, first.hash);
+  assert.equal(next.hash, "0xf6884c951fb884cc2ac5dbbf9331b6a7d01ef0d58d867ea3aac3623cec9ea52a");
+  assert.equal(
+    next.envelope.sig,
+    "0x0441c88adc5531fd3467039ec1b1ba6c904b02cc7646d2083f38c11c07d1fa58bddbc27c810038f97c7db764e272e4f1dd8ea5a61637ebf03cc02b2fcc4100e9",
+  );
+  assert.equal(checkEnvelopeShape(next.envelope).ok, true);
+  assert.equal(envelopeSigValid(next.hash, next.envelope.sig ?? "", signer), true);
+  assert.deepEqual(checkChain(next.envelope, { signerSeq: 1, hash: first.hash }), { ok: true });
 });

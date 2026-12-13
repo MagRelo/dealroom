@@ -1,3 +1,5 @@
+import { getSpeaker } from '@/speaker';
+
 const DEFAULT_ORIGIN = 'http://127.0.0.1:8787';
 
 export type GatewayResponse = {
@@ -13,12 +15,16 @@ export function gatewayOrigin(): string {
 }
 
 /**
- * GET or other calls against the gateway. Sends the Privy access token when
- * one is present. Does not send X-DR-Signer; that header is the speaker chunk.
+ * GET or other calls against the gateway. An owner call sends the Privy
+ * access token and this install's speaker id. A public call sends neither.
  */
 export async function gatewayFetch(path: string, token: string | null): Promise<GatewayResponse> {
   const headers: Record<string, string> = { accept: 'application/json' };
-  if (token) headers.authorization = `Bearer ${token}`;
+  if (token) {
+    const speaker = await getSpeaker();
+    headers.authorization = `Bearer ${token}`;
+    headers['x-dr-signer'] = speaker.id;
+  }
   const response = await fetch(`${gatewayOrigin()}${path}`, { headers });
   const body: unknown = await response.json();
   return { status: response.status, body };

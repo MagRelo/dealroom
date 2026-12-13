@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@dealroom/protocol": "0.0.0",
     "@expo/ui": "~58.1.0",
     "@privy-io/expo": "^0.81.2",
     "expo": "~58.1.1",

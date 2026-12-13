@@ -16,11 +16,17 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { gatewayFetch, type GatewayResponse } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
+import { getSpeaker } from '@/speaker';
 import { embeddedAddress, memberAddress } from '@/wallets';
 
-type GatewayState =
+type FetchState =
   | { state: 'loading' }
   | { state: 'ready'; result: GatewayResponse }
+  | { state: 'error'; message: string };
+
+type SpeakerState =
+  | { state: 'loading' }
+  | { state: 'ready'; id: string }
   | { state: 'error'; message: string };
 
 function errorMessage(error: unknown): string {
@@ -49,25 +55,45 @@ export default function HomeScreen() {
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [gateway, setGateway] = useState<GatewayState | null>(null);
+  const [speaker, setSpeaker] = useState<SpeakerState | null>(null);
+  const [gateway, setGateway] = useState<FetchState | null>(null);
+  const [rooms, setRooms] = useState<FetchState | null>(null);
 
   const userId = user?.id ?? null;
   const getAccessTokenRef = useRef(getAccessToken);
   getAccessTokenRef.current = getAccessToken;
   useEffect(() => {
     if (!isReady || !userId) {
+      setSpeaker(null);
       setGateway(null);
+      setRooms(null);
       return;
     }
     let cancelled = false;
+    setSpeaker({ state: 'loading' });
     setGateway({ state: 'loading' });
+    setRooms({ state: 'loading' });
+    void getSpeaker()
+      .then((next) => {
+        if (!cancelled) setSpeaker({ state: 'ready', id: next.id });
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setSpeaker({ state: 'error', message: errorMessage(cause) });
+      });
+    void gatewayFetch('/gateway', null)
+      .then((result) => {
+        if (!cancelled) setGateway({ state: 'ready', result });
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setGateway({ state: 'error', message: errorMessage(cause) });
+      });
     void (async () => {
       try {
         const token = await getAccessTokenRef.current();
-        const result = await gatewayFetch('/gateway', token);
-        if (!cancelled) setGateway({ state: 'ready', result });
+        const result = await gatewayFetch('/rooms', token);
+        if (!cancelled) setRooms({ state: 'ready', result });
       } catch (cause) {
-        if (!cancelled) setGateway({ state: 'error', message: errorMessage(cause) });
+        if (!cancelled) setRooms({ state: 'error', message: errorMessage(cause) });
       }
     })();
     return () => {
@@ -139,7 +165,9 @@ export default function HomeScreen() {
               <SignedIn
                 member={member}
                 embedded={embedded}
+                speaker={speaker}
                 gateway={gateway}
+                rooms={rooms}
                 busy={busy}
                 formError={formError}
                 onLogout={() => void onLogout()}
@@ -246,14 +274,18 @@ function SignedOut({
 function SignedIn({
   member,
   embedded,
+  speaker,
   gateway,
+  rooms,
   busy,
   formError,
   onLogout,
 }: {
   member: string | null;
   embedded: string | null;
-  gateway: GatewayState | null;
+  speaker: SpeakerState | null;
+  gateway: FetchState | null;
+  rooms: FetchState | null;
   busy: boolean;
   formError: string | null;
   onLogout: () => void;
@@ -270,7 +302,13 @@ function SignedIn({
         detail="Later chunks pass this address to addSigners and removeSigners."
         value={embedded ?? 'Embedded wallet missing'}
       />
-      <GatewayBlock gateway={gateway} />
+      <AddressBlock
+        title="Speaker"
+        detail="This install's P-256 key. Owner calls send it as X-DR-Signer."
+        value={speakerLine(speaker)}
+      />
+      <StatusBlock title="Gateway" fetchState={gateway} line={gatewayLine} loading="Checking the gateway…" />
+      <StatusBlock title="Rooms" fetchState={rooms} line={roomsLine} loading="Checking rooms…" />
       {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
       <SessionButton label="Log out" disabled={busy} onPress={onLogout} />
     </>
@@ -291,15 +329,25 @@ function AddressBlock({ title, detail, value }: { title: string; detail: string;
   );
 }
 
-function GatewayBlock({ gateway }: { gateway: GatewayState | null }) {
+function StatusBlock({
+  title,
+  fetchState,
+  line,
+  loading,
+}: {
+  title: string;
+  fetchState: FetchState | null;
+  line: (result: GatewayResponse) => string;
+  loading: string;
+}) {
   const theme = useTheme();
-  let body = 'Checking the gateway…';
-  if (gateway?.state === 'error') body = gateway.message;
-  if (gateway?.state === 'ready') body = gatewayLine(gateway.result);
+  let body = loading;
+  if (fetchState?.state === 'error') body = fetchState.message;
+  if (fetchState?.state === 'ready') body = line(fetchState.result);
   return (
     <ThemedView type="backgroundElement" style={styles.block}>
-      <ThemedText type="smallBold">Gateway</ThemedText>
-      {gateway === null || gateway.state === 'loading' ? (
+      <ThemedText type="smallBold">{title}</ThemedText>
+      {fetchState === null || fetchState.state === 'loading' ? (
         <ActivityIndicator color={theme.text} />
       ) : null}
       <ThemedText type="code" selectable>
@@ -309,12 +357,32 @@ function GatewayBlock({ gateway }: { gateway: GatewayState | null }) {
   );
 }
 
+function speakerLine(speaker: SpeakerState | null): string {
+  if (!speaker || speaker.state === 'loading') return 'Loading speaker…';
+  if (speaker.state === 'error') return speaker.message;
+  return speaker.id;
+}
+
 function gatewayLine(result: GatewayResponse): string {
   const signer = signerOf(result.body);
   if (result.status === 200 && signer) return `200\n${signer}`;
   const code = errorCode(result.body);
   if (result.status === 503 && code === 'not_configured') return '503 not_configured';
   return `${result.status} ${code ?? 'unknown'}`;
+}
+
+function roomsLine(result: GatewayResponse): string {
+  const count = roomCount(result.body);
+  if (result.status === 200 && count !== null) {
+    return `200\n${count} ${count === 1 ? 'room' : 'rooms'}`;
+  }
+  const code = errorCode(result.body);
+  return `${result.status} ${code ?? 'unknown'}`;
+}
+
+function roomCount(body: unknown): number | null {
+  if (typeof body !== 'object' || body === null || !('rooms' in body)) return null;
+  return Array.isArray(body.rooms) ? body.rooms.length : null;
 }
 
 function SessionButton({

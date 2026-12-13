@@ -23,11 +23,16 @@ export {
   checkEnvelopeShape,
   envelopeHash,
   envelopeSigValid,
+  generateSpeakerSecret,
   isPollRoom,
   roomParties,
+  signEnvelope,
+  signEnvelopeHash,
+  speakerIdFromSecret,
   type ChainCode,
   type ChainHead,
   type Envelope,
   type EnvelopeBody,
+  type SignEnvelopeInput,
 } from "./envelope";
 export { agentRequestMessage, agentRequestSigValid, sha256Hex, signAgentRequest } from "./agent-request";
