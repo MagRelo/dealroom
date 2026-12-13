@@ -1,98 +1,379 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { usePrivy, useLoginWithEmail } from '@privy-io/expo';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { gatewayFetch, type GatewayResponse } from '@/gateway';
+import { useTheme } from '@/hooks/use-theme';
+import { embeddedAddress, memberAddress } from '@/wallets';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+type GatewayState =
+  | { state: 'loading' }
+  | { state: 'ready'; result: GatewayResponse }
+  | { state: 'error'; message: string };
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) return error.message;
+  return 'The request failed.';
+}
+
+function errorCode(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return null;
+  const error = body.error;
+  if (typeof error !== 'object' || error === null || !('code' in error)) return null;
+  return typeof error.code === 'string' ? error.code : null;
+}
+
+function signerOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('signer' in body)) return null;
+  return typeof body.signer === 'string' ? body.signer : null;
 }
 
 export default function HomeScreen() {
+  const theme = useTheme();
+  const { isReady, user, error, logout, getAccessToken } = usePrivy();
+  const { sendCode, loginWithCode } = useLoginWithEmail();
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [gateway, setGateway] = useState<GatewayState | null>(null);
+
+  const userId = user?.id ?? null;
+  const getAccessTokenRef = useRef(getAccessToken);
+  getAccessTokenRef.current = getAccessToken;
+  useEffect(() => {
+    if (!isReady || !userId) {
+      setGateway(null);
+      return;
+    }
+    let cancelled = false;
+    setGateway({ state: 'loading' });
+    void (async () => {
+      try {
+        const token = await getAccessTokenRef.current();
+        const result = await gatewayFetch('/gateway', token);
+        if (!cancelled) setGateway({ state: 'ready', result });
+      } catch (cause) {
+        if (!cancelled) setGateway({ state: 'error', message: errorMessage(cause) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, userId]);
+
+  async function onSendCode() {
+    const nextEmail = email.trim();
+    if (!nextEmail || busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await sendCode({ email: nextEmail });
+      setEmail(nextEmail);
+      setCodeSent(true);
+    } catch (cause) {
+      setFormError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLogin() {
+    const nextCode = code.trim();
+    if (!nextCode || busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await loginWithCode({ code: nextCode, email: email.trim() });
+    } catch (cause) {
+      setFormError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLogout() {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await logout();
+      setCode('');
+      setCodeSent(false);
+    } catch (cause) {
+      setFormError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const member = user ? memberAddress(user.linked_accounts) : null;
+  const embedded = user ? embeddedAddress(user.linked_accounts) : null;
+
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.container}>
+        <SafeAreaView style={styles.safeArea}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled">
+            <ThemedText type="subtitle">DealRoom</ThemedText>
+            {!isReady ? (
+              <ActivityIndicator color={theme.text} />
+            ) : user ? (
+              <SignedIn
+                member={member}
+                embedded={embedded}
+                gateway={gateway}
+                busy={busy}
+                formError={formError}
+                onLogout={() => void onLogout()}
+              />
+            ) : (
+              <SignedOut
+                email={email}
+                code={code}
+                codeSent={codeSent}
+                busy={busy}
+                formError={formError ?? (error ? errorMessage(error) : null)}
+                onEmail={setEmail}
+                onCode={setCode}
+                onSendCode={() => void onSendCode()}
+                onLogin={() => void onLogin()}
+                onReset={() => {
+                  setCode('');
+                  setCodeSent(false);
+                  setFormError(null);
+                }}
+              />
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </ThemedView>
+  );
+}
+
+function SignedOut({
+  email,
+  code,
+  codeSent,
+  busy,
+  formError,
+  onEmail,
+  onCode,
+  onSendCode,
+  onLogin,
+  onReset,
+}: {
+  email: string;
+  code: string;
+  codeSent: boolean;
+  busy: boolean;
+  formError: string | null;
+  onEmail: (value: string) => void;
+  onCode: (value: string) => void;
+  onSendCode: () => void;
+  onLogin: () => void;
+  onReset: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <>
+      <ThemedText>Sign in with email.</ThemedText>
+      <TextInput
+        value={email}
+        onChangeText={onEmail}
+        placeholder="Email"
+        placeholderTextColor={theme.textSecondary}
+        inputMode="email"
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!busy && !codeSent}
+        style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+      />
+      {codeSent ? (
+        <TextInput
+          value={code}
+          onChangeText={onCode}
+          placeholder="Code"
+          placeholderTextColor={theme.textSecondary}
+          inputMode="numeric"
+          autoCorrect={false}
+          editable={!busy}
+          style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+        />
+      ) : null}
+      {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
+      <SessionButton
+        label={codeSent ? 'Sign in' : 'Send code'}
+        disabled={busy || (codeSent ? code.trim().length === 0 : email.trim().length === 0)}
+        onPress={codeSent ? onLogin : onSendCode}
+      />
+      {codeSent ? (
+        <>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onSendCode}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Send a new code
+            </ThemedText>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onReset}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Use a different email
+            </ThemedText>
+          </Pressable>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function SignedIn({
+  member,
+  embedded,
+  gateway,
+  busy,
+  formError,
+  onLogout,
+}: {
+  member: string | null;
+  embedded: string | null;
+  gateway: GatewayState | null;
+  busy: boolean;
+  formError: string | null;
+  onLogout: () => void;
+}) {
+  return (
+    <>
+      <AddressBlock
+        title="Member"
+        detail="This Kernel smart wallet is the member."
+        value={member ?? 'Kernel address missing'}
+      />
+      <AddressBlock
+        title="Embedded wallet"
+        detail="Later chunks pass this address to addSigners and removeSigners."
+        value={embedded ?? 'Embedded wallet missing'}
+      />
+      <GatewayBlock gateway={gateway} />
+      {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
+      <SessionButton label="Log out" disabled={busy} onPress={onLogout} />
+    </>
+  );
+}
+
+function AddressBlock({ title, detail, value }: { title: string; detail: string; value: string }) {
+  return (
+    <ThemedView type="backgroundElement" style={styles.block}>
+      <ThemedText type="smallBold">{title}</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        {detail}
+      </ThemedText>
+      <ThemedText type="code" selectable>
+        {value}
+      </ThemedText>
+    </ThemedView>
+  );
+}
+
+function GatewayBlock({ gateway }: { gateway: GatewayState | null }) {
+  const theme = useTheme();
+  let body = 'Checking the gateway…';
+  if (gateway?.state === 'error') body = gateway.message;
+  if (gateway?.state === 'ready') body = gatewayLine(gateway.result);
+  return (
+    <ThemedView type="backgroundElement" style={styles.block}>
+      <ThemedText type="smallBold">Gateway</ThemedText>
+      {gateway === null || gateway.state === 'loading' ? (
+        <ActivityIndicator color={theme.text} />
+      ) : null}
+      <ThemedText type="code" selectable>
+        {body}
+      </ThemedText>
+    </ThemedView>
+  );
+}
+
+function gatewayLine(result: GatewayResponse): string {
+  const signer = signerOf(result.body);
+  if (result.status === 200 && signer) return `200\n${signer}`;
+  const code = errorCode(result.body);
+  if (result.status === 503 && code === 'not_configured') return '503 not_configured';
+  return `${result.status} ${code ?? 'unknown'}`;
+}
+
+function SessionButton({
+  label,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        {
+          backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+          opacity: disabled ? 0.5 : 1,
+        },
+      ]}>
+      <ThemedText type="smallBold">{label}</ThemedText>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
     maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    width: '100%',
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
+  content: {
     paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
+    paddingBottom: BottomTabInset + Spacing.four,
+    paddingTop: Spacing.four,
     gap: Spacing.three,
-    alignSelf: 'stretch',
+  },
+  input: {
+    borderRadius: Spacing.two,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+    paddingVertical: Spacing.two,
+    fontSize: 16,
+  },
+  block: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  button: {
+    borderRadius: Spacing.three,
+    paddingVertical: Spacing.three,
+    alignItems: 'center',
   },
 });

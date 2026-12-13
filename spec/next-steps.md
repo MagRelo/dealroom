@@ -1,6 +1,6 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build, and the screens are still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. Home is the email session. Explore is still the template. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
 Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
