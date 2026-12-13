@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddressBlock } from '@/components/address-block';
+import { PageHeader, SectionHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -88,11 +89,13 @@ export default function AccountScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <PageHeader title="Account" />
         <ScrollView contentContainerStyle={styles.content}>
           {!isReady || !user ? (
             <ActivityIndicator color={theme.text} />
           ) : (
             <>
+              <SectionHeader title="Session" />
               <AddressBlock
                 title="Member"
                 detail="This Kernel smart wallet is the member."
@@ -148,7 +151,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: Spacing.four,
     paddingBottom: Spacing.four,
-    paddingTop: Spacing.four,
+    paddingTop: Spacing.two,
     gap: Spacing.three,
   },
 });

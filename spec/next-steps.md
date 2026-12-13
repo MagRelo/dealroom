@@ -1,8 +1,8 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), and [rooms](#3-rooms) are built: email login, this install's P-256 key, a stack of rooms / Account / thread, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), [rooms](#3-rooms), and [membership](#4-membership) are built: email login, this install's P-256 key, rooms and Account on a bottom bar, a live thread, members for a group this wallet admins, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Membership](#4-membership) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Grant and revoke](#5-grant-and-revoke) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
 Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
@@ -11,7 +11,7 @@ Leave `npm run reset-project` alone. Installing a native module, or changing a n
 1. [Session](#1-session). Built. Privy login and a client that can call the gateway.
 2. [Speaker](#2-speaker). Built. This install's P-256 key, on every owner call.
 3. [Rooms](#3-rooms). Built. The list, the thread, catch-up, and the live stream.
-4. [Membership](#4-membership). Add or remove a wallet, for a group this phone created.
+4. [Membership](#4-membership). Built. Add or remove a wallet, for a group this wallet admins.
 5. [Grant and revoke](#5-grant-and-revoke). Connect an agent, then remove it.
 6. [Review](#6-review). Score a summary, or one action.
 7. [Settle](#7-settle). The owner confirms one strict send.
@@ -41,9 +41,9 @@ Home shows this install's speaker id, public `GET /gateway`, and owner `GET /roo
 
 ### 3. Rooms
 
-Built. NativeTabs and Explore are gone. `app/src/app/_layout.tsx` is Privy plus an Expo Router `Stack`: rooms list, Account, thread. Unsigned Home is email login. Signed Home is `GET /rooms`. Account (`app/src/app/account.tsx`) is the session screen (member, embedded, speaker, `GET /gateway`). The thread is `app/src/app/room/[groupId]/[room].tsx`. The `room` path segment is `encodeURIComponent` so `dm:` / `poll:` colons survive; the screen decodes it.
+Built. NativeTabs and Explore are gone. `app/src/app/_layout.tsx` is Privy plus an Expo Router `Stack` with the native header off. Signed-in Rooms and Account sit on a bottom bar (`app/src/components/app-nav.tsx`). The bar is hidden on login, on a thread, and on members (`/group`). Unsigned Home is email login. Signed Home is `GET /rooms`. Account (`app/src/app/account.tsx`) is the session screen (member, embedded, speaker, `GET /gateway`). The thread is `app/src/app/room/[groupId]/[room].tsx`. The `room` path segment is `encodeURIComponent` so `dm:` / `poll:` colons survive; the screen decodes it.
 
-`GET /rooms` is the list: `main`, one `dm:` room per other member, and one `poll:` room per poll. A room with `head: null` is still listed. There is no group-list route. Create group is `POST /groups` with `{}` (no name field). Each created group id is stored in SecureStore as `dr.admin.groups`, `AFTER_FIRST_UNLOCK`, JSON `{ [wallet]: groupId[] }` (`app/src/admin-groups.ts`). `GET /rooms` does not say who is admin. Pull-to-refresh and refresh on focus. Live “second client sees it” is the thread stream, not the list.
+`GET /rooms` is the list: `main`, one `dm:` room per other member, and one `poll:` room per poll. A room with `head: null` is still listed. There is no group-list route. Create group is `POST /groups` with `{}` (no name field). Each room includes `adminWallet` from `dr_groups.admin_wallet`. Who is admin is that field, not SecureStore. Each created group id is still written to SecureStore as `dr.admin.groups` (`app/src/admin-groups.ts`); that write is leftover and is not the Members gate. Pull-to-refresh and refresh on focus. Live “second client sees it” is the thread stream, not the list.
 
 `app/src/gateway.ts` `gatewayFetch` sends `method` and an optional JSON string `body`. `gatewaySubscribe` is not that helper: it uses `import { fetch } from 'expo/fetch'`, `accept: text/event-stream`, and `Last-Event-ID`, then reads `response.body` with a `ReadableStream` reader. `app/src/sse.ts` splits on `\n\n`, ignores `: ping`, treats a missing event as `message` (`id` is log `seq`, `data` is the envelope JSON, no hash), and treats `event: removed` and `event: revoked` as end-of-stream. Room HTTP paths are `/groups/${groupId}/rooms/${encodeURIComponent(room)}/{messages,subscribe}`.
 
@@ -51,13 +51,19 @@ Opening a room caches `GET /gateway` for the gateway speaker, pages `GET .../mes
 
 The composer posts a signed `{ kind: "chat", text }` envelope on `main` and `dm:` (`text.length` in 1…2000). `wallet` is the Kernel address. `poll:` has no composer. Before attributing a row, `envelopeHash` + `envelopeSigValid` from `@dealroom/protocol/envelope`. Invalid `sig` is not shown as that speaker. Fingerprint: strip `0x`, first 8 and last 8 hex of `signer`. Gateway speaker rows render by `body.kind`: `poll-open`, `poll-closed`, `tree-change`, `ballot` use `body.text`; `send-receipt` shows ticket/amount/counterparty. A ballot does not name a voter. Any other signer is `body.text` plus the fingerprint.
 
-**Done.** This phone creates a group and posts in `main`. A second client in that group sees the post without a reload (open subscribe). Relaunching the app pages the same history. Explore / NativeTabs are gone. Session is Account (and login on the list when unsigned).
+**Done.** This phone creates a group and posts in `main`. A second client in that group sees the post without a reload (open subscribe). Relaunching the app pages the same history. Explore / NativeTabs are gone. Session is Account on the bottom bar (and login on the list when unsigned).
 
 ### 4. Membership
 
-For a group this phone created, add a member by pasting a Kernel address (`POST .../members`) and remove one (`DELETE .../members/:wallet`). The address is the smart wallet, not the embedded wallet. No contact import.
+Built. `GET /rooms` includes `adminWallet` (`dr_groups.admin_wallet`) on every room in that group. Members is on `main` rows where that value matches this Kernel address (`app/src/rooms.ts` `isGroupAdmin`). `adminGroupIds` is not consulted. A new install of the same wallet still sees Members.
 
-**Done.** The added wallet's session sees the group in `GET /rooms`. After removal, that session's subscribe ends with `event: removed`, and `GET /rooms` no longer lists the group.
+The screen is `app/src/app/group/[groupId].tsx`. Native header off, same as rooms and thread. In-screen **Rooms** back, plus top safe area. On open, `GET /rooms` and take `members` from the `main` row for this `groupId`. Refresh on focus. If this wallet is not `adminWallet`, pop back.
+
+Each wallet: fingerprint plus the full address, selectable. This wallet has no Remove (the API would still delete `dr_members` and leave `admin_wallet` pointing at a non-member). Other wallets: **Remove** → `DELETE /groups/${groupId}/members/${wallet}` with lowercase `0x` plus 40 hex. Paste plus **Add** → `POST /groups/${groupId}/members` with `{ "wallet" }`. Accept `0x` plus 40 hex (any case), send lowercase so an EIP-55 checksum cannot 400. Duplicate insert is 200; refresh the list. `400` `invalid_query`, `403` `forbidden`, `404` `unknown_group`, `503` `not_configured` stay on screen.
+
+After add/remove, reload rooms on this screen (and the list on focus) so a new `dm:` appears and a removed member disappears. The removed session already leaves an open thread on `event: removed`. The rooms list does not live-update. No contact import. The address is the Kernel smart wallet, not the embedded wallet.
+
+**Done.** Admin pastes the other session’s Kernel address (Account) into Members; that session’s `GET /rooms` lists the group. Remove: that session’s subscribe ends with `event: removed`, and `GET /rooms` no longer lists the group. Non-admin rooms have no Members control. A new install of the same admin wallet still sees Members (`GET /rooms.adminWallet`).
 
 ### 5. Grant and revoke
 

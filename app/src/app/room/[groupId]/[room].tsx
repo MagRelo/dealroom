@@ -7,13 +7,13 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PageHeader, SectionHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -27,7 +27,9 @@ import {
   isPollKind,
   logRowFromEnvelope,
   mergeRows,
+  isGroupAdmin,
   parseMessagePage,
+  parseRooms,
   roomApiPath,
   speakerHead,
   TEXT_MAX,
@@ -51,6 +53,7 @@ export default function RoomScreen() {
   const [busy, setBusy] = useState(false);
   const [gatewaySigner, setGatewaySigner] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [admin, setAdmin] = useState(false);
 
   const userId = user?.id ?? null;
   const member = user ? memberAddress(user.linked_accounts) : null;
@@ -68,6 +71,7 @@ export default function RoomScreen() {
     const ac = new AbortController();
     let cancelled = false;
     setReady(false);
+    setAdmin(false);
     setStatus(null);
     void (async () => {
       try {
@@ -79,6 +83,11 @@ export default function RoomScreen() {
         const gateway = await gatewayFetch('/gateway', null);
         if (cancelled) return;
         setGatewaySigner(gateway.status === 200 ? signerOf(gateway.body) : null);
+        const listed = await gatewayFetch('/rooms', token);
+        if (cancelled) return;
+        const parsed = listed.status === 200 ? parseRooms(listed.body) : null;
+        const match = parsed?.find((item) => item.groupId === groupId);
+        setAdmin(Boolean(match && isGroupAdmin(match.adminWallet, member)));
         const speaker = await getSpeaker();
         let after = 0;
         const collected: LogRow[] = [];
@@ -128,7 +137,7 @@ export default function RoomScreen() {
       cancelled = true;
       ac.abort();
     };
-  }, [isReady, userId, groupId, room, router, getAccessToken]);
+  }, [isReady, userId, member, groupId, room, router, getAccessToken]);
 
   async function onSend() {
     const nextText = text.trim();
@@ -175,12 +184,14 @@ export default function RoomScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}>
-            <ThemedText type="smallBold">Rooms</ThemedText>
-          </Pressable>
-          <ThemedText type="smallBold" style={styles.heading}>
-            {title}
-          </ThemedText>
+          <SessionButton
+            kind="text"
+            label="Rooms"
+            disabled={false}
+            onPress={() => router.back()}
+            style={styles.back}
+          />
+          <PageHeader title={title} detail={admin ? `${groupId} · Admin` : groupId} />
           {!ready && !status ? (
             <ActivityIndicator color={theme.text} style={styles.centered} />
           ) : (
@@ -216,6 +227,7 @@ export default function RoomScreen() {
             </ThemedText>
           ) : (
             <View style={styles.composer}>
+              <SectionHeader title="Message" />
               <TextInput
                 value={text}
                 onChangeText={setText}
@@ -391,10 +403,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.one,
-  },
-  heading: {
-    paddingHorizontal: Spacing.four,
-    paddingBottom: Spacing.two,
   },
   list: {
     paddingHorizontal: Spacing.four,

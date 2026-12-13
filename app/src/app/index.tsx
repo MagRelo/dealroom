@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { rememberAdminGroup } from '@/admin-groups';
+import { PageHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
 import { SignedOut } from '@/components/signed-out';
 import { ThemedText } from '@/components/themed-text';
@@ -22,7 +23,7 @@ import { roomLabel } from '@/display';
 import { errorCode, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
-import { parseCreatedGroup, parseRooms, type RoomListItem } from '@/rooms';
+import { isGroupAdmin, parseCreatedGroup, parseRooms, type RoomListItem } from '@/rooms';
 import { memberAddress } from '@/wallets';
 
 export default function HomeScreen() {
@@ -140,12 +141,14 @@ export default function HomeScreen() {
           {!isReady ? (
             <ActivityIndicator color={theme.text} style={styles.centered} />
           ) : user ? (
-            <ScrollView
-              contentContainerStyle={styles.content}
-              keyboardShouldPersistTaps="handled"
-              refreshControl={
-                <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />
-              }>
+            <>
+              <PageHeader title="Rooms" />
+              <ScrollView
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="handled"
+                refreshControl={
+                  <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />
+                }>
               {roomsError ? <ThemedText themeColor="textSecondary">{roomsError}</ThemedText> : null}
               {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
               {rooms === null && !roomsError ? (
@@ -154,26 +157,38 @@ export default function HomeScreen() {
                 <ThemedText themeColor="textSecondary">No rooms yet. Create a group.</ThemedText>
               ) : (
                 rooms?.map((item) => (
-                  <Pressable
+                  <ThemedView
                     key={`${item.groupId}:${item.room}`}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      router.push(`/room/${item.groupId}/${encodeURIComponent(item.room)}`)
-                    }
-                    style={({ pressed }) => [
-                      styles.block,
-                      {
-                        backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
-                      },
-                    ]}>
-                    <ThemedText type="smallBold">{roomLabel(item.room, member)}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {item.groupId} · {item.kind}
-                    </ThemedText>
-                    <ThemedText type="code">
-                      {item.head ? `seq ${item.head.seq}` : 'empty'}
-                    </ThemedText>
-                  </Pressable>
+                    type="backgroundElement"
+                    style={styles.block}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() =>
+                        router.push(`/room/${item.groupId}/${encodeURIComponent(item.room)}`)
+                      }
+                      style={({ pressed }) => [
+                        { opacity: pressed ? 0.7 : 1, gap: Spacing.one },
+                      ]}>
+                      <ThemedText type="smallBold" themeColor="action">
+                        {roomLabel(item.room, member)}
+                      </ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {item.groupId} · {item.kind}
+                        {isGroupAdmin(item.adminWallet, member) ? ' · Admin' : ''}
+                      </ThemedText>
+                      <ThemedText type="code">
+                        {item.head ? `seq ${item.head.seq}` : 'empty'}
+                      </ThemedText>
+                    </Pressable>
+                    {item.kind === 'group' && isGroupAdmin(item.adminWallet, member) ? (
+                      <SessionButton
+                        kind="text"
+                        label="Members"
+                        disabled={false}
+                        onPress={() => router.push(`/group/${item.groupId}`)}
+                      />
+                    ) : null}
+                  </ThemedView>
                 ))
               )}
               <SessionButton
@@ -184,7 +199,8 @@ export default function HomeScreen() {
               {!member ? (
                 <ThemedText themeColor="textSecondary">Kernel address missing</ThemedText>
               ) : null}
-            </ScrollView>
+              </ScrollView>
+            </>
           ) : (
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               <SignedOut
@@ -227,7 +243,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: Spacing.four,
     paddingBottom: Spacing.four,
-    paddingTop: Spacing.four,
+    paddingTop: Spacing.two,
     gap: Spacing.three,
   },
   block: {

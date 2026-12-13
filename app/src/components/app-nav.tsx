@@ -32,7 +32,7 @@ export function AppNav() {
               styles.item,
               { backgroundColor: pressed ? theme.backgroundSelected : theme.background },
             ]}>
-            <ThemedText type="smallBold" themeColor={active ? 'text' : 'textSecondary'}>
+            <ThemedText type="smallBold" themeColor="action" style={{ opacity: active ? 1 : 0.55 }}>
               {item.label}
             </ThemedText>
           </Pressable>

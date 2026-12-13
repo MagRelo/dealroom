@@ -82,8 +82,12 @@ export async function roomHead(sql: Database, groupId: string, room: string): Pr
 }
 
 export async function listRooms(sql: Database, actor: Actor): Promise<RouteResult> {
-  const groups = await sql.query<{ group_id: string }>(
-    `select group_id from dr_members where wallet = $1 order by group_id`,
+  const groups = await sql.query<{ group_id: string; admin_wallet: string }>(
+    `select m.group_id, g.admin_wallet
+     from dr_members m
+     join dr_groups g on g.group_id = m.group_id
+     where m.wallet = $1
+     order by m.group_id`,
     [actor.wallet],
   );
   const rooms = [];
@@ -114,6 +118,7 @@ export async function listRooms(sql: Database, actor: Actor): Promise<RouteResul
         room: room.room,
         kind: room.kind,
         members: room.members,
+        adminWallet: group.admin_wallet,
         head: await latest(sql, group.group_id, room.room),
       });
     }

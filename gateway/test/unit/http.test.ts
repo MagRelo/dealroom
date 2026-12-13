@@ -270,8 +270,14 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     for (const token of [alice.token, bob.token]) {
       const listed = await handle(owner(token, "GET", "/rooms"), app);
       assert.equal(listed.status, 200);
-      const { rooms } = (await listed.json()) as { rooms: { room: string; head: null }[] };
+      const { rooms } = (await listed.json()) as {
+        rooms: { room: string; head: null; adminWallet: string }[];
+      };
       assert.ok(rooms.some((room) => room.room === "main" && room.head === null));
+      assert.ok(rooms.length > 0 && rooms.every((room) => room.adminWallet === alice.wallet));
+      if (token === bob.token) {
+        assert.ok(rooms.every((room) => room.adminWallet !== bob.wallet));
+      }
     }
 
     const first = await envelope(alice, groupId, 1, null);

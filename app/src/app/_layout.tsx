@@ -31,13 +31,15 @@ export default function RootLayout() {
 function AppShell() {
   const pathname = usePathname();
   const { isReady, user } = usePrivy();
-  const showNav = isReady && Boolean(user) && !pathname.startsWith('/room');
+  const showNav =
+    isReady && Boolean(user) && !pathname.startsWith('/room') && !pathname.startsWith('/group');
 
   return (
     <ThemedView style={{ flex: 1 }}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="account" />
+        <Stack.Screen name="group/[groupId]" />
         <Stack.Screen name="room/[groupId]/[room]" />
       </Stack>
       {showNav ? <AppNav /> : null}

@@ -95,7 +95,7 @@ No credential.
 
 ### `GET /rooms`
 
-Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts.
+Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts. `adminWallet` is `dr_groups.admin_wallet` for that group, on every room in the group.
 
 `200`
 
@@ -107,13 +107,14 @@ Rooms the caller can read. Nothing is inserted for a room. For each group the wa
       "room": "main",
       "kind": "group",
       "members": ["0x…", "0x…"],
+      "adminWallet": "0x…",
       "head": { "seq": 4, "hash": "0x…" }
     }
   ]
 }
 ```
 
-`kind` is `group`, `direct`, or `poll`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`.
+`kind` is `group`, `direct`, or `poll`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`. `adminWallet` is the group admin, lowercase.
 
 ## Groups
 
