@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -7,10 +8,12 @@ export function PageHeader({
   title,
   detail,
   inset = true,
+  below,
 }: {
   title: string;
   detail?: string;
   inset?: boolean;
+  below?: ReactNode;
 }) {
   return (
     <View style={[styles.page, !inset && styles.flush]}>
@@ -20,15 +23,26 @@ export function PageHeader({
           {detail}
         </ThemedText>
       ) : null}
+      {below ?? null}
     </View>
   );
 }
 
-export function SectionHeader({ title }: { title: string }) {
+export function SectionHeader({ title, action }: { title: string; action?: ReactNode }) {
+  if (!action) {
+    return (
+      <ThemedText type="smallBold" themeColor="textSecondary" style={styles.section}>
+        {title}
+      </ThemedText>
+    );
+  }
   return (
-    <ThemedText type="smallBold" themeColor="textSecondary" style={styles.section}>
-      {title}
-    </ThemedText>
+    <View style={styles.sectionRow}>
+      <ThemedText type="smallBold" themeColor="textSecondary">
+        {title}
+      </ThemedText>
+      {action}
+    </View>
   );
 }
 
@@ -45,5 +59,12 @@ const styles = StyleSheet.create({
   },
   section: {
     paddingTop: Spacing.two,
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: Spacing.two,
+    gap: Spacing.two,
   },
 });

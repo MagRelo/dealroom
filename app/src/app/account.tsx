@@ -1,4 +1,4 @@
-import { usePrivy, useSigners, type LinkedAccount } from '@privy-io/expo';
+import { usePrivy, type LinkedAccount } from '@privy-io/expo';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
@@ -28,7 +28,6 @@ export default function AccountScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { isReady, user, logout, getAccessToken } = usePrivy();
-  const { removeSigners } = useSigners();
   const [busy, setBusy] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -117,35 +116,6 @@ export default function AccountScreen() {
     }
   }
 
-  async function onRevoke(record: AgentRecord) {
-    if (busy || !embedded) return;
-    setBusy(true);
-    setStatus(null);
-    try {
-      await removeSigners({ address: embedded });
-      const token = await getAccessToken();
-      const result = await gatewayFetch('/signers/revoke', token, {
-        method: 'POST',
-        body: JSON.stringify({ signer: record.agentPublicKey }),
-      });
-      if (result.status === 409 && errorCode(result.body) === 'still_listed') {
-        setStatus(`${result.status} still_listed`);
-        return;
-      }
-      if (result.status !== 200) {
-        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
-        return;
-      }
-      setAgent(null);
-      setAgentScore(null);
-      await loadAgent();
-    } catch (cause) {
-      setStatus(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -184,7 +154,18 @@ export default function AccountScreen() {
                   />
                 </>
               ) : null}
-              <SectionHeader title="Agents" />
+              <SectionHeader
+                title="Agents"
+                action={
+                  <SessionButton
+                    kind="text"
+                    label="Add"
+                    disabled={false}
+                    onPress={() => router.push('/agent')}
+                    style={styles.headerAction}
+                  />
+                }
+              />
               {!agentLoaded ? (
                 <ActivityIndicator color={theme.text} />
               ) : agent ? (
@@ -202,22 +183,10 @@ export default function AccountScreen() {
                       router.push(`/agents/${encodeURIComponent(agent.agentPublicKey)}`)
                     }
                   />
-                  <SessionButton
-                    kind="text"
-                    label="Revoke"
-                    disabled={busy || !embedded}
-                    onPress={() => void onRevoke(agent)}
-                  />
                 </ThemedView>
               ) : (
                 <ThemedText themeColor="textSecondary">None yet.</ThemedText>
               )}
-              <SessionButton
-                kind="text"
-                label="Add"
-                disabled={false}
-                onPress={() => router.push('/agent')}
-              />
               {!embedded ? (
                 <ThemedText themeColor="textSecondary">Embedded wallet missing</ThemedText>
               ) : null}
@@ -274,5 +243,8 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     padding: Spacing.three,
     gap: Spacing.one,
+  },
+  headerAction: {
+    paddingVertical: 0,
   },
 });

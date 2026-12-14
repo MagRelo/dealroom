@@ -1,4 +1,4 @@
-import { usePrivy } from '@privy-io/expo';
+import { usePrivy, useSigners } from '@privy-io/expo';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
@@ -15,6 +15,7 @@ import { fingerprint } from '@/display';
 import { errorCode, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
+import { embeddedAddress } from '@/wallets';
 import {
   parseScoresSummary,
   scoreAverageLine,
@@ -27,13 +28,16 @@ export default function AgentDetailScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { isReady, user, getAccessToken } = usePrivy();
+  const { removeSigners } = useSigners();
   const params = useLocalSearchParams<{ signer: string }>();
   const signer = decodeURIComponent(Array.isArray(params.signer) ? (params.signer[0] ?? '') : (params.signer ?? ''));
+  const embedded = user ? embeddedAddress(user.linked_accounts) : null;
 
   const [agent, setAgent] = useState<AgentRecord | null>(null);
   const [bucket, setBucket] = useState<ScoreBucket | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (signer.length === 0) {
@@ -94,6 +98,33 @@ export default function AgentDetailScreen() {
     }
   }, [getAccessToken, signer]);
 
+  async function onRevoke(record: AgentRecord) {
+    if (busy || !embedded) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await removeSigners({ address: embedded });
+      const token = await getAccessToken();
+      const result = await gatewayFetch('/signers/revoke', token, {
+        method: 'POST',
+        body: JSON.stringify({ signer: record.agentPublicKey }),
+      });
+      if (result.status === 409 && errorCode(result.body) === 'still_listed') {
+        setStatus(`${result.status} still_listed`);
+        return;
+      }
+      if (result.status !== 200) {
+        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
+        return;
+      }
+      router.back();
+    } catch (cause) {
+      setStatus(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useFocusEffect(
     useCallback(() => {
       if (isReady && !user) {
@@ -139,6 +170,18 @@ export default function AgentDetailScreen() {
               </>
             ) : null}
             {status ? <ThemedText themeColor="textSecondary">{status}</ThemedText> : null}
+            {agent ? (
+              <>
+                {!embedded ? (
+                  <ThemedText themeColor="textSecondary">Embedded wallet missing</ThemedText>
+                ) : null}
+                <SessionButton
+                  label="Revoke"
+                  disabled={busy || !embedded}
+                  onPress={() => void onRevoke(agent)}
+                />
+              </>
+            ) : null}
           </ScrollView>
         )}
       </SafeAreaView>

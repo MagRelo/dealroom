@@ -200,16 +200,22 @@ export default function RoomScreen() {
               disabled={false}
               onPress={() => router.back()}
             />
-            {admin && groupId ? (
-              <SessionButton
-                kind="text"
-                label="Members"
-                disabled={false}
-                onPress={() => router.push(`/group/${groupId}`)}
-              />
-            ) : null}
           </View>
-          <PageHeader title={title} detail={admin ? `${groupId} · Admin` : groupId} />
+          <PageHeader
+            title={title}
+            detail={admin ? `${groupId} · Admin` : groupId}
+            below={
+              admin && groupId ? (
+                <SessionButton
+                  kind="text"
+                  label="Members"
+                  disabled={false}
+                  onPress={() => router.push(`/group/${groupId}`)}
+                  style={styles.members}
+                />
+              ) : null
+            }
+          />
           {!ready && !status ? (
             <ActivityIndicator color={theme.text} style={styles.centered} />
           ) : (
@@ -430,10 +436,13 @@ const styles = StyleSheet.create({
   back: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.one,
+  },
+  members: {
+    paddingVertical: 0,
+    alignSelf: 'flex-start',
   },
   list: {
     paddingHorizontal: Spacing.four,

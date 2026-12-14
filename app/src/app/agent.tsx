@@ -196,7 +196,7 @@ export default function AgentScreen() {
               {connected ? (
                 <>
                   <SectionHeader title="Connected" />
-                  <ThemedText themeColor="textSecondary">Revoke from Account.</ThemedText>
+                  <ThemedText themeColor="textSecondary">Revoke it from the agent detail page.</ThemedText>
                 </>
               ) : shown ? (
                 <>
