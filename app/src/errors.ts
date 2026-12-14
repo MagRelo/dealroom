@@ -10,6 +10,13 @@ export function errorCode(body: unknown): string | null {
   return typeof error.code === 'string' ? error.code : null;
 }
 
+export function errorDetail(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return null;
+  const error = body.error;
+  if (typeof error !== 'object' || error === null || !('message' in error)) return null;
+  return typeof error.message === 'string' && error.message.length > 0 ? error.message : null;
+}
+
 export function signerOf(body: unknown): string | null {
   if (typeof body !== 'object' || body === null || !('signer' in body)) return null;
   return typeof body.signer === 'string' ? body.signer : null;

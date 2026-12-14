@@ -1,25 +1,22 @@
-import { usePrivy } from '@privy-io/expo';
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { usePrivy, useSigners, type LinkedAccount } from '@privy-io/expo';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { parseAgentGet, type AgentRecord } from '@/agent';
 import { AddressBlock } from '@/components/address-block';
 import { PageHeader, SectionHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { errorCode, errorMessage, signerOf } from '@/errors';
-import { gatewayFetch, type GatewayResponse } from '@/gateway';
+import { fingerprint } from '@/display';
+import { errorCode, errorMessage } from '@/errors';
+import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
 import { getSpeaker } from '@/speaker';
 import { embeddedAddress, memberAddress } from '@/wallets';
-
-type FetchState =
-  | { state: 'loading' }
-  | { state: 'ready'; result: GatewayResponse }
-  | { state: 'error'; message: string };
 
 type SpeakerState =
   | { state: 'loading' }
@@ -29,13 +26,19 @@ type SpeakerState =
 export default function AccountScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isReady, user, logout } = usePrivy();
+  const { isReady, user, logout, getAccessToken } = usePrivy();
+  const { removeSigners } = useSigners();
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
   const [speaker, setSpeaker] = useState<SpeakerState | null>(null);
-  const [gateway, setGateway] = useState<FetchState | null>(null);
+  const [agent, setAgent] = useState<AgentRecord | null>(null);
+  const [agentLoaded, setAgentLoaded] = useState(false);
 
   const userId = user?.id ?? null;
+  const member = user ? memberAddress(user.linked_accounts) : null;
+  const embedded = user ? embeddedAddress(user.linked_accounts) : null;
+  const email = user ? emailOf(user.linked_accounts) : null;
 
   useEffect(() => {
     if (isReady && !userId) router.replace('/');
@@ -44,12 +47,10 @@ export default function AccountScreen() {
   useEffect(() => {
     if (!isReady || !userId) {
       setSpeaker(null);
-      setGateway(null);
       return;
     }
     let cancelled = false;
     setSpeaker({ state: 'loading' });
-    setGateway({ state: 'loading' });
     void getSpeaker()
       .then((next) => {
         if (!cancelled) setSpeaker({ state: 'ready', id: next.id });
@@ -57,34 +58,88 @@ export default function AccountScreen() {
       .catch((cause: unknown) => {
         if (!cancelled) setSpeaker({ state: 'error', message: errorMessage(cause) });
       });
-    void gatewayFetch('/gateway', null)
-      .then((result) => {
-        if (!cancelled) setGateway({ state: 'ready', result });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setGateway({ state: 'error', message: errorMessage(cause) });
-      });
     return () => {
       cancelled = true;
     };
   }, [isReady, userId]);
 
+  const loadAgent = useCallback(async () => {
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setStatus('No session');
+        setAgentLoaded(true);
+        return;
+      }
+      const result = await gatewayFetch('/members/me/agent', token);
+      if (result.status !== 200) {
+        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
+        setAgentLoaded(true);
+        return;
+      }
+      const parsed = parseAgentGet(result.body);
+      if (!parsed) {
+        setStatus('Could not read agent.');
+        setAgentLoaded(true);
+        return;
+      }
+      setAgent(parsed.kind === 'connected' ? parsed.record : null);
+      setStatus(null);
+      setAgentLoaded(true);
+    } catch (cause) {
+      setStatus(errorMessage(cause));
+      setAgentLoaded(true);
+    }
+  }, [getAccessToken]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isReady || !userId) return;
+      void loadAgent();
+    }, [isReady, userId, loadAgent]),
+  );
+
   async function onLogout() {
     if (busy) return;
     setBusy(true);
-    setFormError(null);
+    setStatus(null);
     try {
       await logout();
       router.replace('/');
     } catch (cause) {
-      setFormError(errorMessage(cause));
+      setStatus(errorMessage(cause));
     } finally {
       setBusy(false);
     }
   }
 
-  const member = user ? memberAddress(user.linked_accounts) : null;
-  const embedded = user ? embeddedAddress(user.linked_accounts) : null;
+  async function onRevoke(record: AgentRecord) {
+    if (busy || !embedded) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await removeSigners({ address: embedded });
+      const token = await getAccessToken();
+      const result = await gatewayFetch('/signers/revoke', token, {
+        method: 'POST',
+        body: JSON.stringify({ signer: record.agentPublicKey }),
+      });
+      if (result.status === 409 && errorCode(result.body) === 'still_listed') {
+        setStatus(`${result.status} still_listed`);
+        return;
+      }
+      if (result.status !== 200) {
+        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
+        return;
+      }
+      setAgent(null);
+      await loadAgent();
+    } catch (cause) {
+      setStatus(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <ThemedView style={styles.container}>
@@ -95,38 +150,70 @@ export default function AccountScreen() {
             <ActivityIndicator color={theme.text} />
           ) : (
             <>
-              <SectionHeader title="Session" />
-              <AddressBlock
-                title="Member"
-                detail="This Kernel smart wallet is the member."
-                value={member ?? 'Kernel address missing'}
-              />
-              <AddressBlock
-                title="Embedded wallet"
-                detail="addSigners and removeSigners use this address."
-                value={embedded ?? 'Embedded wallet missing'}
-              />
-              <AddressBlock
-                title="Speaker"
-                detail="This install's P-256 key. Owner calls send it as X-DR-Signer."
-                value={speakerLine(speaker)}
-              />
-              <AddressBlock title="Gateway" detail="GET /gateway" value={gatewayLine(gateway)} />
-              <View style={styles.links}>
+              <SectionHeader title="Profile" />
+              <ThemedView type="backgroundElement" style={styles.block}>
+                <ThemedText type="smallBold">{email ?? 'Signed in'}</ThemedText>
                 <SessionButton
                   kind="text"
-                  label="Agent"
+                  label={keysOpen ? 'Hide keys' : 'Keys'}
                   disabled={false}
-                  onPress={() => router.push('/agent')}
+                  onPress={() => setKeysOpen((value) => !value)}
                 />
-                <SessionButton
-                  kind="text"
-                  label="Scores"
-                  disabled={false}
-                  onPress={() => router.push('/scores')}
-                />
-              </View>
-              {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
+              </ThemedView>
+              {keysOpen ? (
+                <>
+                  <AddressBlock
+                    title="Member"
+                    detail="This Kernel smart wallet is the member."
+                    value={member ?? 'Kernel address missing'}
+                  />
+                  <AddressBlock
+                    title="Embedded wallet"
+                    detail="addSigners and removeSigners use this address."
+                    value={embedded ?? 'Embedded wallet missing'}
+                  />
+                  <AddressBlock
+                    title="Speaker"
+                    detail="This install's P-256 key. Owner calls send it as X-DR-Signer."
+                    value={speakerLine(speaker)}
+                  />
+                </>
+              ) : null}
+              <SectionHeader title="Agents" />
+              {!agentLoaded ? (
+                <ActivityIndicator color={theme.text} />
+              ) : agent ? (
+                <ThemedView type="backgroundElement" style={styles.block}>
+                  <ThemedText type="smallBold">{fingerprint(agent.agentPublicKey)}</ThemedText>
+                  <ThemedText type="code" selectable>
+                    {agent.endpointUrl}
+                  </ThemedText>
+                  <SessionButton
+                    kind="text"
+                    label="Revoke"
+                    disabled={busy || !embedded}
+                    onPress={() => void onRevoke(agent)}
+                  />
+                </ThemedView>
+              ) : (
+                <ThemedText themeColor="textSecondary">None yet.</ThemedText>
+              )}
+              <SessionButton
+                kind="text"
+                label="Add"
+                disabled={false}
+                onPress={() => router.push('/agent')}
+              />
+              {!embedded ? (
+                <ThemedText themeColor="textSecondary">Embedded wallet missing</ThemedText>
+              ) : null}
+              <SessionButton
+                kind="text"
+                label="Scores"
+                disabled={false}
+                onPress={() => router.push('/scores')}
+              />
+              {status ? <ThemedText themeColor="textSecondary">{status}</ThemedText> : null}
               <SessionButton label="Log out" disabled={busy} onPress={() => void onLogout()} />
             </>
           )}
@@ -136,20 +223,17 @@ export default function AccountScreen() {
   );
 }
 
+function emailOf(accounts: readonly LinkedAccount[]): string | null {
+  for (const account of accounts) {
+    if (account.type === 'email' && account.address.length > 0) return account.address;
+  }
+  return null;
+}
+
 function speakerLine(speaker: SpeakerState | null): string {
   if (!speaker || speaker.state === 'loading') return 'Loading speaker…';
   if (speaker.state === 'error') return speaker.message;
   return speaker.id;
-}
-
-function gatewayLine(gateway: FetchState | null): string {
-  if (!gateway || gateway.state === 'loading') return 'Checking the gateway…';
-  if (gateway.state === 'error') return gateway.message;
-  const signer = signerOf(gateway.result.body);
-  if (gateway.result.status === 200 && signer) return `200\n${signer}`;
-  const code = errorCode(gateway.result.body);
-  if (gateway.result.status === 503 && code === 'not_configured') return '503 not_configured';
-  return `${gateway.result.status} ${code ?? 'unknown'}`;
 }
 
 const styles = StyleSheet.create({
@@ -168,8 +252,9 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     gap: Spacing.three,
   },
-  links: {
-    flexDirection: 'row',
-    gap: Spacing.three,
+  block: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.one,
   },
 });

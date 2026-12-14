@@ -8,14 +8,20 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   GRANT_STATEMENT,
+  KEY_INSTRUCTION,
+  URL_INSTRUCTION,
+  agentKeyIssue,
+  agentUrlIssue,
   parseAgentGet,
   parseAgentKey,
   parseAgentRecord,
+  parseAgentUrl,
   type AgentRecord,
 } from '@/agent';
 import { AddressBlock } from '@/components/address-block';
@@ -25,7 +31,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { fingerprint } from '@/display';
-import { errorCode, errorMessage } from '@/errors';
+import { errorCode, errorDetail, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
 import { embeddedAddress } from '@/wallets';
@@ -34,7 +40,7 @@ export default function AgentScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { isReady, user, getAccessToken } = usePrivy();
-  const { addSigners, removeSigners } = useSigners();
+  const { addSigners } = useSigners();
 
   const [agent, setAgent] = useState<AgentRecord | null>(null);
   const [pending, setPending] = useState<AgentRecord | null>(null);
@@ -42,6 +48,9 @@ export default function AgentScreen() {
   const [status, setStatus] = useState<string | null>(null);
   const [keyPaste, setKeyPaste] = useState('');
   const [urlPaste, setUrlPaste] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [keyServer, setKeyServer] = useState<string | null>(null);
+  const [urlServer, setUrlServer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pendingRef = useRef<AgentRecord | null>(null);
   pendingRef.current = pending;
@@ -84,11 +93,15 @@ export default function AgentScreen() {
   );
 
   async function onConnect() {
-    const agentPublicKey = parseAgentKey(keyPaste);
-    const endpointUrl = urlPaste.trim();
-    if (busy || !agentPublicKey || endpointUrl.length === 0) return;
-    setBusy(true);
+    if (busy) return;
+    setSubmitted(true);
+    setKeyServer(null);
+    setUrlServer(null);
     setStatus(null);
+    const agentPublicKey = parseAgentKey(keyPaste);
+    const endpointUrl = parseAgentUrl(urlPaste);
+    if (!agentPublicKey || !endpointUrl) return;
+    setBusy(true);
     try {
       const token = await getAccessToken();
       const result = await gatewayFetch('/members/me/agent', token, {
@@ -96,6 +109,15 @@ export default function AgentScreen() {
         body: JSON.stringify({ agentPublicKey, endpointUrl }),
       });
       if (result.status !== 200) {
+        const detail = errorDetail(result.body);
+        if (result.status === 400 && detail?.includes('agentPublicKey')) {
+          setKeyServer(detail);
+          return;
+        }
+        if (result.status === 400 && detail?.includes('endpointUrl')) {
+          setUrlServer(detail);
+          return;
+        }
         setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
         return;
       }
@@ -107,6 +129,7 @@ export default function AgentScreen() {
       setPending(record);
       setKeyPaste('');
       setUrlPaste('');
+      setSubmitted(false);
     } catch (cause) {
       setStatus(errorMessage(cause));
     } finally {
@@ -134,6 +157,7 @@ export default function AgentScreen() {
         setAgent(parsed.record);
         setPending(null);
         setStatus(null);
+        router.back();
         return;
       }
       setStatus(parsed ? 'Agent is not listed yet.' : 'Could not read agent.');
@@ -144,37 +168,12 @@ export default function AgentScreen() {
     }
   }
 
-  async function onRevoke() {
-    if (busy || !agent || !embedded) return;
-    setBusy(true);
-    setStatus(null);
-    try {
-      await removeSigners({ address: embedded });
-      const token = await getAccessToken();
-      const result = await gatewayFetch('/signers/revoke', token, {
-        method: 'POST',
-        body: JSON.stringify({ signer: agent.agentPublicKey }),
-      });
-      if (result.status === 409 && errorCode(result.body) === 'still_listed') {
-        setStatus(`${result.status} still_listed`);
-        return;
-      }
-      if (result.status !== 200) {
-        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
-        return;
-      }
-      setAgent(null);
-      setPending(null);
-      await load();
-    } catch (cause) {
-      setStatus(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const shown = pending ?? agent;
   const connected = agent !== null && pending === null;
+  const keyIssue = agentKeyIssue(keyPaste);
+  const urlIssue = agentUrlIssue(urlPaste);
+  const keyFeedback = (submitted || keyPaste.trim().length > 0 ? keyIssue : null) ?? keyServer;
+  const urlFeedback = (submitted || urlPaste.trim().length > 0 ? urlIssue : null) ?? urlServer;
 
   return (
     <ThemedView style={styles.container}>
@@ -194,9 +193,14 @@ export default function AgentScreen() {
             <ActivityIndicator color={theme.text} style={styles.centered} />
           ) : (
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              {shown ? (
+              {connected ? (
                 <>
-                  <SectionHeader title={connected ? 'Connected' : 'Grant'} />
+                  <SectionHeader title="Connected" />
+                  <ThemedText themeColor="textSecondary">Revoke from Account.</ThemedText>
+                </>
+              ) : shown ? (
+                <>
+                  <SectionHeader title="Grant" />
                   <AddressBlock title="Quorum" detail="Privy key quorum id." value={shown.quorumId ?? 'none'} />
                   <AddressBlock
                     title="Public key"
@@ -205,49 +209,65 @@ export default function AgentScreen() {
                   />
                   <AddressBlock title="Endpoint" detail="Delivery URL." value={shown.endpointUrl} />
                   <ThemedText>{GRANT_STATEMENT}</ThemedText>
-                  {connected ? (
-                    <SessionButton
-                      label="Revoke"
-                      disabled={busy || !embedded}
-                      onPress={() => void onRevoke()}
-                    />
-                  ) : (
-                    <SessionButton
-                      label="Grant"
-                      disabled={busy || !embedded || shown.quorumId === null}
-                      onPress={() => void onGrant()}
-                    />
-                  )}
+                  <SessionButton
+                    label="Grant"
+                    disabled={busy || !embedded || shown.quorumId === null}
+                    onPress={() => void onGrant()}
+                  />
                 </>
               ) : (
                 <>
                   <SectionHeader title="Connect" />
-                  <TextInput
-                    value={keyPaste}
-                    onChangeText={setKeyPaste}
-                    placeholder="Agent public key"
-                    placeholderTextColor={theme.textSecondary}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!busy}
-                    style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
-                  />
-                  <TextInput
-                    value={urlPaste}
-                    onChangeText={setUrlPaste}
-                    placeholder="https endpoint"
-                    placeholderTextColor={theme.textSecondary}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="url"
-                    editable={!busy}
-                    style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
-                  />
-                  <SessionButton
-                    label="Connect"
-                    disabled={busy || parseAgentKey(keyPaste) === null || urlPaste.trim().length === 0}
-                    onPress={() => void onConnect()}
-                  />
+                  <View style={styles.field}>
+                    <ThemedText type="smallBold">Public key</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {KEY_INSTRUCTION}
+                    </ThemedText>
+                    <TextInput
+                      value={keyPaste}
+                      onChangeText={(value) => {
+                        setKeyPaste(value);
+                        setKeyServer(null);
+                      }}
+                      placeholder="0x04…"
+                      placeholderTextColor={theme.textSecondary}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      editable={!busy}
+                      style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+                    />
+                    {keyFeedback ? (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {keyFeedback}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  <View style={styles.field}>
+                    <ThemedText type="smallBold">Endpoint</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {URL_INSTRUCTION}
+                    </ThemedText>
+                    <TextInput
+                      value={urlPaste}
+                      onChangeText={(value) => {
+                        setUrlPaste(value);
+                        setUrlServer(null);
+                      }}
+                      placeholder="https://"
+                      placeholderTextColor={theme.textSecondary}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="url"
+                      editable={!busy}
+                      style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+                    />
+                    {urlFeedback ? (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {urlFeedback}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  <SessionButton label="Connect" disabled={busy} onPress={() => void onConnect()} />
                 </>
               )}
               {!embedded ? (
@@ -285,6 +305,9 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.four,
     paddingTop: Spacing.two,
     gap: Spacing.three,
+  },
+  field: {
+    gap: Spacing.one,
   },
   input: {
     borderRadius: Spacing.two,
