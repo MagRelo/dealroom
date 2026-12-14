@@ -12,7 +12,7 @@ export function memberAddress(accounts: readonly LinkedAccount[]): string | null
 }
 
 /**
- * The embedded Ethereum wallet. Later chunks pass this address to
+ * The embedded Ethereum wallet. Grant and revoke pass this address to
  * addSigners and removeSigners.
  */
 export function embeddedAddress(accounts: readonly LinkedAccount[]): string | null {

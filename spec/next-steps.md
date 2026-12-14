@@ -1,8 +1,8 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), [rooms](#3-rooms), and [membership](#4-membership) are built: email login, this install's P-256 key, rooms and Account on a bottom bar, a live thread, members for a group this wallet admins, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), [rooms](#3-rooms), [membership](#4-membership), and [grant and revoke](#5-grant-and-revoke) are built: email login, this install's P-256 key, rooms and Account on a bottom bar, a live thread, members for a group this wallet admins, connect and revoke one agent, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Grant and revoke](#5-grant-and-revoke) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Review](#6-review) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
 Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
@@ -12,7 +12,7 @@ Leave `npm run reset-project` alone. Installing a native module, or changing a n
 2. [Speaker](#2-speaker). Built. This install's P-256 key, on every owner call.
 3. [Rooms](#3-rooms). Built. The list, the thread, catch-up, and the live stream.
 4. [Membership](#4-membership). Built. Add or remove a wallet, for a group this wallet admins.
-5. [Grant and revoke](#5-grant-and-revoke). Connect an agent, then remove it.
+5. [Grant and revoke](#5-grant-and-revoke). Built. Connect an agent, then remove it.
 6. [Review](#6-review). Score a summary, or one action.
 7. [Settle](#7-settle). The owner confirms one strict send.
 8. [Voting](#8-voting). The identity, the proof, and the ballot.
@@ -67,15 +67,13 @@ After add/remove, reload rooms on this screen (and the list on focus) so a new `
 
 ### 5. Grant and revoke
 
-The human pastes the agent's uncompressed public key and its `https` endpoint. The phone does not generate that key.
+Built. The screen is `app/src/app/agent.tsx`. Account opens it. Native header off; the bottom bar is hidden on `/agent`. In-screen **Account** back. The phone does not generate the agent key.
 
-`POST /members/me/agent` creates the quorum, or writes the URL back onto the existing one. The screen then shows the quorum id, the full public key, the fingerprint (first 8 and last 8 hex characters), the endpoint URL, and a plain statement of what the grant allows: the key can read and post as the member, and it can ask the gateway to submit the strict send, with no policy. The tap calls `addSigners` on the **embedded** wallet, with that quorum id and no policy ids. See [delegation](../docs/delegation.md#how-a-dealroom-agent-gets-access).
+On focus, `GET /members/me/agent`. `200` `null` is the paste form: uncompressed P-256 key (`0x04` plus 128 hex, sent lowercase) and a URL. **Connect** is `POST /members/me/agent`. The 200 body stays on screen as a pending grant: quorum id, full key, fingerprint, URL, and that the key can read and post as the member, and it can ask the gateway to submit the strict send, with no policy. **Grant** calls `addSigners` from `useSigners` on the **embedded** wallet, `{ address, signers: [{ signerId: quorumId, policyIds: [] }] }`. Then `GET` again. Do not `GET` between POST and Grant: an unlisted quorum makes `GET` delete `dr_endpoints`. Leaving before Grant and coming back shows paste again.
 
-`GET /members/me/agent` is the connected state. `null` means no URL, or Privy no longer lists the key.
+`200` with `{ quorumId, agentPublicKey, endpointUrl }` is connected. **Revoke** is `removeSigners({ address })` on the embedded wallet, then `POST /signers/revoke` with `{ "signer": agentPublicKey }`. Not `DELETE /members/me/agent`. `409` `still_listed` stays on screen. `400` `invalid_query`, `409` `conflict`, `503` `not_configured` / `unavailable` stay on screen. See [delegation](../docs/delegation.md#how-a-dealroom-agent-gets-access).
 
-Revoke is `removeSigners({ address })` on the embedded wallet, then `POST /signers/revoke` with the agent public key. The gateway does not remove the signer in Privy. A `409` `still_listed` stays on screen; the signer is still there. See [revoke](api.md#post-signersrevoke).
-
-**Done.** After the grant, a client using that agent key can append. After revoke, `GET /members/me/agent` is `null` and that key's next call is 401.
+**Done.** After the grant, `GET /members/me/agent` is the object. After revoke it is `null`. A later call with that agent key is 401.
 
 ### 6. Review
 
@@ -85,7 +83,7 @@ A summary score is `POST /scores` with `-1`, `0`, or `1`, optional `words` (at m
 
 The phone sends the words only on `POST /scores`. It does not call the agent URL itself. How those words are delivered is [open question 4](../docs/open-questions.md#4-how-feedback-words-reach-the-agent). A separate screen shows `GET /scores/summary` as the gateway returns it, which is global while one group is the demonstration ([open question 3](../docs/open-questions.md#3-who-can-read-the-score-aggregates)). The score does not change the log or the grant.
 
-**Done.** A summary tap and an action tap each move the counts on `GET /scores/summary`. Scoring the same target again adds a count; it does not replace the earlier row.
+**When it's done.** A summary tap and an action tap each move the counts on `GET /scores/summary`. Scoring the same target again adds a count; it does not replace the earlier row.
 
 ### 7. Settle
 
@@ -95,7 +93,7 @@ From a room, the owner can settle a ticket the fold says is Accepted, when this 
 
 The funded round trip is [V-2](#live-checks) and [V-6](#live-checks). Those need the Privy app from [V-1](#live-checks), a bundler key, and a balance. The screen is done when the gateway returns a quote and confirm accepts a signature, or returns the documented refusal. V-2 does not block chunk 8.
 
-**Done.** On an Accepted ticket, the owner sees the counterparty and the stake, signs the quoted bytes, and confirm returns. A Disputed ticket offers no settle action.
+**When it's done.** On an Accepted ticket, the owner sees the counterparty and the stake, signs the quoted bytes, and confirm returns. A Disputed ticket offers no settle action.
 
 ### 8. Voting
 
@@ -109,7 +107,7 @@ Install `SemaphoreReactNative` with `npx expo install` from a path the module su
 
 The tally is `GET .../polls/:pollId`. The admin closes at or after the deadline (`POST .../close`). Who else may close is [open question 6](../docs/open-questions.md#6-who-closes-a-poll-at-its-deadline); this chunk follows the API, which is admin only. The phone does not file an abstain on its own when the member has not voted.
 
-**Done.** A proof made on the phone is accepted at ingest ([V-8](#live-checks)). The voter finds that nullifier in the poll room. The tally on the poll screen matches `GET .../polls/:pollId`.
+**When it's done.** A proof made on the phone is accepted at ingest ([V-8](#live-checks)). The voter finds that nullifier in the poll room. The tally on the poll screen matches `GET .../polls/:pollId`.
 
 ## Not in these chunks
 

@@ -103,7 +103,7 @@ export default function AccountScreen() {
               />
               <AddressBlock
                 title="Embedded wallet"
-                detail="Later chunks pass this address to addSigners and removeSigners."
+                detail="addSigners and removeSigners use this address."
                 value={embedded ?? 'Embedded wallet missing'}
               />
               <AddressBlock
@@ -112,6 +112,12 @@ export default function AccountScreen() {
                 value={speakerLine(speaker)}
               />
               <AddressBlock title="Gateway" detail="GET /gateway" value={gatewayLine(gateway)} />
+              <SessionButton
+                kind="text"
+                label="Agent"
+                disabled={false}
+                onPress={() => router.push('/agent')}
+              />
               {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
               <SessionButton label="Log out" disabled={busy} onPress={() => void onLogout()} />
             </>
