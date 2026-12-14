@@ -12,7 +12,7 @@ TypeScript. Shared checks sit in a pure library.
 
 - `protocol/` has no I/O. Envelope shape, hash, speaker sign, and `sig` checks, the per-signer chain, the agent request signature, and the Kernel signature wrap used by the ticket fold. It has no agreement or settlement rules.
 - `gateway/` is the HTTP API and Postgres. Groups, the log, subscribe, delivery, the agent endpoint, scores, polls and the member tree, and the strict send. It is the only runtime that writes Postgres. It calls Privy with the app secret and, when `PIMLICO_API_KEY` is set, sponsors the strict-send user operation on Base.
-- `app/` is an Expo development build. The stack is rooms, Account, a live thread, members for a group this wallet admins, and connect/revoke for one agent. The Privy app id and client id are public build config. The install's P-256 speaker key is in SecureStore. Owner calls send it as `X-DR-Signer`. `GET /rooms` includes `adminWallet`.
+- `app/` is an Expo development build. The stack is rooms, Account, a live thread, members for a group this wallet admins, connect/revoke for one agent, and scores (action score on a thread envelope, aggregates from Account). The Privy app id and client id are public build config. The install's P-256 speaker key is in SecureStore. Owner calls send it as `X-DR-Signer`. `GET /rooms` includes `adminWallet`.
 
 ```mermaid
 flowchart TB

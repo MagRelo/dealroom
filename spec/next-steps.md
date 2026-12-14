@@ -1,8 +1,8 @@
 # Next steps
 
-The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), [rooms](#3-rooms), [membership](#4-membership), and [grant and revoke](#5-grant-and-revoke) are built: email login, this install's P-256 key, rooms and Account on a bottom bar, a live thread, members for a group this wallet admins, connect and revoke one agent, and a client that sends the access token and `X-DR-Signer`. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
+The phone app, in the order to build it. The gateway in [architecture.md](architecture.md) already runs the log, delegation, scores, the strict send, and the first poll. `app/` is the Expo SDK 58 development build. [Session](#1-session), [speaker](#2-speaker), [rooms](#3-rooms), [membership](#4-membership), [grant and revoke](#5-grant-and-revoke), and [review](#6-review) are built: email login, this install's P-256 key, rooms and Account on a bottom bar, a live thread, members for a group this wallet admins, connect and revoke one agent, a client that sends the access token and `X-DR-Signer`, and action scores plus aggregates. How to run it is in [Working on the phone app](../docs/expo.md). The app does not run in Expo Go.
 
-Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Review](#6-review) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
+Each chunk sits on the one before it. A chunk is done when the simulator does what that chunk names, against the gateway from `npm run dev`. [Settle](#7-settle) is next. Decisions that are still open stay in [open questions](../docs/open-questions.md). Where a chunk has to pick, it follows the suggested default named there.
 
 Leave `npm run reset-project` alone. Installing a native module, or changing a native field in `app.json`, means the next `npm run dev` compiles the iOS app again.
 
@@ -13,7 +13,7 @@ Leave `npm run reset-project` alone. Installing a native module, or changing a n
 3. [Rooms](#3-rooms). Built. The list, the thread, catch-up, and the live stream.
 4. [Membership](#4-membership). Built. Add or remove a wallet, for a group this wallet admins.
 5. [Grant and revoke](#5-grant-and-revoke). Built. Connect an agent, then remove it.
-6. [Review](#6-review). Score a summary, or one action.
+6. [Review](#6-review). Built. Score one action; read `GET /scores/summary`.
 7. [Settle](#7-settle). The owner confirms one strict send.
 8. [Voting](#8-voting). The identity, the proof, and the ballot.
 
@@ -77,13 +77,15 @@ On focus, `GET /members/me/agent`. `200` `null` is the paste form: uncompressed 
 
 ### 6. Review
 
-One envelope, one form. The member scores that envelope as a summary, or scores one action, not both in the same tap. See [supervision](../docs/supervision.md#feedback).
+Built. Score is action-only. There is no exec-summary UI yet, so the phone does not POST `summaryId`. See [supervision](../docs/supervision.md#feedback).
 
-A summary score is `POST /scores` with `-1`, `0`, or `1`, optional `words` (at most 2000 characters), and `summaryId` set to that envelope's hash. An action score sends `signer`, `room`, and `signerSeq` of the envelope being judged, and no `summaryId`. The gateway does not check the citation against the log. A second tap on the same target inserts another row.
+On a thread (`app/src/app/room/[groupId]/[room].tsx`), each verified envelope that is not the gateway speaker gets a thumbs up and **More**. Thumbs up is a quick `+1` with no words. **More** expands `app/src/components/score-form.tsx`: optional words (at most 2000, same as `TEXT_MAX`) and **-1 / 0 / 1**. `POST /scores` sends `{ score, signer, room, signerSeq, words? }` with that envelope's `signer` / `signerSeq` and this thread's `room`. Unverified rows and gateway-speaker rows have no score control (`400` if cited as an action). A second tap on the same target is another POST (another row). The thread status line shows `200` or `${status} ${code}`. The form collapses after a 200.
 
-The phone sends the words only on `POST /scores`. It does not call the agent URL itself. How those words are delivered is [open question 4](../docs/open-questions.md#4-how-feedback-words-reach-the-agent). A separate screen shows `GET /scores/summary` as the gateway returns it, which is global while one group is the demonstration ([open question 3](../docs/open-questions.md#3-who-can-read-the-score-aggregates)). The score does not change the log or the grant.
+Helpers live in `app/src/scores.ts`: `WORDS_MAX`, the POST body, `{ ok: true, id }`, and `GET /scores/summary`. The phone sends the words only on `POST /scores`. It does not call the agent URL itself. How those words are delivered is [open question 4](../docs/open-questions.md#4-how-feedback-words-reach-the-agent). The summary form waits for an exec-summary UI.
 
-**When it's done.** A summary tap and an action tap each move the counts on `GET /scores/summary`. Scoring the same target again adds a count; it does not replace the earlier row.
+The aggregates screen is `app/src/app/scores.tsx`. Account opens it. Native header off; the bottom bar is hidden on `/scores`. In-screen **Account** back. On focus, `GET /scores/summary`. It renders `total`, `average` (or none), `byValue`, `byDay`, and `bySigner` (fingerprint plus the full signer). No charts, no words listing. A bad body is an error, not a fake empty summary. The read is global while one group is the demonstration ([open question 3](../docs/open-questions.md#3-who-can-read-the-score-aggregates)). Refresh on focus. The score does not change the log or the grant.
+
+**Done.** An action tap moves the counts on `GET /scores/summary` (`bySigner` for that envelope's signer). Scoring the same target again adds a count; it does not replace the earlier row.
 
 ### 7. Settle
 

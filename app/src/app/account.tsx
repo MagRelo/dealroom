@@ -1,7 +1,7 @@
 import { usePrivy } from '@privy-io/expo';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddressBlock } from '@/components/address-block';
@@ -112,12 +112,20 @@ export default function AccountScreen() {
                 value={speakerLine(speaker)}
               />
               <AddressBlock title="Gateway" detail="GET /gateway" value={gatewayLine(gateway)} />
-              <SessionButton
-                kind="text"
-                label="Agent"
-                disabled={false}
-                onPress={() => router.push('/agent')}
-              />
+              <View style={styles.links}>
+                <SessionButton
+                  kind="text"
+                  label="Agent"
+                  disabled={false}
+                  onPress={() => router.push('/agent')}
+                />
+                <SessionButton
+                  kind="text"
+                  label="Scores"
+                  disabled={false}
+                  onPress={() => router.push('/scores')}
+                />
+              </View>
               {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
               <SessionButton label="Log out" disabled={busy} onPress={() => void onLogout()} />
             </>
@@ -158,6 +166,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     paddingBottom: Spacing.four,
     paddingTop: Spacing.two,
+    gap: Spacing.three,
+  },
+  links: {
+    flexDirection: 'row',
     gap: Spacing.three,
   },
 });

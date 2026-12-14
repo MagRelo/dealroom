@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PageHeader, SectionHeader } from '@/components/page-header';
+import { ScoreForm } from '@/components/score-form';
 import { SessionButton } from '@/components/session-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -35,6 +36,7 @@ import {
   TEXT_MAX,
   type LogRow,
 } from '@/rooms';
+import { canScoreAction } from '@/scores';
 import { getSpeaker } from '@/speaker';
 import { takeFrames } from '@/sse';
 import { memberAddress } from '@/wallets';
@@ -208,6 +210,16 @@ export default function RoomScreen() {
                     <ThemedText type="code" themeColor="textSecondary">
                       seq {item.seq}
                     </ThemedText>
+                    {canScoreAction(item, gatewaySigner) ? (
+                      <ScoreForm
+                        key={item.hash}
+                        room={room}
+                        row={item}
+                        disabled={busy}
+                        onPosted={() => setStatus('200')}
+                        onError={setStatus}
+                      />
+                    ) : null}
                   </ThemedView>
                 );
               }}

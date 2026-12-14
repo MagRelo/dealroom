@@ -36,7 +36,8 @@ function AppShell() {
     Boolean(user) &&
     !pathname.startsWith('/room') &&
     !pathname.startsWith('/group') &&
-    !pathname.startsWith('/agent');
+    !pathname.startsWith('/agent') &&
+    !pathname.startsWith('/scores');
 
   return (
     <ThemedView style={{ flex: 1 }}>
@@ -44,6 +45,7 @@ function AppShell() {
         <Stack.Screen name="index" />
         <Stack.Screen name="account" />
         <Stack.Screen name="agent" />
+        <Stack.Screen name="scores" />
         <Stack.Screen name="group/[groupId]" />
         <Stack.Screen name="room/[groupId]/[room]" />
       </Stack>
