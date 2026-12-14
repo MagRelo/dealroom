@@ -15,12 +15,29 @@ export type ScoresSummary = ScoreBucket & {
   bySigner: Array<ScoreBucket & { signer: string }>;
 };
 
-export function canScoreAction(row: LogRow, gatewaySigner: string | null): boolean {
-  if (!row.verified) return false;
-  if (gatewaySigner && row.envelope.signer.toLowerCase() === gatewaySigner.toLowerCase()) {
-    return false;
-  }
-  return true;
+/** True for a verified action this member's agent took with the member wallet. */
+export function canScoreAction(row: LogRow, agentSigner: string | null, member: string | null): boolean {
+  if (!row.verified || !agentSigner || !member) return false;
+  const wallet = row.envelope.wallet;
+  if (!wallet || wallet.toLowerCase() !== member.toLowerCase()) return false;
+  return row.envelope.signer.toLowerCase() === agentSigner.toLowerCase();
+}
+
+export function scoreForSigner(summary: ScoresSummary, signer: string): ScoreBucket | null {
+  const key = signer.toLowerCase();
+  return summary.bySigner.find((row) => row.signer.toLowerCase() === key) ?? null;
+}
+
+export function scoreAverageLine(bucket: ScoreBucket): string {
+  return bucket.average === null ? 'average none' : `average ${bucket.average}`;
+}
+
+export function scoreCountsLine(bucket: ScoreBucket): string {
+  return `total ${bucket.total} · -1 ${bucket.byValue['-1']} · 0 ${bucket.byValue['0']} · 1 ${bucket.byValue['1']}`;
+}
+
+export function scoreSummaryLine(bucket: ScoreBucket): string {
+  return `${scoreAverageLine(bucket)} · total ${bucket.total}`;
 }
 
 export function actionScoreBody(input: {

@@ -1,9 +1,10 @@
 import { usePrivy } from '@privy-io/expo';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { parseAgentGet, type AgentRecord } from '@/agent';
 import { AddressBlock } from '@/components/address-block';
 import { PageHeader, SectionHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
@@ -14,17 +15,32 @@ import { fingerprint } from '@/display';
 import { errorCode, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
-import { parseScoresSummary, type ScoreBucket, type ScoresSummary } from '@/scores';
+import {
+  parseScoresSummary,
+  scoreAverageLine,
+  scoreCountsLine,
+  scoreForSigner,
+  type ScoreBucket,
+} from '@/scores';
 
-export default function ScoresScreen() {
+export default function AgentDetailScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { isReady, user, getAccessToken } = usePrivy();
-  const [summary, setSummary] = useState<ScoresSummary | null>(null);
+  const params = useLocalSearchParams<{ signer: string }>();
+  const signer = decodeURIComponent(Array.isArray(params.signer) ? (params.signer[0] ?? '') : (params.signer ?? ''));
+
+  const [agent, setAgent] = useState<AgentRecord | null>(null);
+  const [bucket, setBucket] = useState<ScoreBucket | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
+    if (signer.length === 0) {
+      setStatus('Missing agent.');
+      setLoaded(true);
+      return;
+    }
     try {
       const token = await getAccessToken();
       if (!token) {
@@ -32,26 +48,51 @@ export default function ScoresScreen() {
         setLoaded(true);
         return;
       }
-      const result = await gatewayFetch('/scores/summary', token);
-      if (result.status !== 200) {
-        setStatus(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
+      const agentPage = await gatewayFetch('/members/me/agent', token);
+      if (agentPage.status !== 200) {
+        setStatus(`${agentPage.status} ${errorCode(agentPage.body) ?? 'unknown'}`);
         setLoaded(true);
         return;
       }
-      const parsed = parseScoresSummary(result.body);
+      const parsed = parseAgentGet(agentPage.body);
       if (!parsed) {
+        setStatus('Could not read agent.');
+        setLoaded(true);
+        return;
+      }
+      const connected = parsed.kind === 'connected' ? parsed.record : null;
+      if (!connected || connected.agentPublicKey.toLowerCase() !== signer.toLowerCase()) {
+        setAgent(null);
+        setBucket(null);
+        setStatus('This key is not your agent.');
+        setLoaded(true);
+        return;
+      }
+      const scores = await gatewayFetch('/scores/summary', token);
+      if (scores.status !== 200) {
+        setAgent(connected);
+        setBucket(null);
+        setStatus(`${scores.status} ${errorCode(scores.body) ?? 'unknown'}`);
+        setLoaded(true);
+        return;
+      }
+      const summary = parseScoresSummary(scores.body);
+      if (!summary) {
+        setAgent(connected);
+        setBucket(null);
         setStatus('Could not read scores.');
         setLoaded(true);
         return;
       }
-      setSummary(parsed);
+      setAgent(connected);
+      setBucket(scoreForSigner(summary, connected.agentPublicKey));
       setStatus(null);
       setLoaded(true);
     } catch (cause) {
       setStatus(errorMessage(cause));
       setLoaded(true);
     }
-  }, [getAccessToken]);
+  }, [getAccessToken, signer]);
 
   useFocusEffect(
     useCallback(() => {
@@ -63,6 +104,8 @@ export default function ScoresScreen() {
     }, [isReady, user, load, router]),
   );
 
+  const scored = bucket && bucket.total > 0 ? bucket : null;
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -73,33 +116,26 @@ export default function ScoresScreen() {
           onPress={() => router.back()}
           style={styles.back}
         />
-        <PageHeader title="Scores" />
+        <PageHeader title={signer.length > 0 ? fingerprint(signer) : 'Agent'} detail="Agent" />
         {!loaded && !status ? (
           <ActivityIndicator color={theme.text} style={styles.centered} />
         ) : (
           <ScrollView contentContainerStyle={styles.content}>
-            {summary ? (
+            {agent ? (
               <>
-                <SectionHeader title="All" />
-                <AddressBlock title="Total" detail={averageLine(summary)} value={countsLine(summary)} />
-                {summary.byDay.length > 0 ? <SectionHeader title="By day" /> : null}
-                {summary.byDay.map((row) => (
-                  <AddressBlock
-                    key={`${row.day}:${row.targetType}`}
-                    title={`${row.day} · ${row.targetType}`}
-                    detail={averageLine(row)}
-                    value={countsLine(row)}
-                  />
-                ))}
-                {summary.bySigner.length > 0 ? <SectionHeader title="By signer" /> : null}
-                {summary.bySigner.map((row) => (
-                  <AddressBlock
-                    key={row.signer}
-                    title={fingerprint(row.signer)}
-                    detail={averageLine(row)}
-                    value={`${row.signer}\n${countsLine(row)}`}
-                  />
-                ))}
+                <SectionHeader title="Agent" />
+                <AddressBlock title="Endpoint" detail="Where this agent is called." value={agent.endpointUrl} />
+                <AddressBlock
+                  title="Key"
+                  detail="This signer is the agent acting with your wallet."
+                  value={agent.agentPublicKey}
+                />
+                <SectionHeader title="Scores" />
+                {scored ? (
+                  <AddressBlock title="Actions" detail={scoreAverageLine(scored)} value={scoreCountsLine(scored)} />
+                ) : (
+                  <ThemedText themeColor="textSecondary">No scores yet.</ThemedText>
+                )}
               </>
             ) : null}
             {status ? <ThemedText themeColor="textSecondary">{status}</ThemedText> : null}
@@ -108,14 +144,6 @@ export default function ScoresScreen() {
       </SafeAreaView>
     </ThemedView>
   );
-}
-
-function averageLine(bucket: ScoreBucket): string {
-  return bucket.average === null ? 'average none' : `average ${bucket.average}`;
-}
-
-function countsLine(bucket: ScoreBucket): string {
-  return `total ${bucket.total} · -1 ${bucket.byValue['-1']} · 0 ${bucket.byValue['0']} · 1 ${bucket.byValue['1']}`;
 }
 
 const styles = StyleSheet.create({

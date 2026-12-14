@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { parseAgentGet } from '@/agent';
 import { PageHeader, SectionHeader } from '@/components/page-header';
 import { ScoreForm } from '@/components/score-form';
 import { SessionButton } from '@/components/session-button';
@@ -54,6 +55,7 @@ export default function RoomScreen() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [gatewaySigner, setGatewaySigner] = useState<string | null>(null);
+  const [agentSigner, setAgentSigner] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -74,6 +76,7 @@ export default function RoomScreen() {
     let cancelled = false;
     setReady(false);
     setAdmin(false);
+    setAgentSigner(null);
     setStatus(null);
     void (async () => {
       try {
@@ -85,6 +88,10 @@ export default function RoomScreen() {
         const gateway = await gatewayFetch('/gateway', null);
         if (cancelled) return;
         setGatewaySigner(gateway.status === 200 ? signerOf(gateway.body) : null);
+        const agentPage = await gatewayFetch('/members/me/agent', token);
+        if (cancelled) return;
+        const agentParsed = agentPage.status === 200 ? parseAgentGet(agentPage.body) : null;
+        setAgentSigner(agentParsed?.kind === 'connected' ? agentParsed.record.agentPublicKey : null);
         const listed = await gatewayFetch('/rooms', token);
         if (cancelled) return;
         const parsed = listed.status === 200 ? parseRooms(listed.body) : null;
@@ -186,13 +193,22 @@ export default function RoomScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-          <SessionButton
-            kind="text"
-            label="Rooms"
-            disabled={false}
-            onPress={() => router.back()}
-            style={styles.back}
-          />
+          <View style={styles.back}>
+            <SessionButton
+              kind="text"
+              label="Rooms"
+              disabled={false}
+              onPress={() => router.back()}
+            />
+            {admin && groupId ? (
+              <SessionButton
+                kind="text"
+                label="Members"
+                disabled={false}
+                onPress={() => router.push(`/group/${groupId}`)}
+              />
+            ) : null}
+          </View>
           <PageHeader title={title} detail={admin ? `${groupId} · Admin` : groupId} />
           {!ready && !status ? (
             <ActivityIndicator color={theme.text} style={styles.centered} />
@@ -210,7 +226,7 @@ export default function RoomScreen() {
                     <ThemedText type="code" themeColor="textSecondary">
                       seq {item.seq}
                     </ThemedText>
-                    {canScoreAction(item, gatewaySigner) ? (
+                    {canScoreAction(item, agentSigner, member) ? (
                       <ScoreForm
                         key={item.hash}
                         room={room}
@@ -412,6 +428,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   back: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.one,

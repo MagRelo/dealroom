@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { parseAgentGet, type AgentRecord } from '@/agent';
+import { parseScoresSummary, scoreForSigner, scoreSummaryLine } from '@/scores';
 import { AddressBlock } from '@/components/address-block';
 import { PageHeader, SectionHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
@@ -34,6 +35,7 @@ export default function AccountScreen() {
   const [speaker, setSpeaker] = useState<SpeakerState | null>(null);
   const [agent, setAgent] = useState<AgentRecord | null>(null);
   const [agentLoaded, setAgentLoaded] = useState(false);
+  const [agentScore, setAgentScore] = useState<string | null>(null);
 
   const userId = user?.id ?? null;
   const member = user ? memberAddress(user.linked_accounts) : null;
@@ -83,7 +85,9 @@ export default function AccountScreen() {
         setAgentLoaded(true);
         return;
       }
-      setAgent(parsed.kind === 'connected' ? parsed.record : null);
+      const connected = parsed.kind === 'connected' ? parsed.record : null;
+      setAgent(connected);
+      setAgentScore(connected ? await agentScoreLine(token, connected.agentPublicKey) : null);
       setStatus(null);
       setAgentLoaded(true);
     } catch (cause) {
@@ -133,6 +137,7 @@ export default function AccountScreen() {
         return;
       }
       setAgent(null);
+      setAgentScore(null);
       await loadAgent();
     } catch (cause) {
       setStatus(errorMessage(cause));
@@ -188,6 +193,15 @@ export default function AccountScreen() {
                   <ThemedText type="code" selectable>
                     {agent.endpointUrl}
                   </ThemedText>
+                  <ThemedText themeColor="textSecondary">{agentScore ?? 'Scores…'}</ThemedText>
+                  <SessionButton
+                    kind="text"
+                    label="Detail"
+                    disabled={false}
+                    onPress={() =>
+                      router.push(`/agents/${encodeURIComponent(agent.agentPublicKey)}`)
+                    }
+                  />
                   <SessionButton
                     kind="text"
                     label="Revoke"
@@ -207,12 +221,6 @@ export default function AccountScreen() {
               {!embedded ? (
                 <ThemedText themeColor="textSecondary">Embedded wallet missing</ThemedText>
               ) : null}
-              <SessionButton
-                kind="text"
-                label="Scores"
-                disabled={false}
-                onPress={() => router.push('/scores')}
-              />
               {status ? <ThemedText themeColor="textSecondary">{status}</ThemedText> : null}
               <SessionButton label="Log out" disabled={busy} onPress={() => void onLogout()} />
             </>
@@ -221,6 +229,16 @@ export default function AccountScreen() {
       </SafeAreaView>
     </ThemedView>
   );
+}
+
+async function agentScoreLine(token: string, signer: string): Promise<string> {
+  const result = await gatewayFetch('/scores/summary', token);
+  if (result.status !== 200) return 'Scores unavailable';
+  const summary = parseScoresSummary(result.body);
+  if (!summary) return 'Scores unavailable';
+  const bucket = scoreForSigner(summary, signer);
+  if (!bucket || bucket.total === 0) return 'No scores yet';
+  return scoreSummaryLine(bucket);
 }
 
 function emailOf(accounts: readonly LinkedAccount[]): string | null {

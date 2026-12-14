@@ -154,7 +154,7 @@ export default function HomeScreen() {
               {rooms === null && !roomsError ? (
                 <ActivityIndicator color={theme.text} />
               ) : rooms && rooms.length === 0 ? (
-                <ThemedText themeColor="textSecondary">No rooms yet. Create a group.</ThemedText>
+                <ThemedText themeColor="textSecondary">No rooms yet. Create a room.</ThemedText>
               ) : (
                 rooms?.map((item) => (
                   <ThemedView
@@ -173,26 +173,18 @@ export default function HomeScreen() {
                         {roomLabel(item.room, member)}
                       </ThemedText>
                       <ThemedText type="small" themeColor="textSecondary">
-                        {item.groupId} · {item.kind}
+                        {item.groupId} · {item.kind === 'group' ? 'room' : item.kind}
                         {isGroupAdmin(item.adminWallet, member) ? ' · Admin' : ''}
                       </ThemedText>
                       <ThemedText type="code">
                         {item.head ? `seq ${item.head.seq}` : 'empty'}
                       </ThemedText>
                     </Pressable>
-                    {item.kind === 'group' && isGroupAdmin(item.adminWallet, member) ? (
-                      <SessionButton
-                        kind="text"
-                        label="Members"
-                        disabled={false}
-                        onPress={() => router.push(`/group/${item.groupId}`)}
-                      />
-                    ) : null}
                   </ThemedView>
                 ))
               )}
               <SessionButton
-                label="Create group"
+                label="Create room"
                 disabled={busy || !member}
                 onPress={() => void onCreateGroup()}
               />
