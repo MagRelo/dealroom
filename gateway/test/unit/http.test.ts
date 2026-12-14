@@ -73,11 +73,12 @@ async function envelope(
   signerSeq: number,
   prevSelf: string | null,
   message: Record<string, unknown> = { kind: "chat", text: `${who.token}-${signerSeq}` },
+  room = "main",
 ) {
   const body: Record<string, unknown> = {
     v: 1,
     groupId,
-    room: "main",
+    room,
     wallet: who.wallet,
     signer: who.signer,
     signerSeq,
@@ -274,6 +275,7 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
         rooms: { room: string; head: null; adminWallet: string }[];
       };
       assert.ok(rooms.some((room) => room.room === "main" && room.head === null));
+      assert.equal(rooms.some((room) => room.room.startsWith("dm:")), false);
       assert.ok(rooms.length > 0 && rooms.every((room) => room.adminWallet === alice.wallet));
       if (token === bob.token) {
         assert.ok(rooms.every((room) => room.adminWallet !== bob.wallet));
@@ -314,6 +316,40 @@ describe("groups and the log over http", { timeout: 60_000 }, () => {
     assert.equal(head.status, 200);
     const latest = (await head.json()) as { seq: number };
     assert.equal(latest.seq, 2);
+  });
+
+  test("a direct room is listed only after a message", async () => {
+    const alice = person("alice-dm");
+    const bob = person("bob-dm");
+    const sessions = new Map([
+      [alice.token, { wallet: alice.wallet, signer: alice.signer }],
+      [bob.token, { wallet: bob.wallet, signer: bob.signer }],
+    ]);
+    const app = deps(sessions, { walletForSigner: async () => null });
+    const created = await handle(owner(alice.token, "POST", "/groups"), app);
+    const { groupId } = (await created.json()) as { groupId: string };
+    await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/members`, JSON.stringify({ wallet: bob.checksum })),
+      app,
+    );
+    const [left, right] = [alice.wallet, bob.wallet].sort();
+    const room = `dm:${left}:${right}`;
+
+    const before = await handle(owner(alice.token, "GET", "/rooms"), app);
+    const empty = (await before.json()) as { rooms: { room: string }[] };
+    assert.equal(empty.rooms.some((entry) => entry.room === room), false);
+
+    const posted = await handle(
+      owner(alice.token, "POST", `/groups/${groupId}/rooms/${room}/messages`, JSON.stringify(await envelope(alice, groupId, 1, null, { kind: "chat", text: "hi" }, room))),
+      app,
+    );
+    assert.equal(posted.status, 200);
+
+    const after = await handle(owner(bob.token, "GET", "/rooms"), app);
+    const listed = (await after.json()) as { rooms: { room: string; kind: string; head: { seq: number } | null }[] };
+    const direct = listed.rooms.find((entry) => entry.room === room);
+    assert.equal(direct?.kind, "direct");
+    assert.ok(direct?.head);
   });
 
   test("an agent cannot create a group, and a bad bearer is unauthorized", async () => {

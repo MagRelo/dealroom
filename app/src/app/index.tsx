@@ -24,7 +24,7 @@ import { groupRoomTitle } from '@/display';
 import { errorCode, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
-import { isGroupAdmin, parseRooms, type RoomKind, type RoomListItem } from '@/rooms';
+import { isGroupAdmin, parseRooms, roomsForHome, type RoomKind, type RoomListItem } from '@/rooms';
 import { memberAddress } from '@/wallets';
 
 export default function HomeScreen() {
@@ -144,10 +144,10 @@ export default function HomeScreen() {
               {formError ? <ThemedText themeColor="textSecondary">{formError}</ThemedText> : null}
               {rooms === null && !roomsError ? (
                 <ActivityIndicator color={theme.text} />
-              ) : rooms && rooms.length === 0 ? (
+              ) : rooms && roomsForHome(rooms).length === 0 ? (
                 <ThemedText themeColor="textSecondary">No rooms yet. Create a room.</ThemedText>
               ) : (
-                rooms?.map((item) => (
+                roomsForHome(rooms ?? []).map((item) => (
                   <ThemedView
                     key={`${item.groupId}:${item.room}`}
                     type="backgroundElement"

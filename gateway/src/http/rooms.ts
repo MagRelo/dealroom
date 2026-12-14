@@ -97,7 +97,7 @@ export async function listRooms(sql: Database, actor: Actor): Promise<RouteResul
       [group.group_id],
     );
     const wallets = members.rows.map((row) => row.wallet);
-    const named: { room: string; kind: "group" | "direct" | "poll"; members: string[] }[] = [
+    const named: { room: string; kind: "group" | "direct"; members: string[] }[] = [
       { room: "main", kind: "group", members: wallets },
     ];
     for (const wallet of wallets) {
@@ -105,14 +105,9 @@ export async function listRooms(sql: Database, actor: Actor): Promise<RouteResul
       const [left, right] = [actor.wallet, wallet].sort();
       named.push({ room: `dm:${left}:${right}`, kind: "direct", members: [left, right] });
     }
-    const polls = await sql.query<{ poll_id: string }>(
-      `select poll_id from dr_polls where group_id = $1 order by created_at asc`,
-      [group.group_id],
-    );
-    for (const poll of polls.rows) {
-      named.push({ room: `poll:${poll.poll_id}`, kind: "poll", members: wallets });
-    }
     for (const room of named) {
+      const head = await latest(sql, group.group_id, room.room);
+      if (room.kind === "direct" && head === null) continue;
       rooms.push({
         groupId: group.group_id,
         room: room.room,
@@ -120,7 +115,7 @@ export async function listRooms(sql: Database, actor: Actor): Promise<RouteResul
         members: room.members,
         adminWallet: group.admin_wallet,
         name: group.name,
-        head: await latest(sql, group.group_id, room.room),
+        head,
       });
     }
   }

@@ -526,7 +526,7 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     });
   });
 
-  test("the poll room is read-only for members and listed in rooms", async () => {
+  test("the poll room is read-only for members and stays off the room list", async () => {
     const { alice, bob, carol, appDeps } = setup();
     const groupId = await makeGroup(appDeps, alice, [bob, carol]);
     await registerTree(appDeps, alice, groupId, [alice, bob, carol]);
@@ -553,7 +553,11 @@ describe("the first binary poll", { timeout: 180_000 }, () => {
     const rooms = await handle(owner(bob.token, "GET", "/rooms"), appDeps);
     assert.equal(rooms.status, 200);
     const listed = await body<{ rooms: { room: string; kind: string }[] }>(rooms);
-    assert.ok(listed.rooms.some((entry) => entry.room === `poll:${pollId}` && entry.kind === "poll"));
+    assert.equal(
+      listed.rooms.some((entry) => entry.room === `poll:${pollId}` || entry.kind === "poll"),
+      false,
+    );
+    assert.ok(listed.rooms.some((entry) => entry.room === "main"));
 
     const stranger = person("stranger");
     const strangerSessions = new Map([[stranger.token, { wallet: stranger.wallet, signer: stranger.signer }]]);

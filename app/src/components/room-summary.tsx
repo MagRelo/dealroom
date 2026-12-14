@@ -9,23 +9,24 @@ import { fingerprint } from '@/display';
 import {
   summarizeRoom,
   type AgreementView,
-  type OpenPollView,
 } from '@/room-summary';
-import type { LogRow } from '@/rooms';
+import type { LogRow, PollListItem } from '@/rooms';
 
 export function RoomSummaryPane({
   rows,
   member,
   gatewaySigner,
+  polls,
   onOpenPoll,
 }: {
   rows: readonly LogRow[];
   member: string | null;
   gatewaySigner: string | null;
+  polls: readonly PollListItem[];
   onOpenPoll: (room: string) => void;
 }) {
   const summary = summarizeRoom(rows, { member, gatewaySigner, now: new Date() });
-  const waiting = summary.waitingTickets.length > 0 || summary.waitingPolls.length > 0;
+  const waiting = summary.waitingTickets.length > 0;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
@@ -35,13 +36,20 @@ export function RoomSummaryPane({
           {summary.waitingTickets.map((item) => (
             <AgreementCard key={`wait-${item.hash}`} item={item} />
           ))}
-          {summary.waitingPolls.map((item) => (
-            <PollCard key={item.pollId} item={item} onOpenPoll={onOpenPoll} />
-          ))}
         </View>
       ) : (
         <ThemedText themeColor="textSecondary">Nothing waiting on you.</ThemedText>
       )}
+      {polls.length > 0 ? (
+        <>
+          <SectionHeader title="Polls" />
+          <View style={styles.stack}>
+            {polls.map((item) => (
+              <PollCard key={item.pollId} item={item} onOpenPoll={onOpenPoll} />
+            ))}
+          </View>
+        </>
+      ) : null}
       <SectionHeader title="Agreements" />
       {summary.agreements.length > 0 ? (
         <View style={styles.stack}>
@@ -86,7 +94,7 @@ function AgreementCard({ item }: { item: AgreementView }) {
   );
 }
 
-function PollCard({ item, onOpenPoll }: { item: OpenPollView; onOpenPoll: (room: string) => void }) {
+function PollCard({ item, onOpenPoll }: { item: PollListItem; onOpenPoll: (room: string) => void }) {
   return (
     <Pressable accessibilityRole="button" onPress={() => onOpenPoll(`poll:${item.pollId}`)}>
       <ThemedView type="backgroundElement" style={styles.row}>
@@ -94,7 +102,7 @@ function PollCard({ item, onOpenPoll }: { item: OpenPollView; onOpenPoll: (room:
           {item.question}
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          Poll open
+          {item.status === 'open' ? 'Open' : 'Closed'}
         </ThemedText>
       </ThemedView>
     </Pressable>

@@ -23,6 +23,12 @@ export type RoomListItem = {
   head: { seq: number; hash: string } | null;
 };
 
+export type PollListItem = {
+  pollId: string;
+  question: string;
+  status: 'open' | 'closed';
+};
+
 const MEMBER_WALLET = /^0x[0-9a-fA-F]{40}$/;
 
 export type LogRow = {
@@ -38,6 +44,31 @@ export function roomApiPath(
   suffix: 'messages' | 'subscribe',
 ): string {
   return `/groups/${groupId}/rooms/${encodeURIComponent(room)}/${suffix}`;
+}
+
+export function parsePollList(body: unknown): PollListItem[] | null {
+  if (typeof body !== 'object' || body === null || !('polls' in body) || !Array.isArray(body.polls)) {
+    return null;
+  }
+  const polls: PollListItem[] = [];
+  for (const raw of body.polls) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    if (!('pollId' in raw) || !('question' in raw) || !('status' in raw)) return null;
+    if (typeof raw.pollId !== 'string' || typeof raw.question !== 'string') return null;
+    if (raw.status !== 'open' && raw.status !== 'closed') return null;
+    const question = raw.question.length > 0 ? raw.question : raw.pollId;
+    polls.push({ pollId: raw.pollId, question, status: raw.status });
+  }
+  return polls;
+}
+
+/** Home list: groups, and a direct room only after it has a message. Polls stay inside the group. */
+export function roomsForHome(rooms: readonly RoomListItem[]): RoomListItem[] {
+  return rooms.filter((item) => {
+    if (item.kind === 'poll') return false;
+    if (item.kind === 'direct') return item.head !== null;
+    return true;
+  });
 }
 
 export function parseRooms(body: unknown): RoomListItem[] | null {

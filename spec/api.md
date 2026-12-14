@@ -95,7 +95,7 @@ No credential.
 
 ### `GET /rooms`
 
-Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts. `adminWallet` is `dr_groups.admin_wallet` for that group, on every room in the group. `name` is `dr_groups.name` for that group, on every room in the group, or `null` when the group was created without one.
+Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`. A `dm:` name is included only when that pair already has a row in `dr_messages`. The id is `dm:` plus the two lowercase addresses, sorted. Poll rooms are not in this list; `GET /groups/:groupId/polls` lists them. `head` is the latest `dr_messages` row for that name, or `null` on a group room until someone posts. `adminWallet` is `dr_groups.admin_wallet` for that group, on every room in the group. `name` is `dr_groups.name` for that group, on every room in the group, or `null` when the group was created without one.
 
 `200`
 

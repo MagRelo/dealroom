@@ -33,11 +33,13 @@ import {
   mergeRows,
   isGroupAdmin,
   parseMessagePage,
+  parsePollList,
   parseRooms,
   roomApiPath,
   speakerHead,
   TEXT_MAX,
   type LogRow,
+  type PollListItem,
 } from '@/rooms';
 import { canScoreAction } from '@/scores';
 import { getSpeaker } from '@/speaker';
@@ -68,6 +70,7 @@ export default function RoomScreen() {
   const [admin, setAdmin] = useState(false);
   const [groupName, setGroupName] = useState<string | null>(null);
   const [pane, setPane] = useState<'summary' | 'feed' | 'post'>('summary');
+  const [polls, setPolls] = useState<PollListItem[]>([]);
 
   const userId = user?.id ?? null;
   const member = user ? memberAddress(user.linked_accounts) : null;
@@ -89,6 +92,7 @@ export default function RoomScreen() {
     const ac = new AbortController();
     let cancelled = false;
     setReady(false);
+    setPolls([]);
     setAdmin(false);
     setGroupName(null);
     setAgentSigner(null);
@@ -113,6 +117,11 @@ export default function RoomScreen() {
         const match = parsed?.find((item) => item.groupId === groupId && item.room === 'main');
         setAdmin(Boolean(match && isGroupAdmin(match.adminWallet, member)));
         setGroupName(match?.name ?? null);
+        if (room === 'main') {
+          const pollPage = await gatewayFetch(`/groups/${groupId}/polls`, token);
+          if (cancelled) return;
+          setPolls(pollPage.status === 200 ? (parsePollList(pollPage.body) ?? []) : []);
+        }
         const speaker = await getSpeaker();
         let after = 0;
         const collected: LogRow[] = [];
@@ -291,6 +300,7 @@ export default function RoomScreen() {
               rows={rows}
               member={member}
               gatewaySigner={gatewaySigner}
+              polls={room === 'main' ? polls : []}
               onOpenPoll={(next) => router.push(`/room/${groupId}/${encodeURIComponent(next)}`)}
             />
           )}
