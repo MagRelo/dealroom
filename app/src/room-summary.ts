@@ -8,6 +8,20 @@ const TICKET = /^(?:0x)?([0-9a-fA-F]{64})$/;
 
 export type AgreementStatus = 'Open' | 'Accepted' | 'Disputed' | 'Settled' | 'Expired' | 'Paid';
 
+export type AgreementFields = {
+  nonce: string;
+  partyA: string;
+  partyAAmount: string;
+  partyASide: string;
+  partyB: string;
+  partyBAmount: string;
+  partyBSide: string;
+  proposition: string;
+  quote: string;
+  terms: string;
+  total: string;
+};
+
 export type AgreementView = {
   hash: string;
   status: AgreementStatus;
@@ -22,7 +36,68 @@ export type AgreementView = {
   quote: string;
   expiresAt: string;
   seq: number;
+  fields: AgreementFields;
+  partyASignature: string;
 };
+
+/** Present for the display fold. Not a Kernel ticket signature. */
+export const DISPLAY_TICKET_SIGNATURE = '0xdisplay';
+
+export type AgreementAction = 'accept' | 'dispute' | 'settle';
+
+export function waitingOnYou(item: AgreementView, member: string | null): boolean {
+  if (item.status !== 'Accepted' || member === null || !ADDRESS.test(member)) return false;
+  const self = member.toLowerCase();
+  return item.partyA.toLowerCase() === self || item.partyB?.toLowerCase() === self;
+}
+
+export function nextActions(item: AgreementView, member: string | null): AgreementAction[] {
+  if (!member || !ADDRESS.test(member)) return [];
+  const self = member.toLowerCase();
+  if (item.status === 'Open' && (item.partyB === null || item.partyB.toLowerCase() === self)) {
+    return ['accept'];
+  }
+  if (item.status === 'Accepted' && (item.partyA.toLowerCase() === self || item.partyB?.toLowerCase() === self)) {
+    return ['dispute', 'settle'];
+  }
+  return [];
+}
+
+export function agreementEnvelopeBody(
+  item: AgreementView,
+  action: AgreementAction,
+  member: string,
+  question?: string,
+): Record<string, unknown> | null {
+  if (!nextActions(item, member).includes(action)) return null;
+  const wallet = member.toLowerCase();
+  const shared = {
+    kind: 'spitshake',
+    ticketHash: item.hash,
+    fields: item.fields,
+    expiresAt: item.expiresAt,
+  };
+  if (action === 'accept') {
+    return {
+      ...shared,
+      action: 'accept',
+      signatures: [
+        { party: 'A', address: item.fields.partyA, signature: item.partyASignature },
+        { party: 'B', address: wallet, signature: DISPLAY_TICKET_SIGNATURE },
+      ],
+    };
+  }
+  if (action === 'dispute') {
+    const asked = question?.trim() ?? '';
+    if (asked.length === 0) return null;
+    return { ...shared, action: 'dispute', question: asked };
+  }
+  return {
+    ...shared,
+    action: 'settle',
+    signatures: [{ party: 'owed', address: wallet, signature: DISPLAY_TICKET_SIGNATURE }],
+  };
+}
 
 export type OpenPollView = {
   pollId: string;
@@ -36,30 +111,17 @@ export type RoomSummary = {
   agreements: AgreementView[];
 };
 
-type TicketFields = {
-  nonce: string;
-  partyA: string;
-  partyAAmount: string;
-  partyASide: string;
-  partyB: string;
-  partyBAmount: string;
-  partyBSide: string;
-  proposition: string;
-  quote: string;
-  terms: string;
-  total: string;
-};
-
 type FoldStatus = Exclude<AgreementStatus, 'Paid'>;
 
 type Book = {
   status: FoldStatus;
   hash: string;
-  fields: TicketFields;
+  fields: AgreementFields;
   expiresAt: number;
   expiresAtText: string;
   partyA: string;
   partyB: string | null;
+  partyASignature: string;
   seq: number;
 };
 
@@ -142,20 +204,27 @@ export function summarizeRoom(
       const current = book.status === 'Open' && now >= book.expiresAt ? { ...book, status: 'Expired' as const } : book;
       return toView(current, paid.has(book.hash));
     })
-    .sort((left, right) => left.seq - right.seq);
-  const member = input.member?.toLowerCase() ?? null;
-  const waitingTickets = agreements.filter(
-    (item) =>
-      item.status === 'Accepted' &&
-      member !== null &&
-      (item.partyA.toLowerCase() === member || item.partyB?.toLowerCase() === member),
-  );
+    .sort((left, right) => statusOrder(left.status) - statusOrder(right.status) || left.seq - right.seq);
+  const waitingTickets = agreements.filter((item) => waitingOnYou(item, input.member));
   const waitingPolls = [...polls.values()]
     .filter((item) => !item.closed)
     .map(({ pollId, question, seq }) => ({ pollId, question, seq }))
     .sort((left, right) => left.seq - right.seq);
 
   return { waitingTickets, waitingPolls, agreements };
+}
+
+const STATUS_ORDER: Record<AgreementStatus, number> = {
+  Open: 0,
+  Accepted: 1,
+  Paid: 2,
+  Disputed: 3,
+  Settled: 4,
+  Expired: 5,
+};
+
+function statusOrder(status: AgreementStatus): number {
+  return STATUS_ORDER[status];
 }
 
 function apply(book: Book | null, message: FoldMessage, now: number): Book | null {
@@ -175,7 +244,10 @@ function offer(book: Book | null, message: FoldMessage): Book | null {
   const expiresAt = typeof message.expiresAt === 'string' ? Date.parse(message.expiresAt) : Number.NaN;
   if (!fields || !Number.isFinite(expiresAt)) return null;
   if (!sameAddress(message.sender, fields.partyA)) return null;
-  if (!signed(signatures(message.signatures), 'A', fields.partyA)) return null;
+  const partyASignature = signatures(message.signatures).find(
+    (item) => item.party === 'A' && sameAddress(item.address, fields.partyA),
+  );
+  if (!partyASignature) return null;
   return {
     status: 'Open',
     hash: message.ticket,
@@ -184,6 +256,7 @@ function offer(book: Book | null, message: FoldMessage): Book | null {
     expiresAtText: message.expiresAt as string,
     partyA: fields.partyA.toLowerCase(),
     partyB: fields.partyB === '' ? null : fields.partyB.toLowerCase(),
+    partyASignature: partyASignature.signature,
     seq: message.seq,
   };
 }
@@ -236,10 +309,12 @@ function toView(book: Book, paid: boolean): AgreementView {
     quote: book.fields.quote,
     expiresAt: book.expiresAtText,
     seq: book.seq,
+    fields: book.fields,
+    partyASignature: book.partyASignature,
   };
 }
 
-function readTicketFields(value: unknown): TicketFields | null {
+function readTicketFields(value: unknown): AgreementFields | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   const nonce = text(raw, 'nonce');
@@ -287,7 +362,7 @@ function readTicketFields(value: unknown): TicketFields | null {
   };
 }
 
-function sameFields(left: TicketFields, right: TicketFields): boolean {
+function sameFields(left: AgreementFields, right: AgreementFields): boolean {
   return (
     left.nonce === right.nonce &&
     left.partyA === right.partyA &&

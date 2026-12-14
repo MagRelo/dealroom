@@ -123,11 +123,11 @@ export default function HomeScreen() {
           ) : user ? (
             <>
               <PageHeader
-                title="Rooms"
+                title="Dealrooms"
                 below={
                   <SessionButton
                     kind="text"
-                    label="Add room"
+                    label="Add dealroom"
                     disabled={false}
                     onPress={() => router.push('/room/new')}
                     style={styles.add}
@@ -145,7 +145,7 @@ export default function HomeScreen() {
               {rooms === null && !roomsError ? (
                 <ActivityIndicator color={theme.text} />
               ) : rooms && roomsForHome(rooms).length === 0 ? (
-                <ThemedText themeColor="textSecondary">No rooms yet. Create a room.</ThemedText>
+                <ThemedText themeColor="textSecondary">No dealrooms yet. Create a dealroom.</ThemedText>
               ) : (
                 roomsForHome(rooms ?? []).map((item) => (
                   <ThemedView
@@ -220,7 +220,7 @@ function roomIcon(kind: RoomKind) {
 
 function roomListLabel(item: RoomListItem, member: string | null): string {
   const name = groupRoomTitle(item.name, item.room, member);
-  const kind = item.kind === 'group' ? 'room' : item.kind;
+  const kind = item.kind === 'group' ? 'dealroom' : item.kind;
   return `${name}, ${kind}`;
 }
 

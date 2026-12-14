@@ -65,19 +65,19 @@ export default function NewRoomScreen() {
         style={styles.container}>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <SessionButton kind="text" label="Back" disabled={false} onPress={() => router.back()} style={styles.back} />
-          <PageHeader title="Add room" />
+          <PageHeader title="Add dealroom" />
           <View style={styles.form}>
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="Room name"
+              placeholder="Dealroom name"
               placeholderTextColor={theme.textSecondary}
               editable={!busy}
               maxLength={NAME_MAX}
               style={[styles.input, { backgroundColor: theme.backgroundElement, color: theme.text }]}
             />
             <SessionButton
-              label="Create room"
+              label="Create dealroom"
               disabled={busy || !member || name.trim().length === 0}
               onPress={() => void onCreate()}
             />

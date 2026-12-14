@@ -120,7 +120,7 @@ export default function GroupMembersScreen() {
   if (!groupId) {
     return (
       <ThemedView style={styles.container}>
-        <ThemedText>Missing room.</ThemedText>
+        <ThemedText>Missing dealroom.</ThemedText>
       </ThemedView>
     );
   }
@@ -135,7 +135,7 @@ export default function GroupMembersScreen() {
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <SessionButton
             kind="text"
-            label="Room"
+            label="Dealroom"
             disabled={false}
             onPress={() => router.back()}
             style={styles.back}

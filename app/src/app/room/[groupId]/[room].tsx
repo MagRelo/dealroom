@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { parseAgentGet } from '@/agent';
 import { PageHeader, SectionHeader } from '@/components/page-header';
-import { RoomSummaryPane } from '@/components/room-summary';
+import { PollsPane, RoomSummaryPane } from '@/components/room-summary';
 import { ScoreForm } from '@/components/score-form';
 import { SessionButton } from '@/components/session-button';
 import { TabBar } from '@/components/tab-bar';
@@ -47,9 +47,10 @@ import { takeFrames } from '@/sse';
 import { memberAddress } from '@/wallets';
 
 const ROOM_TABS = [
-  { id: 'summary', label: 'Summary' },
-  { id: 'feed', label: 'Feed' },
+  { id: 'summary', label: 'Deals' },
   { id: 'post', label: 'Post' },
+  { id: 'feed', label: 'Feed' },
+  { id: 'polls', label: 'Polls' },
 ] as const;
 
 export default function RoomScreen() {
@@ -69,7 +70,7 @@ export default function RoomScreen() {
   const [ready, setReady] = useState(false);
   const [admin, setAdmin] = useState(false);
   const [groupName, setGroupName] = useState<string | null>(null);
-  const [pane, setPane] = useState<'summary' | 'feed' | 'post'>('summary');
+  const [pane, setPane] = useState<'summary' | 'polls' | 'feed' | 'post'>('summary');
   const [polls, setPolls] = useState<PollListItem[]>([]);
 
   const userId = user?.id ?? null;
@@ -186,7 +187,15 @@ export default function RoomScreen() {
         setStatus('No session');
         return;
       }
-      const posted = await postChat(groupId, room, member, nextText, chainRef.current, token, rows);
+      const posted = await postEnvelope(
+        groupId,
+        room,
+        member,
+        { kind: 'chat', text: nextText },
+        chainRef.current,
+        token,
+        rows,
+      );
       if ('error' in posted) {
         setStatus(posted.error);
         return;
@@ -204,10 +213,38 @@ export default function RoomScreen() {
     }
   }
 
+  async function onAgreement(body: Record<string, unknown>) {
+    if (busy || pollRoom || !member || !groupId) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setStatus('No session');
+        return;
+      }
+      const posted = await postEnvelope(groupId, room, member, body, chainRef.current, token, rows);
+      if ('error' in posted) {
+        setStatus(posted.error);
+        return;
+      }
+      chainRef.current = {
+        signerSeq: posted.row.envelope.signerSeq,
+        hash: posted.row.hash,
+      };
+      setRows((current) => mergeRows(current, [posted.row]));
+      setStatus('200');
+    } catch (cause) {
+      setStatus(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!groupId || !room) {
     return (
       <ThemedView style={styles.container}>
-        <ThemedText>Missing room.</ThemedText>
+        <ThemedText>Missing dealroom.</ThemedText>
       </ThemedView>
     );
   }
@@ -222,7 +259,7 @@ export default function RoomScreen() {
           <View style={styles.back}>
             <SessionButton
               kind="text"
-              label="Rooms"
+              label="Dealrooms"
               disabled={false}
               onPress={() => router.back()}
             />
@@ -295,13 +332,18 @@ export default function RoomScreen() {
                 onPress={() => void onSend()}
               />
             </View>
+          ) : pane === 'polls' ? (
+            <PollsPane
+              polls={polls}
+              onOpenPoll={(next) => router.push(`/room/${groupId}/${encodeURIComponent(next)}`)}
+            />
           ) : (
             <RoomSummaryPane
               rows={rows}
               member={member}
               gatewaySigner={gatewaySigner}
-              polls={room === 'main' ? polls : []}
-              onOpenPoll={(next) => router.push(`/room/${groupId}/${encodeURIComponent(next)}`)}
+              busy={busy}
+              onAct={(body) => void onAgreement(body)}
             />
           )}
           {status ? (
@@ -311,11 +353,17 @@ export default function RoomScreen() {
           ) : null}
           {pollRoom ? (
             <ThemedText themeColor="textSecondary" style={styles.status}>
-              The gateway writes this room.
+              The gateway writes this dealroom.
             </ThemedText>
           ) : null}
           </View>
-          {pollRoom ? null : <TabBar items={ROOM_TABS} selected={pane} onSelect={setPane} />}
+          {pollRoom ? null : (
+            <TabBar
+              items={room === 'main' ? ROOM_TABS : ROOM_TABS.filter((item) => item.id !== 'polls')}
+              selected={pane}
+              onSelect={setPane}
+            />
+          )}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </ThemedView>
@@ -399,18 +447,20 @@ async function holdSubscribe(input: {
   }
 }
 
-async function postChat(
+async function postEnvelope(
   groupId: string,
   room: string,
   wallet: string,
-  text: string,
+  body: Record<string, unknown>,
   head: ChainHead,
   token: string,
   rows: LogRow[],
 ): Promise<{ row: LogRow } | { error: string }> {
   const speaker = await getSpeaker();
   const path = roomApiPath(groupId, room, 'messages');
-  const first = await postOnce(path, token, speaker.signEnvelope({ groupId, room, wallet, head, body: { kind: 'chat', text } }).envelope);
+  const sign = (chain: ChainHead) =>
+    speaker.signEnvelope({ groupId, room, wallet, head: chain, body }).envelope;
+  const first = await postOnce(path, token, sign(head));
   if (!('errorCode' in first)) return first;
   if (first.errorCode !== 'seq_gap' && first.errorCode !== 'prev_mismatch') {
     return { error: `${first.status} ${first.errorCode}` };
@@ -418,12 +468,7 @@ async function postChat(
   const page = await gatewayFetch(`${path}?after=0&limit=500`, token);
   const parsed = page.status === 200 ? parseMessagePage(page.body) : null;
   const known = parsed ? mergeRows(rows, parsed.messages) : rows;
-  const retryHead = speakerHead(known, speaker.id);
-  const retry = await postOnce(
-    path,
-    token,
-    speaker.signEnvelope({ groupId, room, wallet, head: retryHead, body: { kind: 'chat', text } }).envelope,
-  );
+  const retry = await postOnce(path, token, sign(speakerHead(known, speaker.id)));
   if (!('errorCode' in retry)) return retry;
   return { error: `${retry.status} ${retry.errorCode}` };
 }

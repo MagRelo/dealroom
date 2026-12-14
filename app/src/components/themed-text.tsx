@@ -4,7 +4,19 @@ import { Fonts, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
-  type?: 'default' | 'title' | 'page' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
+  type?:
+    | 'default'
+    | 'title'
+    | 'page'
+    | 'small'
+    | 'smallBold'
+    | 'subtitle'
+    | 'link'
+    | 'linkPrimary'
+    | 'code'
+    | 'heading'
+    | 'body'
+    | 'meta';
   themeColor?: ThemeColor;
 };
 
@@ -57,5 +69,23 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontWeight: Platform.select({ android: 700 }) ?? 500,
     fontSize: 12,
+  },
+  /** The one emphasized line in a card. Larger than body, semibold. */
+  heading: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: 600,
+  },
+  /** Reading text. Regular weight so it stays under the heading. */
+  body: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: 400,
+  },
+  /** Identifiers, status, and time. Smaller than body, regular weight. */
+  meta: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: 400,
   },
 });
