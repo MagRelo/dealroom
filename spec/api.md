@@ -95,7 +95,7 @@ No credential.
 
 ### `GET /rooms`
 
-Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts. `adminWallet` is `dr_groups.admin_wallet` for that group, on every room in the group.
+Rooms the caller can read. Nothing is inserted for a room. For each group the wallet belongs to, the handler reads `dr_members` and returns `main`, then one `dm:` name per other member, then one `poll:` name per poll in the group. The id is `dm:` plus the two lowercase addresses, sorted. `head` is the latest `dr_messages` row for that name, or `null` until someone posts. `adminWallet` is `dr_groups.admin_wallet` for that group, on every room in the group. `name` is `dr_groups.name` for that group, on every room in the group, or `null` when the group was created without one.
 
 `200`
 
@@ -108,19 +108,20 @@ Rooms the caller can read. Nothing is inserted for a room. For each group the wa
       "kind": "group",
       "members": ["0x…", "0x…"],
       "adminWallet": "0x…",
+      "name": "Friday",
       "head": { "seq": 4, "hash": "0x…" }
     }
   ]
 }
 ```
 
-`kind` is `group`, `direct`, or `poll`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`. `adminWallet` is the group admin, lowercase.
+`kind` is `group`, `direct`, or `poll`. `head` is `null` when the room has no rows. `hash` is `0x` plus 32 bytes. `seq` is the log sequence, not `signerSeq`. `adminWallet` is the group admin, lowercase. `name` is the group name, or `null`.
 
 ## Groups
 
 ### `POST /groups`
 
-Owner only. Body may be empty or `{ "name": "…" }`. `name` is stored and not returned. The caller becomes `admin_wallet` and the first member.
+Owner only. Body may be empty or `{ "name": "…" }`. `name` is stored. This response does not include it. `GET /rooms` does. The caller becomes `admin_wallet` and the first member.
 
 `200` `{ "groupId": "grp_…", "adminWallet": "0x…" }`
 
@@ -170,7 +171,7 @@ Append takes one JSON object. The hash is keccak256 of the RFC 8785 canonical fo
 
 A gateway send receipt is the same shape with `wallet` omitted. Callers cannot append as that signer.
 
-When `body.kind` is `chat` or `status` and `body.text` is a string, the text must be at most 2000 characters. A 32-byte `body.ticketHash` is rewritten to lowercase `0x` hex before it is stored. The stored JSON is what later reads return.
+When `body.kind` is `chat` and `body.text` is a string, the text must be at most 2000 characters. A 32-byte `body.ticketHash` is rewritten to lowercase `0x` hex before it is stored. The stored JSON is what later reads return.
 
 ### `POST /groups/:groupId/rooms/:room/messages`
 

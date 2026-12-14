@@ -15,12 +15,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { parseAgentGet } from '@/agent';
 import { PageHeader, SectionHeader } from '@/components/page-header';
+import { RoomSummaryPane } from '@/components/room-summary';
 import { ScoreForm } from '@/components/score-form';
 import { SessionButton } from '@/components/session-button';
+import { TabBar } from '@/components/tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { roomLabel } from '@/display';
+import { groupRoomTitle } from '@/display';
 import { errorCode, errorMessage, isAbortError, signerOf } from '@/errors';
 import { gatewayFetch, gatewaySubscribe } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
@@ -42,6 +44,12 @@ import { getSpeaker } from '@/speaker';
 import { takeFrames } from '@/sse';
 import { memberAddress } from '@/wallets';
 
+const ROOM_TABS = [
+  { id: 'summary', label: 'Summary' },
+  { id: 'feed', label: 'Feed' },
+  { id: 'post', label: 'Post' },
+] as const;
+
 export default function RoomScreen() {
   const theme = useTheme();
   const router = useRouter();
@@ -58,17 +66,23 @@ export default function RoomScreen() {
   const [agentSigner, setAgentSigner] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [admin, setAdmin] = useState(false);
+  const [groupName, setGroupName] = useState<string | null>(null);
+  const [pane, setPane] = useState<'summary' | 'feed' | 'post'>('summary');
 
   const userId = user?.id ?? null;
   const member = user ? memberAddress(user.linked_accounts) : null;
   const chainRef = useRef<ChainHead>(null);
 
   const pollRoom = isPollKind(room);
-  const title = roomLabel(room, member);
+  const title = groupRoomTitle(groupName, room, member);
 
   useEffect(() => {
     if (isReady && !userId) router.replace('/');
   }, [isReady, userId, router]);
+
+  useEffect(() => {
+    setPane('summary');
+  }, [groupId, room]);
 
   useEffect(() => {
     if (!isReady || !userId || !groupId || !room) return;
@@ -76,6 +90,7 @@ export default function RoomScreen() {
     let cancelled = false;
     setReady(false);
     setAdmin(false);
+    setGroupName(null);
     setAgentSigner(null);
     setStatus(null);
     void (async () => {
@@ -95,8 +110,9 @@ export default function RoomScreen() {
         const listed = await gatewayFetch('/rooms', token);
         if (cancelled) return;
         const parsed = listed.status === 200 ? parseRooms(listed.body) : null;
-        const match = parsed?.find((item) => item.groupId === groupId);
+        const match = parsed?.find((item) => item.groupId === groupId && item.room === 'main');
         setAdmin(Boolean(match && isGroupAdmin(match.adminWallet, member)));
+        setGroupName(match?.name ?? null);
         const speaker = await getSpeaker();
         let after = 0;
         const collected: LogRow[] = [];
@@ -192,7 +208,8 @@ export default function RoomScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}>
-        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <SafeAreaView style={styles.safeArea} edges={pollRoom ? ['top', 'bottom'] : ['top']}>
+          <View style={styles.body}>
           <View style={styles.back}>
             <SessionButton
               kind="text"
@@ -203,23 +220,28 @@ export default function RoomScreen() {
           </View>
           <PageHeader
             title={title}
-            detail={admin ? `${groupId} · Admin` : groupId}
             below={
               admin && groupId ? (
-                <SessionButton
-                  kind="text"
-                  label="Members"
-                  disabled={false}
-                  onPress={() => router.push(`/group/${groupId}`)}
-                  style={styles.members}
-                />
+                <View style={styles.roleRow}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Admin
+                  </ThemedText>
+                  <SessionButton
+                    kind="text"
+                    label="Manage Members"
+                    disabled={false}
+                    onPress={() => router.push(`/group/${groupId}`)}
+                    style={styles.members}
+                  />
+                </View>
               ) : null
             }
           />
           {!ready && !status ? (
             <ActivityIndicator color={theme.text} style={styles.centered} />
-          ) : (
+          ) : pollRoom || pane === 'feed' ? (
             <FlatList
+              style={styles.thread}
               data={rows}
               keyExtractor={(item) => String(item.seq)}
               contentContainerStyle={styles.list}
@@ -229,9 +251,6 @@ export default function RoomScreen() {
                   <ThemedView type="backgroundElement" style={styles.row}>
                     <ThemedText type="smallBold">{view.heading}</ThemedText>
                     {view.body.length > 0 ? <ThemedText>{view.body}</ThemedText> : null}
-                    <ThemedText type="code" themeColor="textSecondary">
-                      seq {item.seq}
-                    </ThemedText>
                     {canScoreAction(item, agentSigner, member) ? (
                       <ScoreForm
                         key={item.hash}
@@ -249,17 +268,7 @@ export default function RoomScreen() {
                 <ThemedText themeColor="textSecondary">No messages yet.</ThemedText>
               }
             />
-          )}
-          {status ? (
-            <ThemedText themeColor="textSecondary" style={styles.status}>
-              {status}
-            </ThemedText>
-          ) : null}
-          {pollRoom ? (
-            <ThemedText themeColor="textSecondary" style={styles.status}>
-              The gateway writes this room.
-            </ThemedText>
-          ) : (
+          ) : pane === 'post' ? (
             <View style={styles.composer}>
               <SectionHeader title="Message" />
               <TextInput
@@ -277,7 +286,26 @@ export default function RoomScreen() {
                 onPress={() => void onSend()}
               />
             </View>
+          ) : (
+            <RoomSummaryPane
+              rows={rows}
+              member={member}
+              gatewaySigner={gatewaySigner}
+              onOpenPoll={(next) => router.push(`/room/${groupId}/${encodeURIComponent(next)}`)}
+            />
           )}
+          {status ? (
+            <ThemedText themeColor="textSecondary" style={styles.status}>
+              {status}
+            </ThemedText>
+          ) : null}
+          {pollRoom ? (
+            <ThemedText themeColor="textSecondary" style={styles.status}>
+              The gateway writes this room.
+            </ThemedText>
+          ) : null}
+          </View>
+          {pollRoom ? null : <TabBar items={ROOM_TABS} selected={pane} onSelect={setPane} />}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </ThemedView>
@@ -430,6 +458,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: '100%',
   },
+  body: {
+    flex: 1,
+  },
   centered: {
     flex: 1,
   },
@@ -443,6 +474,14 @@ const styles = StyleSheet.create({
   members: {
     paddingVertical: 0,
     alignSelf: 'flex-start',
+  },
+  roleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  thread: {
+    flex: 1,
   },
   list: {
     paddingHorizontal: Spacing.four,

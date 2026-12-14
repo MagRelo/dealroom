@@ -135,7 +135,7 @@ export async function appendMessage(
 
     const text = envelope.body.text;
     const kind = envelope.body.kind;
-    if ((kind === "chat" || kind === "status") && typeof text === "string" && text.length > TEXT_CAP) {
+    if (kind === "chat" && typeof text === "string" && text.length > TEXT_CAP) {
       return reject("body_too_large", "body.text is longer than 2000 characters");
     }
 

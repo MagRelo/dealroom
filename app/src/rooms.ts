@@ -19,6 +19,7 @@ export type RoomListItem = {
   kind: RoomKind;
   members: string[];
   adminWallet: string;
+  name: string | null;
   head: { seq: number; hash: string } | null;
 };
 
@@ -109,7 +110,23 @@ export function describeRow(
   if (gatewaySigner && signer.toLowerCase() === gatewaySigner.toLowerCase()) {
     return { heading: gatewayHeading(body), body: gatewayBody(body) };
   }
-  return { heading: fingerprint(signer), body: stringField(body, 'text') ?? '' };
+  return { heading: fingerprint(signer), body: memberBody(body) };
+}
+
+function memberBody(body: Record<string, unknown>): string {
+  if (stringField(body, 'kind') === 'spitshake') {
+    const action = stringField(body, 'action') ?? 'spitshake';
+    const fields = body.fields;
+    const proposition =
+      fields !== null &&
+      typeof fields === 'object' &&
+      'proposition' in fields &&
+      typeof fields.proposition === 'string'
+        ? fields.proposition
+        : '';
+    return proposition.length > 0 ? `${action}: ${proposition}` : action;
+  }
+  return stringField(body, 'text') ?? '';
 }
 
 export function isPollKind(room: string, kind?: RoomKind): boolean {
@@ -140,6 +157,7 @@ function parseRoom(raw: unknown): RoomListItem | null {
   if (typeof raw.groupId !== 'string' || typeof raw.room !== 'string') return null;
   const adminWallet =
     'adminWallet' in raw && typeof raw.adminWallet === 'string' ? raw.adminWallet : '';
+  const name = 'name' in raw && typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : null;
   if (raw.kind !== 'group' && raw.kind !== 'direct' && raw.kind !== 'poll') return null;
   if (!Array.isArray(raw.members) || raw.members.some((member) => typeof member !== 'string')) return null;
   const head = parseHead(raw.head);
@@ -150,6 +168,7 @@ function parseRoom(raw: unknown): RoomListItem | null {
     kind: raw.kind,
     members: raw.members,
     adminWallet,
+    name,
     head,
   };
 }

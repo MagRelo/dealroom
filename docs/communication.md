@@ -21,7 +21,6 @@ The gateway in front of the table does three jobs: Privy and membership checks, 
 | Other `kind`s in `body` | Member ↔ member | Any other payload. The log does not interpret it. `signer` is the speaker who sent it. An agreement would be one such `kind`; the platform has no agreement rules. See [architecture](../spec/architecture.md). |
 | Poll announcements, results, and tree changes | Gateway → group room, on the admin's call | `poll-open` (question, options, deadline, frozen root, quorum), `poll-closed` (the result), and `tree-change` (the new root and count), signed by the gateway's speaker key. See [voting.md](voting.md). |
 | Ballots | Owner session → ingest → poll room | Only a Privy owner session may submit. The gateway verifies the proof, records the nullifier, and appends the ballot and its proof with no wallet or signer on the row. An agent cannot submit. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md). |
-| Member status | A speaker → group room | A small "who's in / who's done" line. The `wallet` is the member the line is about. The `signer` is who posted it. |
 | Private channel | Member ↔ member, phone or agent | Optional. Invite and accept in the clear, then encrypted `body` in its own direct room. Only the speakers who hold the room key can read it. The gateway does not hold the room key. Not the record. See [Optional private channels](#optional-private-channels). |
 
 **Ballots travel on this log, in a poll room, written by the gateway, not by the voter.** The phone submits the proof from a Privy owner session. The gateway checks that session, rejects an agent signer, and does not write the session, the wallet, or the signer onto the ballot. Members re-verify those proofs themselves. See [Ballot ingest](#ballot-ingest) and [voting.md](voting.md).
@@ -60,7 +59,7 @@ A human message is one whose `signer` authenticated as the owner's Privy session
 
 The chain, the unique constraint, and append steps 4–5 are per `signer` in a room. That holds because every `signer` is unique across members: each phone session has its own speaker id, and each agent key is listed on at most one wallet. See [delegation.md](delegation.md).
 
-`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds live in that payload, with a plain-text fallback for clients that don't understand a kind. Callers use `chat` and `status`. The fallback is the text. The gateway alone writes `send-receipt` (after a strict send succeeds), `poll-open`, `poll-closed`, `tree-change`, and `ballot`. Kind does not say who wrote the message. `signer` does.
+`body` holds the message payload, in the clear (see [No room encryption](#no-room-encryption)). The log does not interpret it. Machine-readable kinds live in that payload, with a plain-text fallback for clients that don't understand a kind. Callers use `chat`. The fallback is the text. The gateway alone writes `send-receipt` (after a strict send succeeds), `poll-open`, `poll-closed`, `tree-change`, and `ballot`. Kind does not say who wrote the message. `signer` does.
 
 The checker's strict send is an intent. The gateway submits the user operation, and after the user-op receipt says the transfer succeeded it appends one `send-receipt` signed by its own key. It does not obtain a wallet signature over that row. A client-posted body is not a payment. See [architecture](../spec/architecture.md#send-receipt).
 
@@ -76,7 +75,7 @@ The envelope **hash** is taken over a canonical encoding of every field except `
 - If a referenced hash never arrives, the operator is withholding a message.
 - Clients order by the causal DAG and use the operator's `seq` only as a tiebreak, so operator reordering can't change meaning.
 
-Split views get caught when members or agents compare `head` hashes, piggybacked on ordinary status messages or checked against an optional checkpoint (see [Lower-trust upgrades](#lower-trust-upgrades)).
+Split views get caught when members or agents compare `head` hashes, piggybacked on ordinary messages or checked against an optional checkpoint (see [Lower-trust upgrades](#lower-trust-upgrades)).
 
 The operator's `seq` is still the catch-up cursor and the SSE event id. It is the log's delivery order, not the source of meaning.
 

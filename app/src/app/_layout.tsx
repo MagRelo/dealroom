@@ -46,6 +46,7 @@ function AppShell() {
         <Stack.Screen name="agent" />
         <Stack.Screen name="agents/[signer]" />
         <Stack.Screen name="group/[groupId]" />
+        <Stack.Screen name="room/new" />
         <Stack.Screen name="room/[groupId]/[room]" />
       </Stack>
       {showNav ? <AppNav /> : null}

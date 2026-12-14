@@ -1,5 +1,6 @@
 import { useLoginWithEmail, usePrivy } from '@privy-io/expo';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -9,21 +10,21 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { rememberAdminGroup } from '@/admin-groups';
 import { PageHeader } from '@/components/page-header';
 import { SessionButton } from '@/components/session-button';
 import { SignedOut } from '@/components/signed-out';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { roomLabel } from '@/display';
+import { groupRoomTitle } from '@/display';
 import { errorCode, errorMessage } from '@/errors';
 import { gatewayFetch } from '@/gateway';
 import { useTheme } from '@/hooks/use-theme';
-import { isGroupAdmin, parseCreatedGroup, parseRooms, type RoomListItem } from '@/rooms';
+import { isGroupAdmin, parseRooms, type RoomKind, type RoomListItem } from '@/rooms';
 import { memberAddress } from '@/wallets';
 
 export default function HomeScreen() {
@@ -102,27 +103,6 @@ export default function HomeScreen() {
     }
   }
 
-  async function onCreateGroup() {
-    if (busy || !member) return;
-    setBusy(true);
-    setFormError(null);
-    try {
-      const token = await getAccessToken();
-      const result = await gatewayFetch('/groups', token, { method: 'POST', body: '{}' });
-      const created = result.status === 200 ? parseCreatedGroup(result.body) : null;
-      if (!created) {
-        setFormError(`${result.status} ${errorCode(result.body) ?? 'unknown'}`);
-        return;
-      }
-      await rememberAdminGroup(created.adminWallet, created.groupId);
-      await loadRooms();
-    } catch (cause) {
-      setFormError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function onRefresh() {
     setRefreshing(true);
     try {
@@ -142,7 +122,18 @@ export default function HomeScreen() {
             <ActivityIndicator color={theme.text} style={styles.centered} />
           ) : user ? (
             <>
-              <PageHeader title="Rooms" />
+              <PageHeader
+                title="Rooms"
+                below={
+                  <SessionButton
+                    kind="text"
+                    label="Add room"
+                    disabled={false}
+                    onPress={() => router.push('/room/new')}
+                    style={styles.add}
+                  />
+                }
+              />
               <ScrollView
                 contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
@@ -163,31 +154,33 @@ export default function HomeScreen() {
                     style={styles.block}>
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel={roomListLabel(item, member)}
                       onPress={() =>
                         router.push(`/room/${item.groupId}/${encodeURIComponent(item.room)}`)
                       }
                       style={({ pressed }) => [
-                        { opacity: pressed ? 0.7 : 1, gap: Spacing.one },
+                        styles.room,
+                        { opacity: pressed ? 0.7 : 1 },
                       ]}>
-                      <ThemedText type="smallBold" themeColor="action">
-                        {roomLabel(item.room, member)}
-                      </ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {item.groupId} · {item.kind === 'group' ? 'room' : item.kind}
-                        {isGroupAdmin(item.adminWallet, member) ? ' · Admin' : ''}
-                      </ThemedText>
-                      <ThemedText type="code">
-                        {item.head ? `seq ${item.head.seq}` : 'empty'}
-                      </ThemedText>
+                      <SymbolView
+                        name={roomIcon(item.kind)}
+                        size={24}
+                        tintColor={theme.action}
+                      />
+                      <View style={styles.roomText}>
+                        <ThemedText themeColor="action" style={styles.roomTitle}>
+                          {groupRoomTitle(item.name, item.room, member)}
+                        </ThemedText>
+                        {isGroupAdmin(item.adminWallet, member) ? (
+                          <ThemedText type="small" themeColor="textSecondary">
+                            Admin
+                          </ThemedText>
+                        ) : null}
+                      </View>
                     </Pressable>
                   </ThemedView>
                 ))
               )}
-              <SessionButton
-                label="Create room"
-                disabled={busy || !member}
-                onPress={() => void onCreateGroup()}
-              />
               {!member ? (
                 <ThemedText themeColor="textSecondary">Kernel address missing</ThemedText>
               ) : null}
@@ -219,6 +212,18 @@ export default function HomeScreen() {
   );
 }
 
+function roomIcon(kind: RoomKind) {
+  if (kind === 'direct') return { ios: 'person.fill', android: 'person', web: 'person' } as const;
+  if (kind === 'poll') return { ios: 'chart.bar.fill', android: 'poll', web: 'poll' } as const;
+  return { ios: 'person.3.fill', android: 'groups', web: 'groups' } as const;
+}
+
+function roomListLabel(item: RoomListItem, member: string | null): string {
+  const name = groupRoomTitle(item.name, item.room, member);
+  const kind = item.kind === 'group' ? 'room' : item.kind;
+  return `${name}, ${kind}`;
+}
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -242,5 +247,23 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     padding: Spacing.three,
     gap: Spacing.one,
+  },
+  room: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  roomText: {
+    flex: 1,
+    gap: Spacing.one,
+  },
+  roomTitle: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: 700,
+  },
+  add: {
+    paddingVertical: 0,
+    alignSelf: 'flex-start',
   },
 });

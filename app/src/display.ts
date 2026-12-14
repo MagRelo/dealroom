@@ -7,6 +7,11 @@ export function fingerprint(value: string): string {
   return `${hex.slice(0, 8)}…${hex.slice(-8)}`;
 }
 
+export function groupRoomTitle(name: string | null, room: string, member: string | null): string {
+  if (room === 'main' && name && name.trim().length > 0) return name.trim();
+  return roomLabel(room, member);
+}
+
 export function roomLabel(room: string, member: string | null): string {
   if (room === 'main') return 'main';
   const pollId = isPollRoom(room);
